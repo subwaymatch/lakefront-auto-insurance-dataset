@@ -4,10 +4,10 @@
 //
 // What is kept from Dataslope: the layout and CSS, the schema sidebar, query
 // tabs, the CodeMirror editor with schema-aware completion, the result grid
-// (sorting, filtering, paging, column stats, download), Explain, the DDL
+// (sorting, filtering, paging, column stats, download), the DDL
 // viewer and query history. What is not: anything that changes the database
 // (editing cells, adding rows, structure changes, imports), several databases,
-// settings, the ER diagram and the boot overlay. The data is read-only, and
+// settings, Explain (the query plan dialog), the ER diagram and the boot overlay. The data is read-only, and
 // the Worker refuses any statement that is not a read (workers/sqlGuard.ts).
 
 import { startTransition, useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -22,7 +22,6 @@ import { applyMode, applyThemePalette, clearThemePalette } from "./playgroundThe
 import { RunOverlay } from "./RunOverlay";
 import { fetchAllRows, fetchSchema, query, toResultSet, type SchemaResponse } from "./d1/client";
 import { DdlViewerDialog } from "./sql/components/DdlViewerDialog";
-import { ExplainPlanDialog } from "./sql/components/ExplainPlanDialog";
 import { QueryHistoryPane } from "./sql/components/QueryHistoryPane";
 import { ResultView } from "./sql/components/ResultView";
 import { SchemaItem } from "./sql/components/SchemaItem";
@@ -50,7 +49,6 @@ import type {
   ResultSetExportSnapshot,
   TableColumnInfo,
 } from "./sql/types";
-import { buildExplainSql, explainBlocker, formatExplainResult } from "./sql/utils/explain";
 import { useHasSavedQueries } from "./sql/utils/savedQueryPresence";
 import { exportResultToCsv, exportResultToJson, exportResultToSql, toFileSafeName } from "./sql/utils/exportUtils";
 import { bareTableSelectSource, splitSqlStatements, statementAtCursor, stripSqlComments } from "./sql/utils/sqlAnalysis";
@@ -65,7 +63,128 @@ const EXPORT_ROW_CAP = 50_000;
 const SCRIPT_ROW_CAP = 1000;
 const MIN_RUNNING_MS = 300;
 
-const STARTER_SQL = `-- Double-click a table in the Tables list to see its rows.
+/** The tabs a first visit opens with: a query each, commented, to run as they are or to start from. Each reads a
+ *  few hundred thousand rows at most. */
+const STARTER_TABS: { title: string; sql: string }[] = [
+  {
+    title: "Start here",
+    sql: `-- Welcome to the Lakefront SQL viewer. Each tab holds a query to run as it is or to start from.
+--
+-- Run the tab with Ctrl+Enter (Cmd+Enter on a Mac), or select part of it and run just that.
+-- Double-click a table in the Tables list to see its rows; right-click it for more.
+-- The database is read-only, so nothing you run can change it. Dictionary (top right) says
+-- what every table and column means, and Data model how the tables link.
+
+-- How many policies are in force, and how many have ended?
+SELECT policy_status, COUNT(*) AS policies
+FROM policy
+GROUP BY policy_status
+ORDER BY policies DESC;
+`,
+  },
+  {
+    title: "Claims by cause",
+    sql: `-- Claims by cause of loss: how many there are, and what the company has paid on them.
+--
+-- claim_payment holds every payment and recovery. payment_type 'Loss' is what was paid
+-- for the damage or injury itself; expenses (lawyers, adjusters) and recoveries (salvage,
+-- subrogation) are rows of their own. A LEFT JOIN keeps the claims that paid nothing.
+SELECT c.cause_of_loss,
+       col.description,
+       COUNT(DISTINCT c.claim_id) AS claims,
+       ROUND(SUM(CASE WHEN p.payment_type = 'Loss' THEN p.amount ELSE 0 END)) AS paid_loss,
+       ROUND(SUM(CASE WHEN p.payment_type = 'Loss' THEN p.amount ELSE 0 END)
+             / COUNT(DISTINCT c.claim_id)) AS paid_per_claim
+FROM claim AS c
+JOIN cause_of_loss AS col ON col.cause_of_loss = c.cause_of_loss
+LEFT JOIN claim_payment AS p ON p.claim_id = c.claim_id
+GROUP BY c.cause_of_loss, col.description
+ORDER BY paid_loss DESC;
+`,
+  },
+  {
+    title: "Paid by coverage",
+    sql: `-- How often a closed claim pays, and how much, coverage by coverage.
+--
+-- A claim has one feature per coverage (and per injured person): a crash can bring a
+-- collision feature for the insured's car and bodily injury features for the other
+-- driver and passengers. The WITH clause totals each feature's loss payments first.
+WITH paid AS (
+  SELECT claim_feature_id, SUM(amount) AS paid_loss
+  FROM claim_payment
+  WHERE payment_type = 'Loss'
+  GROUP BY claim_feature_id
+)
+SELECT f.coverage_code,
+       cv.coverage_name,
+       COUNT(*) AS closed_features,
+       ROUND(100.0 * SUM(COALESCE(paid.paid_loss, 0) > 0) / COUNT(*), 1) AS pct_paid,
+       ROUND(AVG(CASE WHEN paid.paid_loss > 0 THEN paid.paid_loss END)) AS avg_paid_when_paid
+FROM claim_feature AS f
+JOIN coverage AS cv ON cv.coverage_code = f.coverage_code
+LEFT JOIN paid ON paid.claim_feature_id = f.claim_feature_id
+WHERE f.feature_status = 'Closed'
+GROUP BY f.coverage_code, cv.coverage_name
+ORDER BY avg_paid_when_paid DESC;
+`,
+  },
+  {
+    title: "A policy's history",
+    sql: `-- One policy's premium, transaction by transaction: written as new business, changed
+-- mid-term (endorsements), renewed every six months, and sometimes cancelled.
+--
+-- policy shows each policy as it stands now. What was true on an earlier date lives in
+-- policy_term, exposure and premium_transaction. The subquery picks the policy with the
+-- most kinds of transaction; put a policy_id in its place to look at another.
+SELECT t.term_number,
+       x.transaction_type,
+       x.effective_date,
+       x.processed_date,
+       x.change_reason,
+       x.written_premium
+FROM premium_transaction AS x
+JOIN policy_term AS t ON t.policy_term_id = x.policy_term_id
+WHERE x.policy_id = (
+  SELECT policy_id
+  FROM premium_transaction
+  GROUP BY policy_id
+  ORDER BY COUNT(DISTINCT transaction_type) DESC, COUNT(*) DESC, policy_id
+  LIMIT 1
+)
+ORDER BY x.effective_date, x.transaction_id;
+`,
+  },
+  {
+    title: "A reserve's history",
+    sql: `-- How a case reserve develops: every change to the reserve on the bodily injury claim
+-- that paid the most.
+--
+-- The reserve is the adjuster's estimate of what is still to pay. It opens on a formula
+-- amount, is reviewed as the file shows more (medical bills, an attorney, a suit), and
+-- comes down as payments are made. Paid so far plus the reserve is the incurred loss.
+-- A suit also brings an expense reserve, for the defence's legal bills (reserve_type).
+SELECT r.transaction_date,
+       r.reserve_type,
+       r.transaction_type,
+       r.change_amount,
+       r.outstanding_reserve
+FROM claim_reserve_transaction AS r
+WHERE r.claim_feature_id = (
+  SELECT p.claim_feature_id
+  FROM claim_payment AS p
+  JOIN claim_feature AS f ON f.claim_feature_id = p.claim_feature_id
+  WHERE f.coverage_code = 'BI' AND p.payment_type = 'Loss'
+  GROUP BY p.claim_feature_id
+  ORDER BY SUM(p.amount) DESC
+  LIMIT 1
+)
+ORDER BY r.transaction_date, r.reserve_transaction_id;
+`,
+  },
+];
+
+/** The single tab earlier visits opened with: a visitor who still has only that, unchanged, gets the starter tabs. */
+const LEGACY_STARTER_SQL = `-- Double-click a table in the Tables list to see its rows.
 -- Run with Ctrl+Enter (Cmd+Enter on a Mac). The database is read-only.
 SELECT policy_status, COUNT(*) AS policies
 FROM policy
@@ -85,9 +204,14 @@ function newTab(title: string, code: string, kind?: QueryTab["kind"]): QueryTab 
   return { id: newTabId(), title, code, pristineCode: code, kind };
 }
 
+function starterTabs(): QueryTab[] {
+  return STARTER_TABS.map(({ title, sql }) => newTab(title, sql));
+}
+
 function loadTabs(): QueryTab[] {
   try {
     const parsed = JSON.parse(localStorage.getItem(KEY("tabs")) ?? "null") as QueryTab[] | null;
+    if (Array.isArray(parsed) && parsed.length === 1 && parsed[0]?.code === LEGACY_STARTER_SQL) return starterTabs();
     if (Array.isArray(parsed) && parsed.length > 0) {
       return parsed
         .filter((t) => t && typeof t.id === "string" && typeof t.code === "string")
@@ -102,7 +226,7 @@ function loadTabs(): QueryTab[] {
   } catch {
     // Corrupt or unavailable storage: start over.
   }
-  return [newTab("Query 1", STARTER_SQL)];
+  return starterTabs();
 }
 
 function saveTabs(tabs: QueryTab[]) {
@@ -137,11 +261,6 @@ function toggleSiteTheme() {
   } catch {
     // Private mode.
   }
-}
-
-interface ExplainState {
-  sql: string;
-  plan: string;
 }
 
 interface DdlState {
@@ -482,9 +601,6 @@ function Workbench() {
   const editorThemeRef = useRef(editorTheme);
   editorThemeRef.current = editorTheme;
   const [hasEditorSelection, setHasEditorSelection] = useState(false);
-  // Why Explain has nothing to act on at the cursor (an empty editor, a CREATE TABLE, …), or null when it does.
-  // Reported by the editor (`onActiveSqlChange`) and shown as the disabled button's tooltip.
-  const [explainBlock, setExplainBlock] = useState<string | null>(null);
   const [hasMultipleStatements, setHasMultipleStatements] = useState(false);
   const isMac = useMemo(() => /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent), []);
 
@@ -553,7 +669,6 @@ function Workbench() {
         }, 300);
       },
       onSelectionChange: setHasEditorSelection,
-      onActiveSqlChange: (sql) => setExplainBlock(explainBlocker("sqlite", sql)),
       onRunSelection: (text) => runTextRef.current(text),
       onRunAll: () => runActiveTabRef.current(),
     });
@@ -820,33 +935,6 @@ function Workbench() {
     },
     [schema],
   );
-
-  // ─── Explain ─────────────────────────────────────────────────────────
-  const [explain, setExplain] = useState<ExplainState | null>(null);
-  const handleExplain = useCallback(async () => {
-    const view = viewRef.current;
-    if (!view) return;
-    const sel = view.state.selection.main;
-    const doc = view.state.doc.toString();
-    let target = doc;
-    if (!sel.empty) target = view.state.sliceDoc(sel.from, sel.to);
-    else if (splitSqlStatements(doc).length > 1) target = statementAtCursor(doc, sel.head)?.text ?? doc;
-    const stmt = stripSemicolons(target);
-    if (!stmt) {
-      showToast("Nothing to explain, the query is empty.", "warn");
-      return;
-    }
-    if (splitSqlStatements(stmt).length > 1) {
-      showToast("Put the cursor in one statement to explain it.", "warn");
-      return;
-    }
-    try {
-      const res = await query({ sql: buildExplainSql("sqlite", stmt) });
-      setExplain({ sql: stmt, plan: formatExplainResult(res.columns, res.rows) });
-    } catch (e) {
-      showToast(`Explain failed: ${e instanceof Error ? e.message : String(e)}`, "warn");
-    }
-  }, [showToast]);
 
   // ─── Downloads ───────────────────────────────────────────────────────
   const exportSnapshotRef = useRef<ResultSetExportSnapshot | null>(null);
@@ -1150,9 +1238,6 @@ function Workbench() {
                     onFormat={() => void formatCode()}
                     onOpenHistory={openHistoryTab}
                     hasHistory={history.length > 0 || hasSavedQueries}
-                    running={running}
-                    explainBlocker={explainBlock}
-                    onExplain={() => void handleExplain()}
                   />
                 }
                 loaded
@@ -1246,16 +1331,6 @@ function Workbench() {
         </nav>
       </div>
 
-      <ExplainPlanDialog
-        open={explain !== null}
-        onOpenChange={(open) => {
-          if (!open) setExplain(null);
-        }}
-        querySql={explain?.sql ?? ""}
-        plan={explain?.plan ?? ""}
-        onCopied={() => showToast("Copied the plan.")}
-        onCopyFailed={() => showToast("Could not copy to the clipboard.", "warn")}
-      />
       <DdlViewerDialog
         open={ddl !== null}
         onOpenChange={(open) => {

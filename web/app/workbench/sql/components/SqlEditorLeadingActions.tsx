@@ -2,7 +2,7 @@
 
 import { useId, useRef, useState, type ReactNode } from "react";
 import { Popover } from "@base-ui/react/popover";
-import { History, ListTree, Wand2 } from "lucide-react";
+import { History, Wand2 } from "lucide-react";
 
 export interface SqlEditorLeadingActionsProps {
   loaded: boolean;
@@ -12,15 +12,6 @@ export interface SqlEditorLeadingActionsProps {
   /** Something is in the history tab: a past run or a saved query. With
    *  neither, History is disabled and says why. */
   hasHistory: boolean;
-  /** A query is running. Explain waits for it, since the engine runs one
-   *  statement at a time. */
-  running: boolean;
-  /** Why the SQL Explain would act on has no plan (`explainBlocker` in
-   *  utils/explain.ts), or null when it has one. */
-  explainBlocker: string | null;
-  /** Show the execution plan (EXPLAIN) for the selection, the statement at
-   *  the cursor, or the whole query. */
-  onExplain: () => void;
 }
 
 const NO_HISTORY_REASON =
@@ -79,7 +70,7 @@ function CornerTooltip({
   );
 }
 
-/** History and Explain. While `blockedReason` is set the button is
+/** History. While `blockedReason` is set the button is
  *  `aria-disabled` rather than `disabled`: a disabled button receives no
  *  pointer events, so it could never open the tooltip that says why. It
  *  stays focusable and carries the reason as its accessible description.
@@ -161,7 +152,7 @@ function CornerAction({
   );
 }
 
-/** Format, Query history and Explain, pinned to the left end of the toolbar
+/** Format and Query history, pinned to the left end of the toolbar
  *  under the editor (`SqlEditorToolbar`'s `leadingActions`). Shared by the
  *  SQLite, PostgreSQL and DuckDB playgrounds, which used to carry three
  *  identical copies of this markup. */
@@ -171,16 +162,8 @@ export function SqlEditorLeadingActions({
   onFormat,
   onOpenHistory,
   hasHistory,
-  running,
-  explainBlocker,
-  onExplain,
 }: SqlEditorLeadingActionsProps) {
   const [formatTooltipOpen, setFormatTooltipOpen] = useState(false);
-  const explainReason = !loaded
-    ? "The database is still loading."
-    : running
-      ? "Wait for the running query to finish."
-      : explainBlocker;
 
   return (
     <div className="sql-editor-corner-actions">
@@ -222,14 +205,6 @@ export function SqlEditorLeadingActions({
         tooltip="Query history"
         blockedReason={hasHistory ? null : NO_HISTORY_REASON}
         onClick={onOpenHistory}
-      />
-      <CornerAction
-        icon={<ListTree size={13} aria-hidden="true" />}
-        label="Explain"
-        ariaLabel="Explain query plan"
-        tooltip="Explain query plan"
-        blockedReason={explainReason}
-        onClick={onExplain}
       />
     </div>
   );

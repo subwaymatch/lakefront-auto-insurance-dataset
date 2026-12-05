@@ -176,8 +176,7 @@ context menus paint above the editor/results splitter, and the result grid scrol
 changes made here, so the next carry-over merges both files rather than copying them, and the merge sees the same
 change on both sides. To carry over later changes, take each changed file as it is when the copy here is
 unchanged from `950ecec`, and otherwise merge it three ways with `950ecec` as the base (`git merge-file`); changes
-to `SqlPlayground.tsx` go into `LakefrontWorkbench.client.tsx` by hand. `sql/utils/explain.test.ts` is Dataslope's
-`__tests__/explain.test.ts`, run with `node --test`. What changed:
+to `SqlPlayground.tsx` go into `LakefrontWorkbench.client.tsx` by hand. What changed:
 
 - **The engine.** Dataslope runs SQLite compiled to WASM in the browser. Here every statement goes to
   `/api/query` (`app/workbench/d1/client.ts`) and runs in D1. A single `SELECT` is paged on the server, 25 to 500 rows
@@ -185,13 +184,16 @@ to `SqlPlayground.tsx` go into `LakefrontWorkbench.client.tsx` by hand. `sql/uti
 - **Read-only.** Editing cells, adding and duplicating rows, structure changes, imports, Drop and Truncate are not
   offered. `SchemaItem` and `SchemaLeafItem` now hide Drop, Export and the other write actions when their handlers
   are left out.
-- **Left out:** several databases and workspaces, settings, the ER diagram, the boot overlay, Parquet and Excel
-  downloads (they load WASM from a CDN). Downloads offer CSV, JSON and SQL, up to 50,000 rows; the full tables are
-  release downloads.
+- **Left out:** several databases and workspaces, settings, the Explain button and its query plan dialog
+  (`ExplainPlanDialog`, `sql/utils/explain.ts`; an `EXPLAIN QUERY PLAN` statement can still be run), the ER
+  diagram, the boot overlay, Parquet and Excel downloads (they load WASM from a CDN). Downloads offer CSV, JSON and
+  SQL, up to 50,000 rows; the full tables are release downloads.
 - **Lakefront's:** `LakefrontWorkbench.client.tsx` (the slim counterpart of `SqlPlayground.tsx`), `RunOverlay.tsx`,
   `brand/LakefrontMark.tsx` (in place of Dataslope's diamond), `lakefront.css` (brand colors and fonts in place of
-  Dataslope's `brand.css` and `globals.css`), "Open in Data Dictionary" in a table's menu, and Stop, which stops
-  waiting for the query instead of reloading the page.
+  Dataslope's `brand.css` and `globals.css`), "Open in Data Dictionary" in a table's menu, Stop, which stops
+  waiting for the query instead of reloading the page, and the five starter tabs a first visit opens with, each a
+  commented query (`STARTER_TABS`: policies by status, claims by cause, paid by coverage, one policy's premium
+  history, one injury claim's reserve history).
 
 The workbench follows the site's light/dark toggle. Its CSS is loaded only on `/query/`, as route links, because
 Dataslope's playground CSS and Lakefront's `site.css` use some of the same custom property names.

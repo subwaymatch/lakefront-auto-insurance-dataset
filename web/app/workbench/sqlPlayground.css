@@ -1893,7 +1893,7 @@ html[data-playground-theme="light"] .sql-result-ok {
   color: var(--danger, #e35a5a);
 }
 
-/* ─── Editor actions (Format / Query History / Explain) ───
+/* ─── Editor actions (Format / Query History) ───
    The left end of the toolbar docked under the editor (SqlEditorToolbar's
    `leadingActions`). They are flex children of the bar, so they sit on its
    vertical centre with Run, and `margin-right: auto` keeps the rest of the
@@ -1911,7 +1911,7 @@ html[data-playground-theme="light"] .sql-result-ok {
 
 /* Bare icon and label: no fill at rest or on hover. Hover only lifts them
    from the dim grey to the body text colour. On desktop each button names
-   itself ("Format", "History", "Explain"); at the mobile breakpoint the label gives way
+   itself ("Format", "History"); at the mobile breakpoint the label gives way
    and the button is the icon alone, with the tooltip below naming it. */
 .sql-editor-corner-btn {
   display: inline-flex;
@@ -1952,9 +1952,8 @@ html[data-playground-theme="light"] .sql-result-ok {
   color: var(--text);
 }
 
-/* Disabled: Format until the engine loads; History with nothing to list;
-   Explain with nothing explainable, mid-run or still loading. History and
-   Explain use `aria-disabled` so they can still show why on hover (see
+/* Disabled: Format until the engine loads; History with nothing to list.
+   History uses `aria-disabled` so it can still show why on hover (see
    `CornerAction`). Format's own busy state is its spinner, so it stays at
    full strength while formatting. */
 .sql-editor-corner-btn:disabled:not([aria-busy="true"]),
@@ -5879,85 +5878,6 @@ html[data-playground-theme="dark"] .sql-result-th-type {
   border-top: 1px solid var(--border);
 }
 
-/* ─── Explain / query-plan modal ───
-   Read-only plan viewer (reuses the global `.confirm-popup` shell + the
-   create-dialog header). Shared by all three SQL playgrounds. */
-.sql-explain-popup {
-  width: min(760px, calc(100vw - 32px));
-  max-height: min(80vh, 640px);
-  gap: 0;
-  padding: 0;
-}
-
-.sql-explain-subtitle {
-  font-family: var(--font-mono);
-  font-size: 12px;
-  color: var(--text-dim);
-  margin: 0;
-  padding: 0 18px 10px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-/* EXPLAIN modifiers (Postgres). Re-runs the plan on change. */
-.sql-explain-options {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  flex-wrap: wrap;
-  padding: 0 18px 10px;
-  font-family: var(--font-ui);
-  font-size: 12px;
-  color: var(--text-dim);
-}
-
-.sql-explain-option {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  font-family: var(--font-mono);
-  cursor: pointer;
-  user-select: none;
-}
-
-.sql-explain-option input {
-  cursor: pointer;
-  margin: 0;
-}
-
-.sql-explain-options-note {
-  color: var(--ds-orange-700, #a35200);
-}
-
-.sql-explain-plan {
-  font-family: var(--font-mono, ui-monospace, monospace);
-  font-size: 12.5px;
-  /* Tighter than the dialogs' usual 1.5: DuckDB draws its plan as a tree of
-     boxes, and the taller the line box the bigger the gap between one row's
-     `|` and the next, which turns the sides of every node into a dashed
-     line. Still comfortable for the flat text plans SQLite and Postgres
-     return. */
-  line-height: 1.25;
-  color: var(--text);
-  background: var(--bg);
-  border-top: 1px solid var(--border);
-  border-bottom: 1px solid var(--border);
-  padding: 12px 18px;
-  margin: 0;
-  overflow: auto;
-  white-space: pre;
-  flex: 1;
-  min-height: 0;
-  scrollbar-width: thin;
-  scrollbar-color: var(--border) transparent;
-}
-
-.sql-explain-popup .confirm-actions {
-  margin: 0;
-  padding: 12px 18px 16px;
-}
-
 /* ─── Structure drawers: live SQL preview ─────────────────────────── */
 .sql-modify-preview {
   margin-top: 16px;
@@ -6361,15 +6281,10 @@ html[data-playground-theme="light"]
   background: var(--bg);
 }
 
-/* Read-only code (a query plan, a CREATE statement, the SQL a dialog is
-   about to run) is set in the mono face, which already says what it is;
-   it no longer needs a box around it. Its padding goes with the box, so
-   it lines up with the label above it. */
-.sql-explain-plan {
-  border-top: 0;
-  border-bottom: 0;
-}
-
+/* Read-only code (a CREATE statement, the SQL a dialog is about to run) is
+   set in the mono face, which already says what it is; it no longer needs a
+   box around it. Its padding goes with the box, so it lines up with the
+   label above it. */
 .sql-ddl-code-wrap {
   border: 0;
   border-radius: 0;
