@@ -6,9 +6,9 @@ import { ChevronDown, CircleStop, Play } from "lucide-react";
 import { stopRunningQuery } from "../utils/stopQuery";
 
 export interface SqlEditorToolbarProps {
-  /** Editor actions pinned to the bar's left edge (format, query history,
-   *  explain). They are flex children of the bar rather than floated over
-   *  it, so they share its vertical centre with Run at any bar height. */
+  /** Editor actions pinned to the bar's left edge (format, query history).
+   *  They are flex children of the bar rather than floated over it, so they
+   *  share its vertical centre with Run at any bar height. */
   leadingActions?: ReactNode;
   loaded: boolean;
   running: boolean;

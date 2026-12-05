@@ -101,13 +101,23 @@ html[data-playground-theme="dark"] .lf-brand .lf-logo-dark {
   align-items: stretch;
   height: 100%;
 }
-.lf-header-links .header-btn {
+/* Dictionary, Data model and the theme toggle: plain links, no dividers between them and no fill on hover; hover
+   only lifts the text from muted to full strength. (Three classes, to outrank the playground's dark-theme
+   `.header-btn` colours.) */
+.playground-header .lf-header-links .header-btn {
   text-decoration: none;
   white-space: nowrap;
+  color: var(--text-muted);
+  transition: color 0.15s;
 }
-.lf-header-links .header-btn + .header-btn,
-.lf-header-links > * + .header-btn {
-  border-left: 1px solid var(--border);
+/* (the dark palette's muted text is all but its full text: start from the dim one there) */
+html[data-playground-theme="dark"] .playground-header .lf-header-links .header-btn {
+  color: var(--text-dim);
+}
+.playground-header .lf-header-links .header-btn:hover:not(:disabled),
+.playground-header .lf-header-links .header-btn:focus-visible {
+  background: transparent;
+  color: var(--text);
 }
 .lf-read-only {
   font-size: 12px;
