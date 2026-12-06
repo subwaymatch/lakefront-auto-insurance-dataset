@@ -1,41 +1,38 @@
 employee_id,employee_number,first_name,last_name,job_title,claim_office_id,hire_date,termination_date,payment_authority,supervisor_employee_id
-27,E10005,Barbara,Estrada,Claims Manager,,2006-02-27,2024-10-25,1000000,
-28,E10012,Rosalind,Hines,Claims Adjuster,2,2006-07-31,,10000,61
-29,E10037,James,Wilkinson,Claims Adjuster,3,2006-10-25,2024-05-24,10000,80
-31,E10073,Reginald,Woods,Claims Adjuster,3,2007-01-29,,10000,80
-34,E10080,Sonya,Warren,Claims Adjuster,3,2007-07-30,,10000,80
-38,E10131,Patricia,Flamm,Claims Adjuster,4,2007-10-29,,2500,120
-39,E10168,Andrew,Howard,Claims Adjuster,3,2008-01-28,2024-12-17,10000,80
-42,E10202,Lori,Bare,Claims Adjuster,3,2008-05-02,2025-08-22,10000,80
-45,E10215,Richard,Houghton,Senior Claims Adjuster,3,2008-08-04,2023-10-10,25000,80
-50,E10241,Vanessa,Jacobs,Senior Claims Adjuster,2,2008-09-19,2022-01-05,25000,61
-52,E10297,Jennifer,Escobar,SIU Investigator,3,2008-11-20,,0,177
-53,E10343,Nancy,Tramontana,Senior Claims Adjuster,3,2009-01-20,,25000,80
-61,E10354,Brian,Niesen,Claims Supervisor,2,2010-03-17,,75000,177
-67,E10406,Veronica,Mendez,Senior Claims Adjuster,6,2010-12-28,2026-04-07,25000,116
-69,E10414,Jeremy,Harris,Senior Claims Adjuster,1,2011-05-31,,25000,107
-73,E10456,Michael,Gehring,Senior Claims Adjuster,4,2012-02-06,2022-08-25,2500,120
-78,E10465,Samantha,Douglas,Senior Claims Adjuster,5,2012-04-06,,25000,130
-80,E10478,Mark,Green,Claims Supervisor,3,2012-07-09,,75000,177
-92,E10523,Paul,Delgado,Senior Claims Adjuster,3,2014-09-02,,25000,80
-102,E10580,Camille,Threadgill,Claims Adjuster,5,2016-06-02,2024-09-13,10000,130
-106,E10635,Anthony,Heine,SIU Investigator,3,2017-01-06,,0,177
-107,E10672,Mark,Lacey,Claims Supervisor,1,2017-02-21,,75000,177
-108,E10714,Anthony,Nunez,Claims Adjuster,1,2017-03-22,2025-05-16,10000,107
-116,E10766,Maria,Rodriguez,Claims Supervisor,6,2018-02-15,,75000,177
-120,E10779,Daniel,Donado,Claims Supervisor,4,2018-08-20,,75000,177
-130,E10838,Jennifer,Parker,Claims Supervisor,5,2020-06-08,,75000,177
-136,E10842,Jade,Carter,Claims Adjuster,6,2021-01-26,,10000,116
-137,E10851,Juan,Cutz,Claims Adjuster,2,2021-03-18,,10000,61
-148,E10879,Harris,Farmer,Senior Claims Adjuster,2,2022-02-07,2022-11-09,25000,61
-155,E10937,Jodi,Carper,Senior Claims Adjuster,4,2022-09-06,,2500,120
-156,E10958,Nicole,Sanders,Senior Claims Adjuster,2,2022-11-29,2024-09-26,25000,61
-164,E11005,Amanda,Garcia,Senior Claims Adjuster,3,2023-10-26,,25000,80
-170,E11036,Kelvin,Truong,Claims Adjuster,3,2024-06-17,,10000,80
-175,E11053,Theodore,Curry,Senior Claims Adjuster,2,2024-10-11,,25000,61
-176,E11065,Cody,Humbert,Claims Adjuster,5,2024-10-28,,10000,130
-177,E11082,Tiffany,Garrett,Claims Manager,,2024-10-28,,1000000,
-181,E11138,Evan,Cox,Claims Adjuster,3,2025-01-15,,10000,80
-187,E11188,Felicia,Campos,Claims Adjuster,1,2025-06-16,,10000,107
-190,E11239,William,Franco,Claims Adjuster,3,2025-09-02,,10000,80
-199,E11250,Waylon,Devlin,Senior Claims Adjuster,6,2026-05-14,,25000,116
+1,E10029,Bonnie,Duke,Claims Manager,,2000-03-14,,1000000,
+9,E10037,Amy,Friedman,Claims Supervisor,3,2004-05-19,,75000,1
+13,E10054,Larry,Robinson,Claims Supervisor,6,2004-10-07,,75000,1
+24,E10070,Keith,Whitaker,Claims Supervisor,2,2006-05-30,,75000,1
+26,E10117,Christopher,Lane,Senior Claims Adjuster,5,2007-06-25,,25000,34
+31,E10166,Monica,Garcia,Senior Claims Adjuster,3,2008-02-15,2023-10-10,25000,9
+32,E10190,Rosa,Tenemaza,Claims Supervisor,4,2008-03-13,2022-11-10,75000,1
+33,E10234,Rickey,Sellers,Senior Claims Adjuster,2,2008-03-25,2022-01-05,25000,24
+34,E10284,Kelly,Tareen,Claims Supervisor,5,2008-05-12,,75000,1
+35,E10317,William,Blanton,Senior Claims Adjuster,3,2008-07-07,,25000,9
+39,E10349,Tracy,Gordon,Senior Claims Adjuster,1,2010-07-02,,25000,51
+41,E10375,Patricia,Walker,Senior Claims Adjuster,4,2010-12-10,,2500,134
+51,E10424,Tabatha,Quevedo,Claims Supervisor,1,2012-12-24,,75000,1
+68,E10429,Ryan,Trogdon,Senior Claims Adjuster,6,2014-09-26,2026-01-16,25000,13
+79,E10437,Dorothy,Oliver,Claims Adjuster,2,2016-05-05,,10000,24
+80,E10494,Amy,Peters,Claims Adjuster,3,2016-06-06,2024-05-24,10000,9
+82,E10526,Michael,Arteaga,Claims Adjuster,3,2016-07-11,,10000,9
+84,E10536,Robert,Arias,Claims Adjuster,3,2016-09-15,,10000,9
+87,E10580,Kassandra,Sanders,Claims Adjuster,3,2016-12-27,2025-08-22,10000,9
+91,E10589,Jessica,Shellito,SIU Investigator,3,2017-05-01,,0,1
+98,E10613,Rodney,McLean,Claims Adjuster,4,2018-07-05,,2500,134
+105,E10672,Norma,Orozco,Claims Adjuster,3,2019-04-15,,10000,9
+107,E10706,James,Truong,SIU Investigator,3,2019-10-08,,0,1
+111,E10727,Jaime,Daniels,Claims Adjuster,1,2020-03-20,2025-05-16,10000,51
+114,E10780,Monica,Ortega,Claims Adjuster,5,2020-09-23,,10000,34
+117,E10823,Amy,Flamm,Claims Adjuster,6,2021-05-20,2026-03-27,10000,13
+120,E10854,Paul,Howard,Claims Adjuster,2,2021-09-01,,10000,24
+128,E10866,Jessica,Stroud,Senior Claims Adjuster,2,2022-02-07,2022-11-09,25000,24
+134,E10905,Nicholas,Houghton,Claims Supervisor,4,2022-11-21,,75000,1
+135,E10909,Paul,Gutierrez,Senior Claims Adjuster,2,2022-11-29,2024-09-26,25000,24
+140,E10916,Brenda,Lovett,Senior Claims Adjuster,3,2023-10-26,,25000,9
+151,E10940,Jeremy,Yildiz,Claims Adjuster,3,2024-06-17,,10000,9
+153,E10952,Christopher,Niesen,Senior Claims Adjuster,2,2024-10-11,,25000,24
+157,E10973,Samantha,Mendez,Claims Adjuster,1,2025-06-16,,10000,51
+160,E11015,David,Harris,Claims Adjuster,3,2025-09-02,,10000,9
+164,E11066,Thomas,Gehring,Senior Claims Adjuster,6,2026-03-04,,25000,13
+167,E11102,Karl,Langley,Claims Adjuster,6,2026-04-29,,10000,13

@@ -32,7 +32,7 @@ Lakefront’s lowest liability option is the state minimum, 25/50/20 (`exposure.
 Illinois is an **at-fault** (tort) state: a person injured in a crash claims against the at-fault driver, whose liability insurance pays. The share of blame matters under **modified comparative negligence**: a person more than 50% at fault recovers nothing; anyone 50% or less at fault recovers their damages reduced by their own share. Someone 20% at fault with $10,000 of damages recovers $8,000. ([735 ILCS 5/2-1116](https://www.ilga.gov/Documents/legislation/ilcs/documents/073500050K2-1116.htm))
 
 <div class="in-the-data" markdown="1">
-`claim.at_fault` and `claim.insured_fault_pct` record the insured driver’s share of blame. At-fault insureds are 51% to 100% at fault and others 0% to 49%, so the data has no evenly shared accidents. The money follows the share: liability pays the other party’s damages times the insured’s share, and on a crash the insured didn’t cause, subrogation recovers at most the other party’s share of what the company paid.
+`claim.at_fault` and `claim.insured_fault_pct` record the insured driver’s share of blame. At-fault insureds are 100% at fault, or 55% to 95% where blame is split, and others 0% or 5% to 45%. A split is settled in round steps, as adjusters and arbitrators apportion it: mostly 60/40, 70/30, 75/25, 80/20 or 90/10. The data has no evenly shared accidents. The money follows the share: liability pays the other party’s damages times the insured’s share, and on a crash the insured didn’t cause, subrogation recovers at most the other party’s share of what the company paid.
 </div>
 
 ## Deadlines for claims

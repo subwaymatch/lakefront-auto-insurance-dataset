@@ -150,6 +150,24 @@ LEASE_RETURN_REPLACEMENT = dict(new=0.85, lease=0.55)
 # in the city (vehicle-weighted density about 16,000 people per square mile). Pickups are commoner where it is
 # less dense: their weight scales with (density / this) ** -0.45 (ASSUMED shape).
 VEHICLE_DENSITY_REF = 16_000
+# Electric models' share of each model year (refdata.load scales the catalogue's electric models to it). ANCHORED:
+# battery-electric vehicles' share of U.S. new light-vehicle sales in the calendar year (Kelley Blue Book / Cox
+# Automotive EV sales reports: 5.8% in 2022, 7.6% in 2023, 8.1% in 2024, 7.8% in 2025 (10.5% in the third quarter, as
+# buyers raced the federal credit's end on September 30, then 5.8%), 5.8% in the first quarter of 2026, ASSUMED to hold
+# for the model year; 2018 to 2021 from Argonne National Laboratory's monthly sales counts over all new light vehicles),
+# the calendar year standing for the model year. Earlier model years keep the catalogue's shares (under 1%). Illinois
+# buys fewer (EV_AREA_SHARE, ANCHORED): 8.4% of new vehicles sold in Illinois in the third quarter of 2025 were
+# electric (Experian, as reported by the Illinois press) against 10.5% nationally, about four-fifths. The catalogue's
+# own shares, read off Chicago crash records, ran above both: 10.4% for the 2026 model year, from its first months.
+EV_NEW_SHARE = {2018: 0.012, 2019: 0.014, 2020: 0.016, 2021: 0.031, 2022: 0.058, 2023: 0.076, 2024: 0.081, 2025: 0.078,
+                2026: 0.058}
+EV_AREA_SHARE = 0.80
+# Electric models go to richer households (population.draw_vehicles: the chance scales with income), measured against
+# the area's average household so that the tilt moves them between households without raising the area's share: the
+# mean of population.py's relative income (income / $85,000) over the area, the population-weighted ZIP median
+# household income ($97,900) over $85,000 times the mean of the lognormal spread around it (e^(0.5^2/2) = 1.13).
+# Measured against $85,000 it lifted the whole book's electric share about 1.4 times.
+EV_INCOME_NORM = 1.30
 # After a total loss the wrecked or stolen vehicle leaves the policy on the day after the loss. Most
 # households buy a replacement, which joins the policy (as a new insured vehicle) when it is bought.
 P_REPLACE_AFTER_TOTAL_LOSS = {"single": 0.93, "multi": 0.80}   # by vehicles on the policy (ASSUMED)
@@ -688,9 +706,17 @@ SUBROGATION_SHARE = (0.75, 1.00)
 # fault (NAF) is 0% to 49% at fault, the other party recovers nothing from the policy, and the company's subrogation
 # recovers at most the other party's share of the insured's loss. A single-vehicle crash is the insured's alone
 # (100%). The shape is ASSUMED: most crashes are settled as one driver's fault (p_whole: the share of crashes at
-# `whole`, 100% or 0%), the rest spread evenly over the whole percents from low to high.
-FAULT_SHARE = {"AF_MV": dict(whole=100, p_whole=0.70, low=51, high=99), "AF_SV": dict(whole=100, p_whole=1.0, low=100, high=100),
-               "NAF": dict(whole=0, p_whole=0.80, low=5, high=49)}
+# `whole`, 100% or 0%); the rest are split in the round steps an adjuster's liability decision or an inter-company
+# arbitration award uses (`split`: share of fault -> weight among the split crashes), heaped on tens and on 25/75, a
+# few on the fives between, none on odd percents. Their means (74.5% and 25.6%) keep those of the even spread over
+# 51-99 and 5-49 the shares were once drawn from (75% and 27%). An even 50/50 split, common in practice, is not
+# drawn: under the 51% bar both drivers would then recover half, a crash this model does not have (docs/limitations.md).
+FAULT_SHARE = {
+    "AF_MV": dict(whole=100, p_whole=0.70,
+                  split={55: 0.02, 60: 0.18, 65: 0.02, 70: 0.22, 75: 0.16, 80: 0.20, 85: 0.03, 90: 0.16, 95: 0.01}),
+    "AF_SV": dict(whole=100, p_whole=1.0, split={100: 1.0}),
+    "NAF": dict(whole=0, p_whole=0.80,
+                split={5: 0.02, 10: 0.15, 15: 0.03, 20: 0.22, 25: 0.15, 30: 0.18, 35: 0.03, 40: 0.20, 45: 0.02})}
 # The insured's collision deductible comes back with a subrogation recovery (ANCHORED: 215 ILCS 5/143b: an insurer
 # whose collision payment was reduced by a deductible is subrogated to the insured's whole collision claim, the
 # deductible included, and pays the insured the full pro rata deductible share out of the recovery). The other
@@ -920,7 +946,9 @@ COMPANY_SIZE_AT_FOUNDING = 0.25     # its size in 2000 as a share of its size fr
 # dollar of surplus), held as cash. The parent of the group (ledger.PARENT_COMPANY), a mutual with no shareholders to
 # raise capital from, holds the group's capital: it opens with a dollar of surplus of its own for each dollar of its
 # premium (ASSUMED: mutual auto insurers run well under the stock companies' leverage), and besides it its investment
-# in the two companies it owns, carried at their surplus.
+# in the two companies it owns, carried at their surplus. Neither is less than $5 million a company
+# (ledger.OPENING_SURPLUS_MIN, the audit of cdb508f): Illinois requires $1.5 million of capital and surplus of a stock
+# casualty company (215 ILCS 5/13), and the smallest regional personal auto writers hold several times that.
 # --------------------------------------------------------------------------
 OPENING_SURPLUS_SHARE = 0.50
 PARENT_OPENING_SURPLUS_SHARE = 1.00

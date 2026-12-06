@@ -686,10 +686,13 @@ def _unbooked_changes(sim: Sim, T: Term, pols: np.ndarray, kept: np.ndarray, los
     on_books = np.unique(books.veh.to_numpy())
     in_term = np.unique(r.veh.to_numpy())
     # a car on the policy by that day that the books did not hold, and one gone by then that they still did (a car
-    # written off and reported by the rating day was known gone, whatever the rows of the day before show)
+    # written off and reported on the rating day of a renewal rated on its first day was known gone, though the rows of
+    # the day before show it). One reported before the books' day that they still held, its removal waiting with the
+    # term's other changes for an earlier write-off's report, is on the renewal as issued, as on the offer made from
+    # the same books (the audit of cdb508f)
     unbooked = kept[np.isin(kept, in_term) & ~np.isin(kept, on_books) & (v["added_day"][kept] <= day[vp[kept]])]
     wreck = np.isin(v["removal_reason"], [REMOVAL_REASONS.index("Total Loss"), REMOVAL_REASONS.index("Destroyed or Stolen")])
-    known_gone = wreck & (v["removal_known"] >= 0) & (v["removal_known"] <= T.rate_day[vp])
+    known_gone = wreck & (v["removal_known"] > day[vp]) & (v["removal_known"] <= T.rate_day[vp])
     c = on_books[~np.isin(on_books, kept) & ~np.isin(on_books, lost)]
     unseen = c[~v["active"][c] & (v["removed_day"][c] >= 0) & (v["removed_day"][c] <= day[vp[c]]) & ~known_gone[c]]
     return unbooked.astype(np.int64), unseen.astype(np.int64), books
@@ -1129,6 +1132,13 @@ def _simulate_rows(sim: Sim, T: Term, V, a, why, nb, out: list, fresh=None):
     if len(old) == 0:
         return none, none, np.zeros(0, dtype=object), died
     now = replace & (buy < b[gone])
+    # a household that lost every car at once and replaces more than one has the first back on the policy alone; the
+    # next to come is a change to the policy (an endorsement re-rating every car on it, the first one's multi-car
+    # discount with it), so it arrives as one, not within the first one's period (the audit of cdb508f)
+    if (now & no_car).any():
+        first_buy = np.full(len(p["zi"]), np.iinfo(np.int64).max)
+        np.minimum.at(first_buy, op[now & no_car], buy[now & no_car])
+        now &= ~(no_car & (buy > first_buy[op]))
     later = replace & ~now & (buy < T.x_pol[op])
     after = replace & ~now & ~later & (T.cancel_day[op] < 0) & (T.x_pol[op] == T.e[op])
     np.subtract.at(p["n_veh"], op, 1)          # one car fewer until a replacement arrives (multi-car status follows)

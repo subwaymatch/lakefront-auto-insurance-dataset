@@ -267,8 +267,8 @@ class LedgerExtensionTest(unittest.TestCase):
             return out
 
         for journal_type, debit, credit, label in (
-                ("General expenses", 6200, 2300, "general expenses are one share of each month's earned premium"),
-                ("Premium taxes", 6210, 2400, "premium tax is 0.5% of each month's premiums written"),
+                ("General expenses", 6200, 2300, "general expenses are built up each month from what drives them"),
+                ("Premium taxes", 6210, 2400, "premium taxes, licenses and fees are 0.5% of each month's premiums written"),
                 ("Investment income", 1000, 4300, "investment income is each month's opening balance"),
                 ("Bulk reserve changes", 5220, 2520, "the bulk loss reserve in the ledger is ibnr_estimate"),
                 ("Reinsurance premiums ceded", 4020, 2600, "the reinsurance journals are the monthly accounts")):

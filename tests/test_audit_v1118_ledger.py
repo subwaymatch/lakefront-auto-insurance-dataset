@@ -136,8 +136,8 @@ class CapitalRuleTest(unittest.TestCase):
         M = 1_000_000_00
         got = ledger.capital_needed([10.1 * M, 9 * M, 10 * M, 1 * M, 0], [3 * M, 3 * M, 3.3 * M, -0.5 * M, -0.2 * M])
         # 10.1M on 3M: 4.04M needed, 1.04M short, rounded up to 1.1M; exactly 3 times: nothing; 10M on 3.3M: 0.7M
-        # exactly; no surplus: what 2.5 times needs on top of the deficit
-        self.assertEqual(got.tolist(), [110_000_000, 0, 70_000_000, 90_000_000, 20_000_000])
+        # exactly; no surplus: what brings it to the $3M floor (the audit of cdb508f), which 2.5 times would not reach
+        self.assertEqual(got.tolist(), [110_000_000, 0, 70_000_000, 350_000_000, 320_000_000])
 
     def test_the_parent_gives_what_it_can_spare(self) -> None:
         M = 1_000_000_00
@@ -153,7 +153,10 @@ class GeneratedBookTest(unittest.TestCase):
     """A generated book: the checks pass, catch what they should, and every contribution is decided on its quarter
     end's balances alone. In a book this small the claims department (at least two adjusters and a supervisor in each
     of six offices) costs more than the premium can carry, and the companies soon run out of surplus; with it at a
-    tenth of its cost, about its weight in a book of the default size, the rule is exercised over the whole extract."""
+    tenth of its cost, about its weight in a book of the default size, the rule is exercised over the whole extract.
+    The amounts in dollars meant for a book of the default size (the group's overhead, the least surplus a company opens
+    with, the floor and Illinois' minimum: the audit of cdb508f) are scaled to this book's size, so a $5 million
+    opening does not leave the rule nothing to do."""
 
     @classmethod
     def setUpClass(cls) -> None:
@@ -172,12 +175,18 @@ class GeneratedBookTest(unittest.TestCase):
     def tearDownClass(cls) -> None:
         cls.tmp.cleanup()
 
-    @staticmethod
-    def lean():
+    @classmethod
+    def lean(cls):
         load = ledger.CLAIMS_STAFF_LOAD / 10
+        # the amounts in dollars set for a book of the default size (the group's fixed overhead, the least surplus a
+        # company opens with, the floor a quarter end brings it back to, Illinois' minimum), scaled to this book's size
+        scale = cls.cfg.n_policies / C.Config().n_policies
         stack = contextlib.ExitStack()
-        stack.enter_context(mock.patch.object(ledger, "CLAIMS_STAFF_LOAD", load))
-        stack.enter_context(mock.patch.object(validate, "CLAIMS_STAFF_LOAD", load))
+        for module in (ledger, validate):
+            stack.enter_context(mock.patch.object(module, "CLAIMS_STAFF_LOAD", load))
+            for name in ("OPENING_SURPLUS_MIN", "CAPITAL_FLOOR", "STATUTORY_MINIMUM"):
+                stack.enter_context(mock.patch.object(module, name, getattr(module, name) * scale))
+            stack.enter_context(mock.patch.dict(module.GENERAL_EXPENSE, fixed=module.GENERAL_EXPENSE["fixed"] * scale))
         return stack
 
     @classmethod

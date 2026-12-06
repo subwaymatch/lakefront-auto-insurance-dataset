@@ -39,15 +39,25 @@ MEAN_SUBRO = float(np.mean(C.SUBROGATION_SHARE))
 
 
 # ---------------------------------------------------------------------------- comparative fault
+def _split(peril: str) -> tuple[np.ndarray, np.ndarray]:
+    """The shares of fault a split crash of one kind is settled at, in whole percent, and their weights."""
+    split = C.FAULT_SHARE[peril]["split"]
+    return np.array(list(split), dtype=np.int64), np.array(list(split.values()), dtype=float)
+
+
 def fault_share(peril: str, n: int, rng: np.random.Generator) -> np.ndarray:
-    """The insured's share of fault in n crashes of one kind, in whole percent (config.FAULT_SHARE): 51 to 100 when
-    at fault in a crash with another vehicle, 100 in a single-vehicle crash, 0 to 49 when not at fault. -1 for a
-    loss with no fault to share (a car hit while parked, a comprehensive loss)."""
+    """The insured's share of fault in n crashes of one kind, in whole percent (config.FAULT_SHARE): 100 or a round
+    step from 55 to 95 when at fault in a crash with another vehicle, 100 in a single-vehicle crash, 0 or a step
+    from 5 to 45 when not at fault. -1 for a loss with no fault to share (a car hit while parked, a comprehensive
+    loss)."""
     spec = C.FAULT_SHARE.get(peril)
     if spec is None:
         return np.full(n, -1, dtype=np.int64)
     whole = rng.random(n) < spec["p_whole"]
-    return np.where(whole, spec["whole"], rng.integers(spec["low"], spec["high"] + 1, n)).astype(np.int64)
+    steps, p = _split(peril)
+    cdf = np.cumsum(p) / p.sum()
+    pick = np.minimum(np.searchsorted(cdf, rng.random(n), side="right"), len(steps) - 1)
+    return np.where(whole, spec["whole"], steps[pick]).astype(np.int64)
 
 
 def other_party_share(fault) -> np.ndarray:
@@ -58,24 +68,21 @@ def other_party_share(fault) -> np.ndarray:
     return np.where(f > 50, 0.0, 1.0 - np.clip(f, 0, 100) / 100)
 
 
-def _fault_points(peril: str, k: int = 4) -> tuple[np.ndarray, np.ndarray]:
-    """The insured's fault share in crashes of one kind as a few weighted points (shares as fractions, weights),
-    for the expected loss: the crashes that are one driver's fault, and Gauss-Legendre nodes over the range of
-    the rest (taken as continuous over the whole percents: the same mean and spread)."""
+def _fault_points(peril: str) -> tuple[np.ndarray, np.ndarray]:
+    """The insured's fault share in crashes of one kind as weighted points (shares as fractions, weights), for the
+    expected loss: the crashes that are one driver's fault, and each round step the rest are settled at. Exact: the
+    shares are drawn from these points."""
     spec = C.FAULT_SHARE[peril]
-    x, w = np.polynomial.legendre.leggauss(k)
-    lo, hi = (spec["low"] - 0.5) / 100, (spec["high"] + 0.5) / 100
-    return (np.r_[spec["whole"] / 100, (lo + hi) / 2 + (hi - lo) / 2 * x],
-            np.r_[spec["p_whole"], (1 - spec["p_whole"]) * w / 2])
+    steps, p = _split(peril)
+    return np.r_[spec["whole"] / 100, steps / 100], np.r_[spec["p_whole"], (1 - spec["p_whole"]) * p / p.sum()]
 
 
 def _mean_other_share(peril: str) -> float:
     """The other party's expected share of the insured's loss in crashes of one kind (other_party_share)."""
-    spec = C.FAULT_SHARE.get(peril)
-    if spec is None:
+    if peril not in C.FAULT_SHARE:
         return 1.0
-    spread = other_party_share(np.arange(spec["low"], spec["high"] + 1)).mean()
-    return float(spec["p_whole"] * other_party_share(spec["whole"]) + (1 - spec["p_whole"]) * spread)
+    share, weight = _fault_points(peril)
+    return float((weight * other_party_share(share * 100)).sum())
 
 
 FAULT_POINTS = _fault_points("AF_MV")           # the insured's share of the other party's damages, at fault

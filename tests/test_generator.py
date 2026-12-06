@@ -2315,7 +2315,7 @@ class ClaimEconomicsTest(unittest.TestCase):
         at_fault, alone, not_at_fault = (truth.fault_share(k, 20_000, r) for k in ("AF_MV", "AF_SV", "NAF"))
         self.assertTrue(((at_fault >= 51) & (at_fault <= 100)).all())
         self.assertAlmostEqual((at_fault == 100).mean(), C.FAULT_SHARE["AF_MV"]["p_whole"], delta=0.02)
-        self.assertEqual(set(at_fault[at_fault < 100]), set(range(51, 100)))
+        self.assertEqual(set(at_fault[at_fault < 100]), set(C.FAULT_SHARE["AF_MV"]["split"]))
         self.assertTrue((alone == 100).all())
         self.assertTrue(((not_at_fault == 0) | ((not_at_fault >= 5) & (not_at_fault <= 49))).all())
         self.assertAlmostEqual((not_at_fault == 0).mean(), C.FAULT_SHARE["NAF"]["p_whole"], delta=0.02)

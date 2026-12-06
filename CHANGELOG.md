@@ -143,6 +143,13 @@ v1.1.0. Figures for stages 1 to 4 are for the default run at the time (seed 2025
    payment or refund they are for; a claim moves to the total-loss unit the day the car is valued
    (`claim_feature.total_loss_date`); and an underinsured motorist claim is reserved on the policy's own limits
    until the other driver's insurer tenders (`claim_feature.other_insurer_payment_date`).
+29. **Unreleased, An audit of cdb508f, benchmarked against Illinois' regional writers ([PR #37](https://github.com/subwaymatch/lakefront-auto-insurance-dataset/pull/37)).**
+   Every company holds more than Illinois' minimum surplus, opening with at least $5 million; general expenses
+   are built up from policies, new business and quotes instead of a flat 13% of premium; Illinois' theft
+   prevention fee is booked; electric cars come down to their real share; a split of fault is settled in round
+   steps; the first day's claims staff have the tenure their titles suggest; a second replacement car
+   re-rates the first; a formula injury reserve is never set as low as the nominal one; and a renewal issued before an
+   earlier write-off is reported is written from the books its offer saw.
 
 ### Releases
 
@@ -175,6 +182,71 @@ published files; it is given where the changelog recorded it.
 
 Every release is seed 20250101 from 1 January 2022, and the same seed and options always produce
 byte-identical files with the pinned library versions (`requirements.txt`).
+
+## Unreleased: An audit of cdb508f ([PR #37](https://github.com/subwaymatch/lakefront-auto-insurance-dataset/pull/37))
+
+An audit of `main` after PR #36 ([docs/realism-audit-cdb508f.md](docs/realism-audit-cdb508f.md)) compared the book
+with Illinois' private passenger auto market and with regional and Chicago-area writers of similar size: their
+surplus, leverage, reinsurance, expenses, loss ratios and retention, from the Illinois Department of Insurance's
+market-share reports and the NAIC's IRIS ratios. It found six issues (one high, three medium, two low). A seventh
+came up while rebuilding with the fixes, and two more when seeds 7, 11, 23 and 42 were validated after them. All
+are fixed.
+
+Figures are for the default run after these changes (content hash `ccab1999af7b2243`): 30,136 claims, an overall
+loss ratio of 71.4%, 419 checks, passed by seeds 101, 7, 11, 23 and 42 as well. The simulated book changes
+throughout, as the fault steps, the electric share and the re-rated replacement move the random draws.
+`docs/review_response.md` ("Audit of cdb508f") answers each finding with before and after figures.
+
+- **Capital above Illinois' minimum.** Prairie Path Casualty opened with $1.1 million of surplus and ran below the
+  $1.5 million Illinois requires of a stock casualty company (215 ILCS 5/13) until 2025. Every company now opens with at
+  least $5 million (`ledger.OPENING_SURPLUS_MIN`), and the parent tops a company up to $3 million, twice the minimum, at
+  a quarter end (`ledger.CAPITAL_FLOOR`). Its lowest month-end surplus is now $4.3 million.
+- **General expenses from what drives them.** General expenses were exactly 13% of earned premium in every month and
+  company. Each month now bears, at assumed unit costs (`ledger.GENERAL_EXPENSE`), with the first three at the year's
+  pay level:
+  - a share of $1 million a year of group overhead;
+  - $85 a year for each policy in force at the month end, as the books then knew it (`ledger.known_in_force`);
+  - $250 for each new policy;
+  - $14 for each quote;
+  - 1.5% of earned premium.
+
+  They come to 13.3% of earned premium in 2022 and 10.6% in 2026, as rates outran costs.
+- **Illinois' theft prevention fee.** $1 a year for each car with collision or comprehensive cover (20 ILCS
+  4005/8(d)) is accrued monthly with the privilege tax and paid with it in March: about $30,000 a year.
+- **Electric cars at their real share.** 2.9% of the cars insured in mid-2025 were electric, against 1.7% of U.S.
+  vehicles on the road; model year 2026 was 13%. Each model year is now anchored to the U.S. sales share times
+  Illinois' relative share (`config.EV_NEW_SHARE`, `EV_AREA_SHARE`), and the income tilt is centred on the area's
+  average household. The shares are now 1.7% and 4.9%.
+- **Fault in round steps.** A split crash's share of fault was drawn evenly over 51–99 and 5–49. It is now drawn from
+  round steps, mostly 60/40, 70/30, 75/25, 80/20 and 90/10, with the same means (`config.FAULT_SHARE`). The expected
+  loss uses the same points.
+- **The first day's claims roster.** Every first holder had held their desk 200 to 6,000 days, so desk adjusters had
+  a median of 14 years. Tenure now follows the title (`payments.OPENING_TENURE_DAYS`): an adjuster's median is 3.5
+  years, a supervisor's 14.7.
+- **A second replacement re-rates the first.** When every car on a policy was written off at once and more than one was
+  replaced, the first replacement kept its single-car rating after the next arrived. The next now arrives as an
+  endorsement that re-rates every car (`simulate._simulate_rows`).
+- **Table reserves within judgment's reach.** An adjuster's judgment moved a formula or nominal reserve by an unbounded
+  log-normal factor, so at 2021's costs a formula injury reserve could open at the nominal reserve's level and look
+  unpursued when an attorney's letter came. Judgment now moves a table reserve by at most a factor of about 2.1
+  (`claims.TABLE_JUDGMENT_MOST`), a draw beyond it folded back inside so none piles up on the bound. The
+  attorney's-letter check also spares a reserve held to what is left of the per-accident limit.
+- **A renewal issued from the books its offer saw.** A renewal issued before an earlier write-off was reported left
+  off a destroyed car that its offer, made from the same books, still listed, so it was written at another premium
+  than the one taken. Only a car reported after the books' day is now left off (`simulate._unbooked_changes`).
+- **Documentation.**
+  - The README, the data dictionary (`gl_journal`, `claim.insured_fault_pct`), `docs/limitations.md` and the website's
+    company and Illinois pages describe the new rules.
+  - The audit report includes a benchmark table of Illinois and regional peers.
+  - The default run's figures are refreshed.
+- **Validator and tests.**
+  - `validate.py` adds `integrity_audit_cdb508f`: endorsements, fault steps, electric share, the first day's roster,
+    the opening and minimum surplus, and injury reserves outside the gap between the two table reserves.
+  - It recomputes general expenses and the fee in `integrity_ledger_extension`.
+  - Its capital check includes the floor.
+  - `tests/test_audit_cdb508f.py` covers the fixes.
+  - The small book in `tests/test_audit_v1118_ledger.py` scales the new dollar amounts (the overhead, the opening
+    minimum, the floor and Illinois' minimum) to its size, so the parent still pays contributions in it.
 
 ## Unreleased: An audit of a43648e ([PR #35](https://github.com/subwaymatch/lakefront-auto-insurance-dataset/pull/35))
 

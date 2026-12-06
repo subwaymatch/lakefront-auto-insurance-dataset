@@ -3125,6 +3125,7 @@ CLAIMS_STAFF_LOAD = 1.30
 CLAIMS_WAGE_LEVEL = {2022: 0.96, 2023: 1.00, 2024: 1.04, 2025: 1.08, 2026: 1.12}
 PARENT_COMPANY = "LFM"
 CAPITAL_THRESHOLD, CAPITAL_TARGET, CAPITAL_UNIT, CAPITAL_PAY_DAY = 3.0, 2.5, 100_000, 10
+CAPITAL_FLOOR = 3_000_000          # the audit of cdb508f: a quarter end below it is brought back to it
 
 
 def integrity_audit_v1118_ledger(rep, t: dict, valuation) -> None:
@@ -3234,8 +3235,9 @@ def integrity_audit_v1118_ledger(rep, t: dict, valuation) -> None:
         if pay > V:
             continue
         nw, s = twelve.loc[q], surplus.loc[q]
-        gap = np.maximum(nw, 0) / CAPITAL_TARGET - s
-        need = np.where(((s <= 0) | (nw > CAPITAL_THRESHOLD * s)) & (gap > 0), np.ceil(gap / unit - 1e-9) * unit, 0.0)
+        gap = np.maximum(np.maximum(nw, 0) / CAPITAL_TARGET, CAPITAL_FLOOR) - s
+        need = np.where(((s <= 0) | (nw > CAPITAL_THRESHOLD * s) | (s < CAPITAL_FLOOR)) & (gap > 0),
+                        np.ceil(gap / unit - 1e-9) * unit, 0.0)
         need = pd.Series(need, index=companies).where(lambda x: x.index != parent, 0.0)
         can = max(np.floor(min(s[parent] - max(nw[parent], 0) / CAPITAL_TARGET, cash.loc[q, parent]) / unit) * unit, 0.0)
         given = need if need.sum() <= can else np.floor(need * (can / need.sum()) / unit) * unit
@@ -3248,7 +3250,8 @@ def integrity_audit_v1118_ledger(rep, t: dict, valuation) -> None:
     cc = gl["journal_type"] == "Capital contribution"
     av = gl["journal_type"] == "Change in carrying value of affiliates"
     rep.check("Lakefront Mutual pays capital into a company it owns when a quarter end finds it writing more than 3.0 "
-              "times its surplus in net premium (the latest twelve months'): what brings it back to 2.5 times, rounded up "
+              "times its surplus in net premium (the latest twelve months'), or holding less than $3,000,000 of surplus: "
+              "what brings it back to 2.5 times and to $3,000,000, rounded up "
               "to $100,000, out of the surplus the parent can spare at 2.5 times its own premium and the cash it holds, "
               "paid on the tenth of the next month or the next business day; cash to the company's paid-in surplus, the "
               "parent's cash into its investment in affiliates",
@@ -3844,6 +3847,21 @@ def integrity_audit_v1119_claims(rep, t: dict, valuation) -> None:
         bi[["claim_feature_id", "by", "close_date", "first_paid"]], on="claim_feature_id")
     most = lr[lr["transaction_date"] <= lr["by"]].groupby("claim_feature_id")["outstanding_reserve"].max()
     still = open_then[~(open_then["claim_feature_id"].map(most) > NOMINAL_INJURY_RESERVE_MOST)]
+    # (one whose accident has used up its per-accident limit by then cannot be raised: the other claimants' payments and
+    # this reserve take all of it, so the reserve is what is left: claims._share_accident_limit)
+    if len(still):
+        ex_lim = t["exposure"].set_index("exposure_id")["bi_limit"]
+        per_acc = clm.set_index("claim_id")["exposure_id"].map(ex_lim).str.split("/").str[1].astype(float) * 1000
+        on_claim = feat.loc[feat["coverage_code"] == "BI", ["claim_feature_id", "claim_id"]]
+        held = []
+        for _, r in still.iterrows():
+            mine = on_claim.loc[on_claim["claim_id"] == r["claim_id"], "claim_feature_id"]
+            paid_by = pay.loc[(pay["payment_type"] == "Loss") & pay["claim_feature_id"].isin(mine)
+                              & (pay["payment_date"] <= r["by"]), "amount"].sum()
+            out = loss[loss["claim_feature_id"].isin(mine) & (loss["transaction_date"] <= r["by"])].groupby(
+                "claim_feature_id")["outstanding_reserve"].last().sum()
+            held.append(paid_by + out >= per_acc.get(r["claim_id"], np.inf) - 1.0)
+        still = still[~np.array(held, dtype=bool)]
     prior = lr.groupby("claim_feature_id")["outstanding_reserve"].shift()
     # (closed without payment: a feature still open may yet be paid a small sum, its reserve developing down to it)
     unpaid = lr["first_paid"].isna() & lr["claim_feature_id"].map(bi.set_index("claim_feature_id")["feature_status"]).eq("Closed")
@@ -5211,6 +5229,195 @@ def integrity_ledger(rep, gl, acct, stmt, ledger, pol, term, inv, rec, pay, clm,
               and (gl["posting_date"].str[:7] == gl["accounting_period"]).all())
 
 
+# The audit of cdb508f (tests/test_audit_cdb508f.py): fault settled in round steps, electric cars at the area's share,
+# a claims roster whose first holders' tenure follows their job, and companies capitalized above Illinois' minimum
+STATUTORY_MINIMUM, OPENING_SURPLUS_MIN = 1_500_000, 5_000_000      # autoins/ledger.py (215 ILCS 5/13)
+OPENING_TENURE_DAYS = {"Claims Adjuster": (90, 2_200), "Senior Claims Adjuster": (1_100, 6_000),
+                       "Claims Supervisor": (1_800, 7_300), "Claims Manager": (3_650, 9_100), "SIU Investigator": (700, 5_500)}
+
+
+INJURY_SEVERITY_INDEX = {2021: 0.66, 2022: 0.75, 2023: 0.87, 2024: 1.00, 2025: 1.10, 2026: 1.18}  # config.SEVERITY_TREND["BI"],
+                                                                                              # at 1 July, straight between
+INJURY_TABLE_RESERVES = (2_500, 12_000)   # claims.NOMINAL_RESERVE and claims.FORMULA_RESERVE for bodily injury (2024 costs)
+TABLE_JUDGMENT_LOG_MOST = 0.3 * 2.5       # claims.TABLE_JUDGMENT * claims.TABLE_JUDGMENT_MOST: the most judgment moves a
+                                          # table reserve, on the log scale
+
+
+def integrity_audit_cdb508f(rep, t: dict, valuation) -> None:
+    """Checks added for the audit of cdb508f: a split of fault is settled in round steps (finding 4); electric cars are
+    about the area's share of the cars on the road and of the newest model year (finding 3); the people at the claims
+    desks on the first day had held them about as long as their job title suggests (finding 5); and every company holds
+    more surplus than Illinois' minimum at every month end, opening with at least $5 million (finding 1). General
+    expenses (finding 2) and the theft prevention fee (finding 6) are recomputed in integrity_ledger_extension. And an
+    endorsement re-rates every car on its term (found rebuilding for it): the cars in force that books_in_force and
+    the ledger count are those of a term's latest endorsement. And a reserve set from a table amount is never moved
+    by judgment to a fraction of it (found checking more seeds): an injury feature's first reserve is the nominal
+    one or the formula one, never in the gap between them."""
+    V = pd.Timestamp(valuation)
+    # ---- a table reserve moved by judgment at most e^0.75 either way: the first reserve of an injury feature (the only one
+    # on its claim, so no other claimant's share of the per-accident limit holds it down) is no more than the most judgment
+    # puts on the nominal reserve or no less than the least it puts on the formula one, both at the crash date's costs
+    # (and within the $50 the reserve is rounded to)
+    clm, feat, res = t["claim"], t["claim_feature"], t["claim_reserve_transaction"]
+    bi = feat[feat["coverage_code"] == "BI"]
+    alone = bi[bi.groupby("claim_id")["claim_feature_id"].transform("size") == 1]
+    opening = res[(res["reserve_type"] == "Loss") & (res["transaction_type"] == "Initial Reserve")].groupby(
+        "claim_feature_id")["outstanding_reserve"].first()
+    v = alone["claim_feature_id"].map(opening).to_numpy(dtype=float)
+    crash = pd.to_datetime(alone["claim_id"].map(clm.set_index("claim_id")["loss_date"])).to_numpy().astype("datetime64[D]").astype(np.int64)
+    anchors = np.array([np.datetime64(f"{y}-07-01") for y in INJURY_SEVERITY_INDEX]).astype(np.int64)
+    cost = np.interp(crash, anchors, list(INJURY_SEVERITY_INDEX.values()))
+    nominal_most = INJURY_TABLE_RESERVES[0] * cost * np.exp(TABLE_JUDGMENT_LOG_MOST) + 25
+    formula_least = INJURY_TABLE_RESERVES[1] * cost * np.exp(-TABLE_JUDGMENT_LOG_MOST) - 25
+    between = (v > nominal_most + 0.01) & (v < formula_least - 0.01)
+    rep.check("an injury reserve set from a table amount (the nominal reserve, or the formula one) is moved by the "
+              "adjuster's judgment at most a factor of e^0.75 either way, so no injury feature opens between the two (a "
+              "formula reserve at 2021's costs never falls to the nominal one): first reserves of injury features alone on "
+              "their claim", not between.any(),
+              f"{len(alone):,} features, {int(between.sum())} opened between the nominal reserve's most and the formula "
+              "reserve's least" + (": feature " + ", ".join(map(str, alone.loc[between, "claim_feature_id"].head(5))) if between.any() else ""))
+    # ---- an endorsement re-rates every car still on its term: no car's row runs past the start of the next one
+    ex = t["exposure"]
+    nxt = ex.groupby(["policy_term_id", "endorsement_number"])["coverage_start_date"].first()
+    nxt.index = pd.MultiIndex.from_arrays([nxt.index.get_level_values(0), nxt.index.get_level_values(1) - 1])
+    after = pd.to_datetime(pd.Series(nxt.reindex(pd.MultiIndex.from_frame(ex[["policy_term_id", "endorsement_number"]])).to_numpy()))
+    over = pd.to_datetime(ex["coverage_end_date"]).to_numpy() > after.to_numpy()
+    rep.check("an endorsement re-rates every car still on the policy (a second replacement for cars written off together "
+              "re-rates the first one's multi-car discount): no car's exposure row runs past the start of its term's next "
+              "endorsement", not over.any(),
+              f"{over.sum()} rows over" + (": exposure " + ", ".join(map(str, ex.loc[over, "exposure_id"].head(5))) if over.any() else ""))
+    # ---- finding 4: fault in round steps
+    clm = t["claim"]
+    f = clm["insured_fault_pct"].dropna()
+    split = f[(f > 0) & (f < 100)]
+    round_ = split.isin([10, 20, 25, 30, 40, 60, 70, 75, 80, 90])
+    rep.check("a crash's fault, when split, is settled in round steps: every share is a multiple of 5, none is 50, and most "
+              "are tens or 25/75 (735 ILCS 5/2-1116 bars recovery above 50%)",
+              bool((split % 5 == 0).all() and not (split == 50).any() and (round_.mean() >= 0.80 if len(split) else True)),
+              f"{len(split):,} split; {round_.mean():.0%} on tens or 25/75; most common "
+              + ", ".join(f"{int(k)}% {v:.0%}" for k, v in split.value_counts(normalize=True).head(5).items()))
+    # ---- finding 3: electric cars
+    ex, iv, vmy = t["exposure"], t["insured_vehicle"], t["vehicle_model_year"]
+    fuel = iv.set_index("insured_vehicle_id")["vehicle_model_year_id"].map(vmy.set_index("vehicle_model_year_id")["fuel_type"])
+    year = iv.set_index("insured_vehicle_id")["vehicle_model_year_id"].map(vmy.set_index("vehicle_model_year_id")["model_year"])
+    s, e = pd.to_datetime(ex["coverage_start_date"]), pd.to_datetime(ex["coverage_end_date"])
+    mid = pd.Timestamp("2025-07-01")
+    cars = ex.loc[(s <= mid) & (e > mid), "insured_vehicle_id"].drop_duplicates()
+    ev = fuel.reindex(cars).eq("Electric")
+    newest = iv[year.reindex(iv["insured_vehicle_id"]).to_numpy() >= 2026]["insured_vehicle_id"]
+    ev_new = fuel.reindex(newest).eq("Electric")
+    rep.band("electric cars' share of the cars insured on 1 July 2025 (battery-electric vehicles were 1.71% of U.S. "
+             "vehicles in operation in the second quarter of 2025, Experian; Illinois fewer)", float(ev.mean()), (0.010, 0.026),
+             "{:.2%}", key="ev_in_force_2025")
+    if len(ev_new) >= 200:
+        rep.band("electric cars' share of the 2026 model year on the book (5.8% of U.S. new-vehicle sales in the fourth "
+                 "quarter of 2025 and the first of 2026, Kelley Blue Book)", float(ev_new.mean()), (0.02, 0.08), "{:.1%}",
+                 key="ev_model_year_2026")
+    # ---- finding 5: the first day's claims roster
+    emp = t["employee"]
+    gl = t["gl_journal"]
+    start = pd.Timestamp(gl.loc[gl["journal_type"] == "Opening balances", "posting_date"].iloc[0]) + pd.Timedelta(days=1)
+    first = emp[pd.to_datetime(emp["hire_date"]) < start]
+    held = (start - pd.to_datetime(first["hire_date"])).dt.days
+    lo = first["job_title"].map({k: v[0] for k, v in OPENING_TENURE_DAYS.items()})
+    hi = first["job_title"].map({k: v[1] for k, v in OPENING_TENURE_DAYS.items()})
+    med = held.groupby(first["job_title"]).median()
+    rep.check("the people at the claims desks on the first day had held them about as long as their job suggests: an "
+              "adjuster up to about six years, a senior adjuster three to sixteen, a supervisor five to twenty, the manager "
+              "ten to twenty-five (a few days either way for business days)",
+              bool(((held >= lo - 5) & (held <= hi + 5)).all())
+              and med.get("Claims Adjuster", 0) < med.get("Senior Claims Adjuster", np.inf),
+              ", ".join(f"{k} median {v / 365.25:.1f} years" for k, v in med.items()))
+    # ---- finding 1: every company above Illinois' minimum surplus
+    acct = t["gl_account"].set_index("account_number")["account_type"]
+    closing = gl["journal_type"] == "Year-end closing"
+    eq = gl["account_number"].map(acct).isin(["Equity", "Revenue", "Expense"]) & ~closing
+    signed = (gl["credit"] - gl["debit"])[eq]
+    surplus = signed.groupby([gl.loc[eq, "accounting_period"], gl.loc[eq, "company_id"]]).sum().unstack().fillna(0.0).sort_index().cumsum()
+    opening = gl[(gl["journal_type"] == "Opening balances") & (gl["account_number"] == 3000)].set_index("company_id")["credit"]
+    rep.check("every company opens with at least $5,000,000 of surplus",
+              bool(len(opening) and (opening >= OPENING_SURPLUS_MIN - 0.005).all()),
+              ", ".join(f"company {c} ${v / 1e6:,.1f}m" for c, v in opening.items()))
+    # (a book much smaller than the default cannot carry six claim offices, and its companies run down their surplus)
+    rep.check("every company holds more than Illinois' minimum, $1,000,000 of capital and $500,000 of surplus besides "
+              "(215 ILCS 5/13), at every month end",
+              bool((surplus > STATUTORY_MINIMUM).all().all()),
+              "least " + ", ".join(f"company {c} ${v / 1e6:,.2f}m" for c, v in surplus.min().items()), statistical=True)
+
+
+# General expenses (autoins/ledger.py GENERAL_EXPENSE, the audit of cdb508f): the group's overhead a year, a year's
+# servicing for each policy in force, each new policy, each quote, and a share of earned premium
+GENERAL_EXPENSE = dict(fixed=1_000_000.0, policy=85.0, new_policy=250.0, quote=14.0, premium_share=0.015)
+
+
+def _month_ends(periods, V) -> pd.DatetimeIndex:
+    """Each period's last day, the valuation date for the last."""
+    return pd.DatetimeIndex([min(pd.Timestamp(p + "-01") + pd.offsets.MonthEnd(0), V) for p in periods])
+
+
+def books_in_force(t: dict, periods, companies, V) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Policies, and cars with collision or comprehensive cover, in force at each month end as then known, by company:
+    a term from its effective date once its new business or renewal is booked (the later of its effective and processed
+    dates) to its expiration, unless the latest cancellation or reinstatement booked by then is a cancellation already
+    in effect; its cars those of its latest endorsement rated and in effect by then (each endorsement re-rates every
+    car still on the term: integrity_audit_cdb508f)."""
+    tx = t["premium_transaction"]
+    eff, proc = pd.to_datetime(tx["effective_date"]), pd.to_datetime(tx["processed_date"])
+    booked = eff.where(eff >= proc, proc)
+    kind = tx["transaction_type"]
+    expiry = t["policy_term"].set_index("policy_term_id")["expiration_date"]
+    company = t["policy_term"].set_index("policy_term_id")["company_id"]
+    begin = kind.isin(["New Business", "Renewal"])
+    terms = pd.DataFrame({"term": tx.loc[begin, "policy_term_id"], "eff": eff[begin], "booked": booked[begin]})
+    terms["exp"] = pd.to_datetime(terms["term"].map(expiry))
+    terms["company"] = terms["term"].map(company)
+    stop = kind.isin(["Cancellation", "Reinstatement"])
+    cx = pd.DataFrame({"term": tx.loc[stop, "policy_term_id"], "eff": eff[stop], "booked": booked[stop],
+                       "cancel": kind[stop] == "Cancellation"}).sort_values("booked", kind="stable")
+    ex = t["exposure"]
+    cars = pd.DataFrame({"term": ex["policy_term_id"], "e": ex["endorsement_number"], "rated": pd.to_datetime(ex["rating_date"]),
+                         "start": pd.to_datetime(ex["coverage_start_date"]),
+                         "damage": (ex["collision_premium"] > 0) | (ex["comprehensive_premium"] > 0)})
+    pol, dmg = {}, {}
+    for p, d in zip(periods, _month_ends(periods, V)):
+        latest = cx[cx["booked"] <= d].drop_duplicates("term", keep="last")
+        off = set(latest.loc[latest["cancel"] & (latest["eff"] <= d), "term"])
+        on = terms[(terms["booked"] <= d) & (terms["eff"] <= d) & (terms["exp"] > d) & ~terms["term"].isin(off)]
+        pol[p] = on["company"].value_counts()
+        known = cars[(cars["rated"] <= d) & (cars["start"] <= d) & cars["term"].isin(on["term"])]
+        top = known[known["e"] == known.groupby("term")["e"].transform("max")]
+        dmg[p] = top.loc[top["damage"], "term"].map(company).value_counts()
+    frame = lambda x: pd.DataFrame(x).T.reindex(index=periods, columns=companies).fillna(0.0)
+    return frame(pol), frame(dmg)
+
+
+def general_expenses_due(t: dict, periods, companies, earned: pd.DataFrame, policies: pd.DataFrame) -> pd.DataFrame:
+    """Each month's general expenses by company, recomputed from the tables (GENERAL_EXPENSE): `policies` in force at
+    each month end as then known (books_in_force), the new business booked in each month, the quotes asked for."""
+    G = GENERAL_EXPENSE
+    tx = t["premium_transaction"]
+    new = tx[tx["transaction_type"] == "New Business"]
+    eff, proc = pd.to_datetime(new["effective_date"]), pd.to_datetime(new["processed_date"])
+    month = eff.where(eff >= proc, proc).dt.strftime("%Y-%m")
+    nb = new.assign(month=month, company=new["policy_term_id"].map(t["policy_term"].set_index("policy_term_id")["company_id"])) \
+        .groupby(["month", "company"]).size().unstack().reindex(index=periods, columns=companies).fillna(0.0)
+    q = t["quote"]
+    q = q[q["quote_version"] == 1]
+    quotes = pd.to_datetime(q["quote_date"]).dt.strftime("%Y-%m").value_counts().reindex(periods).fillna(0.0)
+    level = pd.Series([CLAIMS_WAGE_LEVEL[min(max(int(p[:4]), min(CLAIMS_WAGE_LEVEL)), max(CLAIMS_WAGE_LEVEL))] for p in periods],
+                      index=periods)
+
+    def share(w: pd.DataFrame) -> pd.DataFrame:
+        tot = w.sum(axis=1)
+        return w.div(tot.where(tot > 0, 1), axis=0).where(tot > 0, 1 / len(companies), axis=0)
+
+    e = earned.clip(lower=0)
+    by_nb = share(nb.where(nb.sum(axis=1) > 0, e, axis=0))
+    want = share(e).mul(G["fixed"] / 12 * level, axis=0) + (G["policy"] / 12 * policies + G["new_policy"] * nb).mul(level, axis=0) \
+        + by_nb.mul(G["quote"] * quotes, axis=0) + G["premium_share"] * earned
+    return want.round(2)
+
+
 def integrity_ledger_extension(rep, t: dict, valuation) -> None:
     """What the ledger holds beyond the subledgers: general expenses, premium taxes, investment income, the bulk loss
     reserve (ibnr_estimate) and reinsurance (reinsurance_treaty, _cession, _recovery). Each follows its stated rule,
@@ -5248,23 +5455,36 @@ def integrity_ledger_extension(rep, t: dict, valuation) -> None:
     earned, written = -(moved(4000) + moved(4010)), -moved(4000)
 
     # ---- general expenses, premium taxes, investment income
-    expense, total = moved(6200), earned.to_numpy().sum()
-    ratio = round(expense.to_numpy().sum() / total, 4) if total else 0.0
-    rep.check("general expenses are one share of each month's earned premium, accrued in the month and paid by the middle "
-              "of the next; what is unpaid is the ledger's general expenses payable",
-              0.05 <= ratio <= 0.30 and near(expense, ratio * earned) and near(moved(2300, "General expenses paid"), following(expense))
+    expense = moved(6200)
+    policies, damaged = books_in_force(t, periods, companies, V)
+    want = general_expenses_due(t, periods, companies, earned, policies)
+    by_year = lambda f: f.groupby(year).sum().sum(axis=1)
+    ratio = by_year(expense) / by_year(earned).replace(0, np.nan)
+    rep.check("general expenses are built up each month from what drives them (the audit of cdb508f): the group's overhead "
+              "shared by earned premium, $85 a year for each policy in force at the month end as then known, $250 for each "
+              "new policy booked, $14 for each quote asked for (shared by the month's new business), at the year's pay level, "
+              "and 1.5% of earned premium; accrued in the month and paid by the middle of the next; what is unpaid is the "
+              "ledger's general expenses payable",
+              near(expense, want, 0.02) and near(moved(2300, "General expenses paid"), following(expense))
               and near(owed(2300), (expense - following(expense)).sum(), 0.02),
-              f"{ratio:.1%} of earned premium, ${expense.to_numpy().sum():,.0f}; ${owed(2300).sum():,.0f} payable")
+              f"${expense.to_numpy().sum():,.0f}; of earned premium " + ", ".join(f"{y} {r:.1%}" for y, r in ratio.items())
+              + f"; ${owed(2300).sum():,.0f} payable")
     PREMIUM_TAX_RATE = 0.005        # Illinois' privilege tax (215 ILCS 5/409)
+    THEFT_FEE_PER_CAR_YEAR = 1.00   # Illinois' theft prevention fee (20 ILCS 4005/8(d)): per car year with physical damage cover
+    fee = THEFT_FEE_PER_CAR_YEAR / 12 * damaged          # a month's car year for each car in force at the month end
     tax, tax_paid = moved(6210), moved(2400, "Premium taxes paid")
     due = pd.DataFrame(0.0, index=periods, columns=companies)
     for y in sorted(year.unique()):
         if mid_month(f"{y + 1}-03-01") <= V:
             due.loc[f"{y + 1}-03"] = tax[(year == y).to_numpy()].sum()
-    rep.check("premium tax is 0.5% of each month's premiums written (Illinois' privilege tax), accrued in the month and paid "
-              "for the year on 15 March of the next; what is unpaid is the ledger's premium taxes payable",
-              near(tax, PREMIUM_TAX_RATE * written) and near(tax_paid, due, 0.02) and near(owed(2400), (tax - due).sum(), 0.02),
-              f"${tax.to_numpy().sum():,.0f} accrued, ${tax_paid.to_numpy().sum():,.0f} paid, ${owed(2400).sum():,.0f} payable")
+    rep.check("premium taxes, licenses and fees are 0.5% of each month's premiums written (Illinois' privilege tax) and a "
+              "twelfth of $1 for each car with physical damage cover in force at its end as then known (Illinois' theft "
+              "prevention fee, $1 a car year), accrued in the "
+              "month and paid for the year on 15 March of the next; what is unpaid is the ledger's premium taxes payable",
+              near(tax, (PREMIUM_TAX_RATE * written + fee).round(2), 0.0151) and near(tax_paid, due, 0.02)
+              and near(owed(2400), (tax - due).sum(), 0.02),
+              f"${tax.to_numpy().sum():,.0f} accrued (theft prevention fee ${fee.to_numpy().sum():,.0f}), "
+              f"${tax_paid.to_numpy().sum():,.0f} paid, ${owed(2400).sum():,.0f} payable")
     cash = signed[gl["account_number"] == 1000].groupby([gl["accounting_period"], gl["company_id"]]).sum().unstack() \
         .reindex(columns=companies).fillna(0.0).sort_index().cumsum()
     at_open = cash.shift(1).reindex(periods).clip(lower=0)                # a month's opening balance: the month before's closing one
@@ -5716,6 +5936,7 @@ def main() -> None:
     integrity_audit_v1119_claims(rep, t, valuation)
     integrity_audit_v1119_policies(rep, t, valuation, pd.read_csv(vt) if vt.exists() else None)
     integrity_audit_a43648e_claims(rep, t, valuation)
+    integrity_audit_cdb508f(rep, t, valuation)
     integrity_reinstatement(rep, t, valuation)
     integrity_coverage_changes(rep, t, valuation)
     calibration_work_changes(rep, t)
