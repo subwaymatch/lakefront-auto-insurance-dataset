@@ -361,9 +361,26 @@ class Reference:
     vehicle_sampler: VehicleSampler | None = None
 
 
+def anchor_ev_share(models: pd.DataFrame) -> pd.DataFrame:
+    """The catalogue with each model year's electric models scaled to config.EV_NEW_SHARE x EV_AREA_SHARE of its
+    popularity (the other models' weights unchanged); model years not in EV_NEW_SHARE as they are."""
+    models = models.copy()
+    ev = models.segment.eq("ev").to_numpy()
+    pop = models.popularity.to_numpy(dtype=float).copy()
+    year = models.model_year.to_numpy()
+    for y, share in C.EV_NEW_SHARE.items():
+        at = year == y
+        e, o = pop[at & ev].sum(), pop[at & ~ev].sum()
+        if e > 0 and o > 0:
+            target = share * C.EV_AREA_SHARE
+            pop[at & ev] *= target / (1 - target) * o / e
+    models["popularity"] = pop
+    return models
+
+
 def load(cfg: C.Config) -> Reference:
     zips = pd.read_csv(C.REFERENCE_DIR / "zip_reference.csv", dtype={"zip": str})
-    models = pd.read_csv(C.REFERENCE_DIR / "vehicle_catalogue.csv")
+    models = anchor_ev_share(pd.read_csv(C.REFERENCE_DIR / "vehicle_catalogue.csv"))
     season = pd.read_csv(C.REFERENCE_DIR / "month_seasonality.csv").set_index("month")
     yearly = pd.read_csv(C.REFERENCE_DIR / "year_indices.csv").set_index("year")
 

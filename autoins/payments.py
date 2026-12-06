@@ -45,6 +45,11 @@ GLASS_DESK_AUTHORITY = 2_500
 TURNOVER = {"Claims Adjuster": 0.12, "Senior Claims Adjuster": 0.08, "Claims Supervisor": 0.06, "Claims Manager": 0.04,
             "SIU Investigator": 0.07}                               # share leaving each year
 VACANCY_DAYS = (5, 45)                                              # a desk stays empty this long before it is filled
+# How long the person at each desk on the first day had already held it, in days, low to high (ASSUMED career ladder:
+# an adjuster is promoted to senior after three to five years, a supervisor has some years as a senior behind them,
+# the manager a career; a desk adjuster is the entry-level job, so its holders are the newest)
+OPENING_TENURE_DAYS = {"Claims Adjuster": (90, 2_200), "Senior Claims Adjuster": (1_100, 6_000),
+                       "Claims Supervisor": (1_800, 7_300), "Claims Manager": (3_650, 9_100), "SIU Investigator": (700, 5_500)}
 
 # ------------------------------------------------------------------------------------------- routing
 # Which office handles a claim, by the first rule that applies on a day (routing): a catastrophe, an injury feature
@@ -152,7 +157,7 @@ def employees(cfg: C.Config, cal, ref, claims_by_office: pd.Series) -> tuple[pd.
     desks = pd.DataFrame(desks, columns=["office", "title"]).assign(desk=lambda d: np.arange(len(d)))
     rows = []
     for desk, office, title in zip(desks.desk, desks.office, desks.title):
-        start, first = -int(R.integers(200, 6_000)), True
+        start, first = -int(R.integers(*OPENING_TENURE_DAYS[title])), True
         while True:
             stay = int(R.exponential(365.25 / TURNOVER[title]))
             end = (0 if first else start) + stay              # the first holder was already there on day 0

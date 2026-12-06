@@ -57,15 +57,18 @@ their way.
 Beyond the subledgers the ledger carries what turns them into an income statement, each from a stated rule
 (the constants below) or from a small table of its own:
 
-* General expenses (every underwriting expense but commission and premium tax: the salaries of underwriting,
-  billing, sales and administration, rent, systems, advertising) are GENERAL_EXPENSE_RATIO of each month's earned
-  premium, accrued in the month and paid in the middle of the next.
+* General expenses (every underwriting expense but commission, premium tax and fees: the salaries of underwriting,
+  billing, sales and administration, rent, systems, advertising) are built up each month from what drives them
+  (GENERAL_EXPENSE): the group's overhead, servicing for the policies in force, the new business written, the quotes
+  asked for, and a small share of earned premium; accrued in the month and paid in the middle of the next.
 * The claims department's salaries and benefits are adjusting and other expenses, as the annual statement reports
   them: each person in employee at the annual cost of their job title (CLAIMS_STAFF_COST, CLAIMS_STAFF_LOAD,
   CLAIMS_WAGE_LEVEL) for the days of the month they were employed, shared between the companies by the claim
   features each had open in the month (claim_status_history), and paid in the month.
-* Premium taxes are Illinois' privilege tax, PREMIUM_TAX_RATE of each month's premiums written, accrued in the
-  month and paid with the annual return on 15 March of the next year.
+* Premium taxes are Illinois' privilege tax, PREMIUM_TAX_RATE of each month's premiums written, and its theft
+  prevention fee, THEFT_FEE_PER_CAR_YEAR a car year: a twelfth of it each month for each car with physical damage
+  cover in force at the month end as then known; accrued in the month and paid with the annual return on 15 March of
+  the next year.
 * Investment income is each month's opening balance of cash and short-term investments at the year's
   INVESTMENT_YIELD, received in cash at the month end (a balance below zero earns nothing).
 * The bulk loss reserve (claims incurred but not reported, and development on known claims) is ibnr_estimate's
@@ -75,11 +78,12 @@ Beyond the subledgers the ledger carries what turns them into an income statemen
   their share of the case and bulk reserves is a recoverable on unpaid losses; each month's balance is settled
   in cash on the cession's settlement date.
 * Capital. Lakefront Mutual, the parent, pays capital into a company it owns when a quarter end finds that company
-  writing more than CAPITAL_THRESHOLD times its surplus in net premium over the latest twelve months: enough to bring
-  it back to CAPITAL_TARGET, rounded up to CAPITAL_UNIT, paid in cash early in the next month, as far as the surplus
-  the parent can spare and its cash allow. Each decision reads only the ledger's balances at that quarter end. The
-  company credits paid in surplus (3010); the parent debits its investments in affiliates (1400), which it carries at
-  the affiliates' surplus at each month end, as statutory accounting values an insurance subsidiary: the month's
+  writing more than CAPITAL_THRESHOLD times its surplus in net premium over the latest twelve months, or holding less
+  surplus than CAPITAL_FLOOR: enough to bring it back to CAPITAL_TARGET and the floor, rounded up to CAPITAL_UNIT,
+  paid in cash early in the next month, as far as the surplus the parent can spare and its cash allow. Each decision
+  reads only the ledger's balances at that quarter end. The company credits paid in surplus (3010); the parent debits
+  its investments in affiliates (1400), which it carries at the affiliates' surplus at each month end, as statutory
+  accounting values an insurance subsidiary: the month's
   change other than capital paid in is an unrealized gain or loss in its surplus (3020). A contribution so leaves
   the parent's surplus as it was, and the group's surplus is the parent's.
 
@@ -165,22 +169,44 @@ JOURNALS = {
     "Year-end closing": ("CL", "gl_journal"),
 }
 COMMISSION_PAY_DAY = 15            # a month's commission is paid on this day of the next month (or the next business day)
-# General expenses: every underwriting expense but commission and premium tax (the salaries of underwriting, billing,
-# sales and administration, rent, systems, advertising), as a share of earned premium (ASSUMED). With commission near
-# 7% of premium and the premium tax it puts the underwriting expense ratio near 21%, about where private passenger
-# auto insurers ran in these years (roughly a fifth to a quarter of premium, less for direct writers). The claims
-# department is not in it: its cost is an adjustment expense (CLAIMS_STAFF_COST below), as the annual statement
-# reports it, which with the claim files' own expenses brings adjustment expenses to about a ninth of premium and
-# expenses of every kind to about a third.
-GENERAL_EXPENSE_RATIO = 0.13
+# General expenses: every underwriting expense but commission, premium tax and licenses and fees (the salaries of
+# underwriting, billing, sales and administration, rent, systems, advertising). They are built up from what drives each
+# kind (ASSUMED unit costs), not taken as a share of premium, so they follow the book's size, its new business and pay
+# rather than its rates: from 2022 to 2026 premium per car rose about 40%, pay about 17% and the policies in force about
+# 10%. Each month a company bears
+#   fixed          the group's overhead a year (officers, finance, actuarial, legal, rent, core systems), a twelfth of it
+#                  shared between the companies by the month's earned premium;
+#   policy         a year's servicing for each policy in force on the month's last day (billing, statements, customer
+#                  service, policy systems), a twelfth of it;
+#   new_policy     each new-business policy booked in the month (underwriting, onboarding, marketing and agency
+#                  support);
+#   quote          each quote asked for in the month, bound or not (driving record, claims history and credit reports,
+#                  rating), shared between the companies by the month's new business (by earned premium in a month
+#                  with none);
+#   premium_share  of its earned premium: what follows premium (rating bureau and advisory fees, card processing).
+# The first three are at the year's pay level (CLAIMS_WAGE_LEVEL). The unit costs are set so that 2022 comes to 13% of
+# earned premium, the flat share general expenses were once booked at, which with commission near 7% and the premium
+# tax put the underwriting expense ratio near 21%, about where private passenger auto insurers ran (roughly a fifth to a
+# quarter of premium, less for direct writers). The claims department is not in it: its cost is an adjustment expense
+# (CLAIMS_STAFF_COST below), as the annual statement reports it, which with the claim files' own expenses brings
+# adjustment expenses to about a ninth of premium.
+GENERAL_EXPENSE = dict(fixed=1_000_000.0, policy=85.0, new_policy=250.0, quote=14.0, premium_share=0.015)
 EXPENSE_PAY_DAY = 15               # a month's general expenses are paid on this day of the next month, or the next
                                    # business day (ASSUMED, as commissions are)
 # Illinois' privilege tax on insurers: 0.5% of net taxable premium written, direct premiums less return premiums
 # (ANCHORED: 215 ILCS 5/409, the rate since 1998 for business other than health). The annual return is due on
 # 15 March of the following year (ANCHORED: the Illinois Department of Insurance's privilege tax return). Paying
 # the whole year then is an ASSUMED simplification: the quarterly installments of estimated tax asked of larger
-# taxpayers are left out, as are the fire marshal tax and other licenses and fees.
+# taxpayers are left out, as are the fire marshal tax (fire lines only) and the Department's filing fees.
 PREMIUM_TAX_RATE = 0.005
+# The theft prevention fee: each insurer writing private passenger auto pays $1 for each earned car year of policies
+# with physical damage cover written in Illinois in the calendar year before, before 1 April (ANCHORED: 20 ILCS
+# 4005/8(d), into the Vehicle Hijacking and Motor Vehicle Theft Prevention and Insurance Verification Trust Fund; the
+# Council may set less). Booked with the premium tax: accrued each month at a twelfth of the fee for each car with
+# collision or comprehensive cover in force at the month end as then known (known_in_force), the month's car year
+# (ASSUMED: the earned car years of the return are not trued up), and paid for the year with the privilege tax
+# return on 15 March.
+THEFT_FEE_PER_CAR_YEAR = 1.00
 PREMIUM_TAX_DUE = (3, 15)          # month and day of the year after (or the next business day)
 # Annual yield on cash and short-term investments by calendar year (ASSUMED: about what short-term Treasury
 # securities and money funds paid: little at the start of 2022, 4% to 5% in 2023 and 2024, easing afterwards).
@@ -219,6 +245,15 @@ PARENT_COMPANY = "LFM"             # company_code of the parent
 CAPITAL_THRESHOLD = 3.0
 CAPITAL_TARGET = 2.5
 CAPITAL_UNIT = 100_000             # dollars
+# Illinois requires a company writing vehicle liability to hold paid-up capital of $1,000,000 and surplus of at least
+# $500,000 besides (ANCHORED: 215 ILCS 5/13, Class 2 clause (b)), so its surplus as regards policyholders can never fall
+# below $1,500,000 (STATUTORY_MINIMUM). The parent also pays capital into a company whose surplus a quarter end finds
+# below CAPITAL_FLOOR, twice that, enough to bring it back to the floor (ASSUMED: a regulator expects a cushion well
+# above the minimum; Illinois' smallest auto writers held $11 million to $24 million of surplus at the end of 2025,
+# NAIC IRIS ratios). And each company opens with at least OPENING_SURPLUS_MIN (config.OPENING_SURPLUS_SHARE).
+STATUTORY_MINIMUM = 1_500_000      # dollars
+CAPITAL_FLOOR = 3_000_000          # dollars
+OPENING_SURPLUS_MIN = 5_000_000    # dollars
 CAPITAL_PAY_DAY = 10               # ASSUMED: within about ten days of the quarter end
 NO_END = np.iinfo(np.int64).max // 4   # a day number after any date
 
@@ -288,10 +323,12 @@ def claims_staff_cost(employee: pd.DataFrame, day, first: np.ndarray, last: np.n
 def capital_needed(net_written, surplus) -> np.ndarray:
     """What each company needs paid in at a quarter end, in cents, from its net premium written over the latest twelve
     months and its surplus at the quarter end (both in cents): nothing while it writes no more than CAPITAL_THRESHOLD
-    times its surplus (and has surplus); otherwise what brings it to CAPITAL_TARGET times, rounded up to CAPITAL_UNIT."""
+    times its surplus (and has surplus) and its surplus is at least CAPITAL_FLOOR; otherwise what brings it to
+    CAPITAL_TARGET times and to the floor, rounded up to CAPITAL_UNIT."""
     net_written, surplus = np.asarray(net_written, dtype=float), np.asarray(surplus, dtype=float)
-    short = (surplus <= 0) | (net_written > CAPITAL_THRESHOLD * surplus)
-    gap, unit = np.maximum(net_written, 0) / CAPITAL_TARGET - surplus, CAPITAL_UNIT * 100
+    floor = CAPITAL_FLOOR * 100
+    short = (surplus <= 0) | (net_written > CAPITAL_THRESHOLD * surplus) | (surplus < floor)
+    gap, unit = np.maximum(np.maximum(net_written, 0) / CAPITAL_TARGET, floor) - surplus, CAPITAL_UNIT * 100
     return np.where(short & (gap > 0), np.ceil(gap / unit - 1e-9) * unit, 0).astype(np.int64)
 
 
@@ -305,6 +342,68 @@ def capital_given(need: np.ndarray, spare: float, cash: float) -> np.ndarray:
     if need.sum() <= can:
         return need
     return (np.floor(need * (can / need.sum()) / unit) * unit).astype(np.int64)
+
+
+def known_in_force(T: dict, day, when: np.ndarray, companies: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """Policies, and cars with physical damage cover (collision or comprehensive), in force at the end of each of the
+    days `when` as the company knew it that day, by company [company, day]. A term is in force from its effective day,
+    once its new business or renewal is booked, to its expiration, unless the latest cancellation or reinstatement of
+    it booked by then is a cancellation already in effect; a cancellation or endorsement booked later, though dated
+    earlier, is not known yet. Its cars are those of its latest endorsement rated and in effect by then (exposure: each
+    endorsement re-rates every car still on the term, which validate.py checks)."""
+    tx = T["premium_transaction"]
+    kind, term_id = tx.transaction_type.to_numpy(), tx.policy_term_id.to_numpy()
+    eff = day(tx.effective_date)
+    booked = accounting_day(eff, day(tx.processed_date))
+    start = np.isin(kind, ["New Business", "Renewal"])
+    expiry = day(T["policy_term"].set_index("policy_term_id").expiration_date.reindex(term_id[start]))
+    terms = pd.DataFrame(dict(term=term_id[start], c=company_index(T, term_id[start]), eff=eff[start], booked=booked[start],
+                              exp=expiry)).drop_duplicates("term")
+    stops = np.isin(kind, ["Cancellation", "Reinstatement"])
+    cx = pd.DataFrame(dict(term=term_id[stops], eff=eff[stops], booked=booked[stops], cancel=kind[stops] == "Cancellation",
+                           order=np.flatnonzero(stops))).sort_values(["booked", "order"], kind="stable")
+    ex = T["exposure"]
+    cars = pd.DataFrame(dict(term=ex.policy_term_id.to_numpy(), e=ex.endorsement_number.to_numpy(),
+                             rated=day(ex.rating_date), start=day(ex.coverage_start_date),
+                             damage=(ex.collision_premium.to_numpy() > 0) | (ex.comprehensive_premium.to_numpy() > 0)))
+    nc = len(companies)
+    policies, damaged = np.zeros((nc, len(when)), dtype=np.int64), np.zeros((nc, len(when)), dtype=np.int64)
+    for k, d in enumerate(when):
+        latest = cx[cx.booked <= d].drop_duplicates("term", keep="last")
+        off = latest.term[latest.cancel & (latest.eff <= d)]
+        on = terms[(terms.booked <= d) & (terms.eff <= d) & (terms.exp > d) & ~terms.term.isin(off)]
+        policies[:, k] = np.bincount(on.c, minlength=nc)
+        known = cars[(cars.rated <= d) & (cars.start <= d) & cars.term.isin(on.term)]
+        last = known.groupby("term").e.transform("max")
+        n = known[(known.e == last) & known.damage].groupby("term").size()
+        damaged[:, k] = np.bincount(on.set_index("term").c.reindex(n.index), weights=n.to_numpy(), minlength=nc).astype(np.int64)
+    return policies, damaged
+
+
+def general_expenses(T: dict, day, earned: np.ndarray, policies: np.ndarray, month_end: np.ndarray, month_of,
+                     years: np.ndarray, companies: np.ndarray) -> np.ndarray:
+    """Each month's general expenses by company, in cents [company, month] (GENERAL_EXPENSE): overhead shared by earned
+    premium, servicing for the policies in force at the month end (`policies`, known_in_force), the new business booked
+    in the month, the quotes asked for in it shared by that new business, and a share of earned premium. Overhead and
+    the costs per policy are at the year's pay level (CLAIMS_WAGE_LEVEL)."""
+    G, nc, n_months = GENERAL_EXPENSE, len(companies), len(month_end)
+    level = C.year_series(CLAIMS_WAGE_LEVEL, years)
+    tx = T["premium_transaction"]
+    new = tx[tx.transaction_type.to_numpy() == "New Business"]
+    m = month_of(accounting_day(day(new.effective_date), day(new.processed_date)))
+    c = company_index(T, new.policy_term_id)
+    nb = np.zeros((nc, n_months))
+    keep = (m >= 0) & (m < n_months)
+    np.add.at(nb, (c[keep], m[keep]), 1)
+    q = T["quote"]
+    q = q[q.quote_version.to_numpy() == 1]
+    qm = month_of(day(q.quote_date))
+    quotes = np.bincount(qm[(qm >= 0) & (qm < n_months)], minlength=n_months).astype(float)
+    e = np.maximum(earned.astype(float), 0)
+    share = lambda w: np.where(w.sum(0) > 0, w / np.where(w.sum(0) > 0, w.sum(0), 1), 1 / nc)       # by column
+    dollars = (G["fixed"] / 12 * level * share(e) + (G["policy"] / 12 * policies + G["new_policy"] * nb) * level
+               + G["quote"] * quotes * share(np.where(nb.sum(0) > 0, nb, e)) + G["premium_share"] * earned / 100)
+    return np.round(dollars * 100).astype(np.int64)
 
 
 def features_open(T: dict, day, first: np.ndarray, last: np.ndarray, nc: int) -> np.ndarray:
@@ -436,7 +535,7 @@ def build(cfg: C.Config, cal, T: dict) -> dict:
     codes = T["underwriting_company"].set_index("company_id").company_code.reindex(companies).to_numpy()
     parent = int(np.flatnonzero(codes == PARENT_COMPANY)[0]) if (codes == PARENT_COMPANY).any() else -1
     share = np.where(np.arange(nc) == parent, C.PARENT_OPENING_SURPLUS_SHARE, C.OPENING_SURPLUS_SHARE)
-    own = np.array([int(round(share[c] * annual[c] / 100, -5)) * 100 for c in range(nc)], dtype=np.int64)
+    own = np.array([max(int(round(share[c] * annual[c] / 100, -5)), OPENING_SURPLUS_MIN) * 100 for c in range(nc)], dtype=np.int64)
     # the parent's investment in the companies it owns: their surplus on the day the books open (it carries them at
     # their surplus throughout: see "Change in carrying value of affiliates" below)
     owned = np.zeros(nc, dtype=np.int64)
@@ -488,15 +587,17 @@ def build(cfg: C.Config, cal, T: dict) -> dict:
     sm = month_of(day(ces.settlement_date[done]))
     settled_due, settled_got = by_month(sm, cc[done], due[done]), by_month(sm, cc[done], of_account[done])
     earned = written[:, 1:] - np.diff(upr, axis=1)                          # [company, month]
-    expense = np.c_[np.zeros(nc, dtype=np.int64), np.round(GENERAL_EXPENSE_RATIO * earned).astype(np.int64)]
+    years = (month0 + np.arange(n_months)).astype("M8[Y]").astype(int) + 1970                # each month's calendar year
+    policies, damaged = known_in_force(T, day, month_end, companies)
+    expense = np.c_[np.zeros(nc, dtype=np.int64), general_expenses(T, day, earned, policies, month_end, month_of, years, companies)]
     tax = np.round(PREMIUM_TAX_RATE * written).astype(np.int64)
+    tax[:, 1:] += np.round(THEFT_FEE_PER_CAR_YEAR * 100 / 12 * damaged).astype(np.int64)        # a month's car year each
     tax[:, 0] = 0
     expense_paid, tax_paid = np.zeros_like(expense), np.zeros_like(tax)
     for m in range(n_months - 1):                                            # a month's expenses, paid in the next
         pay_m = cal.next_business(first_of(m + 1) + EXPENSE_PAY_DAY - 1)
         if pay_m <= V:
             expense_paid[:, int(month_of(pay_m)) + 1] += expense[:, m + 1]
-    years = (month0 + np.arange(n_months)).astype("M8[Y]").astype(int) + 1970                # each month's calendar year
     for y in np.unique(years):                                               # a year's premium tax, paid the next March
         pay_y = cal.next_business(int((np.datetime64(f"{y + 1}-{PREMIUM_TAX_DUE[0]:02d}-{PREMIUM_TAX_DUE[1]:02d}") - start).astype(int)))
         if pay_y <= V:

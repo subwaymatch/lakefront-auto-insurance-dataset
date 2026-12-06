@@ -48,7 +48,7 @@ business is accidental; vehicle symbols are this dataset's own scales.
 | Claimants who are also the company's insureds; rings and staged accidents | Claimants are people (`claimant`), and about 1.5% are on a second claim, on another policy at least six months later; the two claims are unrelated, nobody is on more than two, and a claimant is never one of the company's insureds. A claimant's home ZIP is assumed to be that of the insured car of their first claim | Claim systems |
 | Reinstatement after a gap in cover; billing accounts spanning several policies | About three in ten households canceled for non-payment pay what is past due within about 30 days and are reinstated with no lapse (`premium_transaction`: a `Cancellation`, then a `Reinstatement`). Nobody comes back after a gap in cover, a cancellation in a term's last weeks is never reinstated, and each term is billed on its own. A loss while the policy stands canceled is paid only once it is reinstated, but no statement of no loss is asked for: a household with such a loss is as likely to pay its way back as any other | Billing systems |
 | Bills and receipts from before 2022, except for terms in the data | Receivables cannot be aged for the whole company before the start date | Billing systems |
-| A journal entry for each transaction; bonds and stocks, federal income tax, dividends, a reserve for unpaid adjustment expenses | The general ledger is monthly totals. Its general expense ratio, investment yields, and the plan loss ratios and development pattern behind the bulk reserve are assumed. The claims department's salaries and benefits are booked by job title at assumed Chicago wages, benefits load and yearly pay levels, and expensed as paid: the cost of settling the claims open at a date is not reserved for. Capital contributions follow an assumed rule (a quarter end above 3.0 times surplus in net premium, brought back to 2.5). The books open without accrued expenses, taxes or a bulk reserve, so 2022 bears the reserve's build-up. The bulk reserve (`ibnr_estimate`) is a simple Bornhuetter-Ferguson estimate with no separate provision for a storm's late reports and no anticipated salvage or subrogation | General ledger and investment systems |
+| A journal entry for each transaction; bonds and stocks, federal income tax, dividends, a reserve for unpaid adjustment expenses | The general ledger is monthly totals. Its general expenses' unit costs (overhead, a cost per policy in force, per new policy and per quote, and a share of premium), investment yields, and the plan loss ratios and development pattern behind the bulk reserve are assumed. The claims department's salaries and benefits are booked by job title at assumed Chicago wages, benefits load and yearly pay levels, and expensed as paid: the cost of settling the claims open at a date is not reserved for. Capital contributions follow an assumed rule (a quarter end above 3.0 times surplus in net premium, brought back to 2.5, or below $3 million of surplus, twice Illinois' minimum, brought back to it). The books open without accrued expenses, taxes or a bulk reserve, so 2022 bears the reserve's build-up. The bulk reserve (`ibnr_estimate`) is a simple Bornhuetter-Ferguson estimate with no separate provision for a storm's late reports and no anticipated salvage or subrogation | General ledger and investment systems |
 | New agency appointments; books moved between agencies; replacing producers who leave; agency statements netted from month to month | Agencies are terminated at an assumed 1.5% a year (`agency.termination_date`): from then on an agency writes no new business, but its book stays with it and renews, and no agency is appointed during the extract. Producers other than an agency's principal leave at an assumed 5% a year and their policies in force pass to colleagues (`producer.end_date`, `policy_producer_history`), but the principal never leaves, hiring is unrelated to departures (producers start at agencies at an assumed pace through the years, not to replace one who left), a book always moves on the day of the departure and stays within the agency, and commission follows the agency, not the producer; a statement with more return commission than commission is repaid by the agency. No agency earns a profit-sharing (contingent) commission, which many carriers pay on an agency's growth and loss ratio | Agency management systems |
 | Plates that move with the owner; out-of-state registrations | Every car has an Illinois passenger plate of its own (`insured_vehicle.license_plate`), issued when it was bought; a plate is not carried over to a replacement car, as Illinois owners usually do | Claim and motor vehicle records |
 | Planted errors, irregularities or fraud | Audit tests (duplicate payments, payments over authority, gaps in check numbers) all come back clean | Real data has them |
@@ -69,17 +69,17 @@ business is accidental; vehicle symbols are this dataset's own scales.
 `docs/real_data_comparison.md` compares the book with a real motor portfolio (Lledó and Pavía, Mendeley
 Data 2024, CC BY 4.0; almost certainly a Spanish insurer, 2015 to 2018). The two markets, currencies and
 products differ, so only shapes are compared, not levels. Where a fair comparison is possible the synthetic
-data looks realistic: drivers under 25 claim 1.37 times the book average in the real data and 1.25 times
-in the synthetic, newly licensed drivers 1.37 and 1.26 times, urban vehicles 1.14 and 1.11 times, and
+data looks realistic: drivers under 25 claim 1.37 times the book average in the real data and 1.22 times
+in the synthetic, newly licensed drivers 1.37 and 1.29 times, urban vehicles 1.14 and 1.10 times, and
 claim costs and premiums spread alike. These differences remain:
 
 1. **Tenure protects less.** Long-standing customers are safer than new ones, but less than in the real book
-   (0.69 times the claim frequency after ten years in the real data, 0.85 in the synthetic, other things
+   (0.69 times the claim frequency after ten years in the real data, 0.90 in the synthetic, other things
    equal). Claims do cost customers as in the real book: a real contract with a claim is 1.45 times as
-   likely to end as one without, a synthetic one 1.40 times, and 527 of 11,964 synthetic non-renewals are the
+   likely to end as one without, a synthetic one 1.39 times, and 511 of 11,919 synthetic non-renewals are the
    company's decision.
 2. **Payment plan carries less risk.** Real half-yearly payers claim 1.61 times as often as annual payers,
-   other things equal; synthetic installment payers 1.10 times. The links from a household's stability to its
+   other things equal; synthetic installment payers 1.08 times. The links from a household's stability to its
    payment plan and tenure were strengthened after the audit of v1.1.14; little moved, because the gap is
    structural: stability acts on at-fault crashes, and half of the claims with a cost are comprehensive losses
    or roadside calls that no household trait predicts.
@@ -88,9 +88,9 @@ claim costs and premiums spread alike. These differences remain:
    25/50 policies, about a third pay exactly the $25,000 limit: the severity shape is assumed. US policy limits explain part of this; the synthetic large-loss tail is not
    checked against US data (no US figure on comparable terms is published; see [benchmarks.md](benchmarks.md)).
 4. **Channel makes less difference.** Real broker business runs 12% above average frequency and synthetic
-   independent-agent business 1% above; with other things equal the two are alike (both 1.02 times).
+   independent-agent business 1% above; with other things equal the two are alike (1.02 and 1.00 times).
 5. **Shared factors carry less predictive signal.** A simple model on the factors both books record ranks
-   held-out real claims better (Gini 0.22) than synthetic ones (0.074; 0.108 before roadside calls, which
+   held-out real claims better (Gini 0.22) than synthetic ones (0.079; 0.108 before roadside calls, which
    depend on the car's age alone, were counted as claims), because of points 1, 2 and 4 and
    because 30% of synthetic claims are comprehensive (glass, theft, weather), which the driver's
    characteristics barely predict.
@@ -162,7 +162,7 @@ Those synthetic figures are plausible but unverified.
   79 days ahead (assumed: a two-week batch from 65 days, so that a letter mailed that day reaches the insured 60
   days ahead, as 215 ILCS 5/143.11b requires for a move between a group's companies). Its date is recorded only
   through the `Notice of Transfer` of a policy it moves; a review that moves nothing leaves no row. Reviews for
-  renewals early in 2022 fell in late 2021, before the extract: 102 renewals written in another company in the
+  renewals early in 2022 fell in late 2021, before the extract: 99 renewals written in another company in the
   default run, effective from January to mid-March 2022, have no notice of transfer in the data, as their offers
   have no contact either. A policy standing canceled for non-payment on its review day (reinstated later) is not
   reviewed and renews in its company.
@@ -221,9 +221,10 @@ Those synthetic figures are plausible but unverified.
   further losses. The customer's own coverage changes at renewal never touch such a car.
 - The insured's share of fault (`insured_fault_pct`) scales liability payments and caps subrogation, under
   Illinois' modified comparative negligence, and a collision deductible comes back pro rata with a subrogation
-  recovery. The shape of the shares is assumed (most crashes are settled as one driver's fault), fault is shared
-  between two parties only, the insured's own uninsured motorist claim is not reduced by their share, and nothing
-  is deducted from a recovered deductible for collection costs.
+  recovery. The shape of the shares is assumed (most crashes are settled as one driver's fault, the rest in round
+  steps heaped on tens and 25/75), fault is shared between two parties only, an even 50/50 split (under which both
+  drivers recover half) is never drawn, the insured's own uninsured motorist claim is not reduced by their share,
+  and nothing is deducted from a recovered deductible for collection costs.
 - Report lags rest on one published study of one insurer (1996 to 2005); lags beyond a year are probably
   understated, so treat the late-reported (IBNR) tail as indicative.
 - An injury claimant number is one person across the claim's coverages (the insured car's people first, bodily
@@ -238,7 +239,8 @@ Those synthetic figures are plausible but unverified.
 - Payment patterns, reserve review cycles and timing (rating lead times, driving-record posting lags, replacement
   delays, endorsement processing) are judgment calls. So are the newer ones, none anchored to a source: a total
   loss is valued 3 to 10 business days after its feature opens, and the claim moves to the total-loss unit that day
-  (`claim_feature.total_loss_date`); a total-loss rental is paid for up to 5 days after the settlement; 65% of precautionary
+  (`claim_feature.total_loss_date`); a total-loss rental is paid for up to 5 days after the settlement; the adjuster's
+  judgment moves a formula or nominal reserve by at most a factor of about 2.1 either way; 65% of precautionary
   injury claims open on the formula reserve and are cut to the nominal one 30 to 90 days in (never while the
   claimant has an attorney); half of the pursued at-fault injury claims set up at first notice open on the nominal
   reserve and are raised 30 to 150 days in, or sooner: within 3 business days of an attorney's letter or a suit,
@@ -260,7 +262,7 @@ Those synthetic figures are plausible but unverified.
   runoff (docs/benchmarks.md). Before it is valued, a total loss is reserved at the company's estimate, the
   rated value on its exposure row less the deductible. The generator does not depreciate a car between rating
   and loss, so the true value is the same figure before rounding, and on a car at the $1,500 minimum value the
-  two can match exactly: 1.4% of total losses open within $1 of their settlement (1.2% on seed 101).
+  two can match exactly: 1.8% of total losses open within $1 of their settlement (1.3% on seed 101).
 
 **Operations**
 
@@ -283,8 +285,10 @@ Those synthetic figures are plausible but unverified.
 - The general ledger is a monthly summary built from the published tables, closed to surplus each 31 December,
   kept for each company on the terms written in it (`policy_term.company_id`). Its opening cash and surplus are
   assumed: half the annual premium then in force for Lakefront Preferred and Prairie Path Casualty, a full year's
-  for Lakefront Mutual, the parent, which carries the other two at their surplus (the statutory equity method), so
-  its surplus is the group's. General expenses, the claims department's pay, premium taxes, investment income, the
+  for Lakefront Mutual, the parent, and at least $5 million each; the parent carries the other two at their surplus
+  (the statutory equity method), so its surplus is the group's. The theft prevention fee is accrued on the cars with
+  physical damage cover in force at each month end; the return's own count of earned car years is not trued up.
+  General expenses, the claims department's pay, premium taxes, investment income, the
   bulk reserve, reinsurance and the parent's capital contributions follow stated rules (see the ledger row above),
   but there are no bonds or stocks, federal income tax or dividends, and there is still no reserve for unpaid
   adjustment expenses; acquisition costs are expensed as written, and fees are income when collected. One
@@ -292,14 +296,14 @@ Those synthetic figures are plausible but unverified.
   reserve splits each premium transaction between the coverage groups from the exposure rows rated by the day it
   was booked, so the split never moves in a later extract. `exposure` keeps only the latest rating of a row,
   though: a renewal re-rated from its first day after a write-off reported later is split as the term it renewed
-  rather than as issued (43 renewals in the default run), and an extract made before the re-rating split it as
+  rather than as issued (38 renewals in the default run), and an extract made before the re-rating split it as
   issued. The a priori loss ratio's 36-month window works at accident-year grain (a year three back counts for its
   share of months in the window, at its year's average), so a January change in the bulk reserve can differ from a
   strict monthly window's by some tens of thousands of dollars.
 - The claims department is sized to the book's claims at assumed caseloads, but every one of the six claim offices
   keeps a supervisor and at least two adjusters, with two investigators and a manager besides, whatever the book's
-  size. Six offices are more than a $35 to $57 million book needs, so adjustment expenses run 1 to 2 points of
-  earned premium above the industry's (12.0% in 2022 falling to 9.3% in 2026 in the default run, against 8.7% to
+  size. Six offices are more than a $35 to $55 million book needs, so adjustment expenses run 1 to 2 points of
+  earned premium above the industry's (11.7% in 2022 falling to 9.8% in 2026 in the default run, against 8.7% to
   10.2% in 2022 to 2024). A small book (`--policies` well under the default) still staffs all six offices, so its
   adjustment expenses and the capital its companies need are not representative; `validate.py` warns on them.
 - Claim payment detail is stylized: who is paid (shop, person, lienholder, other insurer), by check or
@@ -428,24 +432,24 @@ Those synthetic figures are plausible but unverified.
   subrogation come off collision and comprehensive payments. They are taken off here, because insurers report
   recoveries as negative paid losses and because Verisk's own report on the same data shows collision severity
   before recoveries about a quarter higher, with recoveries of that size (see the README). On that reading
-  collision severity is 0.95 times national in the default run (0.97 on seed 101), frequency 1.37 times, and
-  premiums per insured car 7% below Illinois' for collision, 6% below for comprehensive and 12% above for
+  collision severity is 0.99 times national in the default run (0.97 on seed 101), frequency 1.35 times, and
+  premiums per insured car 8% below Illinois' for collision, 7% below for comprehensive and 10% above for
   liability. If the table is in fact before recoveries, physical damage payments here are about a quarter too high
   against it, and Illinois' premiums could not then be matched at industry loss ratios. The sources do not settle
   it.
-- **Collision claims are frequent and often total losses.** Collision frequency runs 37% above
-  national on the like-for-like comparison in the default run (30% on seed 101; an urban
+- **Collision claims are frequent and often total losses.** Collision frequency runs 35% above
+  national on the like-for-like comparison in the default run (33% on seed 101; an urban
   book), in the upper half of the band `validate.py` allows. About 31% of paid collision claims are total
-  losses, and 28% of paid collision and comprehensive claims with glass left out, against 22% to 23% of
+  losses, and 27% of paid collision and comprehensive claims with glass left out, against 22% to 23% of
   all appraisals nationally (CCC); 79% of total losses are on cars seven or more model years old (CCC:
-  72%), and the average car written off is worth about $10,000 (CCC: $13,400 to $13,700). CCC also counts
+  72%), and the average car written off is worth about $11,000 (CCC: $13,400 to $13,700). CCC also counts
   appraisals that are not paid and third-party ones, which are more often repairable, so part of the gap
   is definition; the rest is the damage model, in which an old car totals more easily than real ones seem
   to (see [benchmarks.md](benchmarks.md)).
 - **Claim luck is real.** A year of this book has about 200 to 300 paid bodily injury claims, and one
-  standard deviation of their total is 1.2 to 2.5 loss-ratio points (the default seed and seed 101). In the
-  default run each full year comes within 7% of its expected loss ratio, without catastrophes (2022: 83.9%
-  against 78.9%); on seed 101 a year's actual runs 0.97 to 1.05 times its
+  standard deviation of their total is 1.1 to 3.0 loss-ratio points (the default seed and seed 101). In the
+  default run each full year comes within 12% of its expected loss ratio, without catastrophes (2022: 89.6%
+  against 80.1%); on seed 101 a year's actual runs 0.98 to 1.04 times its
   expected. Other seeds and
   sizes give other years their luck; `validate.py` holds each year's actual, without catastrophes, to 0.85
   to 1.15 times its expected.
@@ -458,7 +462,7 @@ Those synthetic figures are plausible but unverified.
   move far more with claim luck than with book quality, and most agencies are small: half of the 120
   independent agencies have 48 or fewer policies in force, and only 61 agencies (and the two direct units)
   have 500 car-years in the whole extract.
-- **A claim predicts the next one weakly overall.** Vehicles with a claim one year have 1.19 times the
+- **A claim predicts the next one weakly overall.** Vehicles with a claim one year have 1.27 times the
   claim frequency the next, because many claims are comprehensive and because customers with claims,
   at-fault ones most of all, are the likeliest to leave. A car with a paid at-fault claim one calendar year
   has 1.3 times the at-fault claim frequency of other cars the next.

@@ -25,6 +25,7 @@ import numpy as np
 import pandas as pd
 
 from . import config as C
+from . import truth
 
 REPORT_LAG_MEAN = {"AF_MV": 2.0, "AF_SV": 2.0, "NAF": 2.5, "PARKED": 3.0, "GLASS": 4.0, "THEFT_TOTAL": 1.0,
                    "THEFT_PARTIAL": 2.0, "VANDALISM": 3.0, "ANIMAL": 1.5, "WEATHER": 6.0, "FLOOD": 3.0, "FIRE": 1.0,
@@ -59,6 +60,13 @@ RESERVE_TREND = {"BI": "BI", "UM": "BI", "MED": "BI", "PD": "PD", "COLL": "COLL"
 # time to close): the coverage each feature is handled as
 HANDLED_AS = {"UMPD": "COLL"}
 GLASS_FORMULA_RESERVE = 900
+# An adjuster sets a reserve from a table amount (the formula reserve, or the nominal one below) with some judgment of
+# the file: log-normal about the amount, noise TABLE_JUDGMENT, but never more than TABLE_JUDGMENT_MOST standard
+# deviations from it (a factor of about 2.1 either way: ASSUMED; _judged folds a draw beyond it back inside). A table
+# reserve is the company's average, so no file goes to a fraction of it; and so a formula injury reserve, even at
+# 2021's costs (config.SEVERITY_TREND: 0.66 of 2024's), never falls to the nominal reserve's level, which would leave
+# it looking unpursued when an attorney's letter comes (the audit of cdb508f)
+TABLE_JUDGMENT, TABLE_JUDGMENT_MOST = 0.3, 2.5
 # precautionary injury claims and claims against an insured not at fault get a nominal reserve (ASSUMED)
 NOMINAL_RESERVE = {"BI": 2_500, "PD": 750}
 # At first notice of an at-fault crash nobody knows which of the injury claims set up will be pursued: a claimant who
@@ -496,9 +504,7 @@ def _claim_detail(occ: pd.DataFrame, f: pd.DataFrame, R: np.random.Generator, ca
     # The share of fault is part of the crash: truth.simulate draws it (occ.fault), and what liability pays and
     # subrogation recovers follow from it. Claims handed in without one are given one here, as it was once drawn for
     # all (still drawn either way, so the draws after it do not move)
-    fault = np.select([peril == "AF_MV", peril == "AF_SV", peril == "NAF"],
-                      [np.where(R.random(n) < 0.7, 100, R.integers(51, 100, n)), np.full(n, 100),
-                       np.where(R.random(n) < 0.8, 0, R.integers(5, 50, n))], default=-1)
+    fault = np.select([peril == k for k in C.FAULT_SHARE], [truth.fault_share(k, n, R) for k in C.FAULT_SHARE], default=-1)
     occ["fault_pct"] = occ["fault"].to_numpy().astype(np.int64) if "fault" in occ else fault
     # referral signals an adjuster sees early: a total theft, a late report, an injury claimed on a crash; a glass
     # chip or a storm loss is almost never referred
@@ -592,6 +598,17 @@ def _presentation(f: pd.DataFrame, settled: np.ndarray, cal, R: np.random.Genera
     return start, end, change, cut, raised
 
 
+def _judged(amount, z):
+    """A reserve set from a table amount (`amount`): the adjuster's judgment `z` (standard normal) moves it by at most
+    TABLE_JUDGMENT_MOST standard deviations of TABLE_JUDGMENT. A draw beyond that is folded back inside it, not cut off
+    at it, so no reserve piles up on the bound (at 2026's costs the bound on the underinsured motorist formula reserve
+    rounds to $25,000, a common limit left after the other driver's insurer pays)."""
+    b = TABLE_JUDGMENT_MOST
+    z = np.asarray(z, dtype=float)
+    z = np.clip(np.where(np.abs(z) <= b, z, np.sign(z) * (2 * b - np.abs(z))), -b, b)
+    return amount * np.exp(TABLE_JUDGMENT * z)
+
+
 def _reserve_history(f: pd.DataFrame, pays: pd.DataFrame, cal, R: np.random.Generator,
                      R_presented: np.random.Generator = None) -> pd.DataFrame:
     """Every change to each feature's loss reserve (and, for litigated features, expense reserve), with the
@@ -661,13 +678,13 @@ def _reserve_history(f: pd.DataFrame, pays: pd.DataFrame, cal, R: np.random.Gene
         sel = np.flatnonzero(k == kk)
         z[sel] = rho * z[sel - 1] + np.sqrt(1 - rho ** 2) * eta[sel]
     phi = (day - od[i]) / life[i]
-    est = np.where(U[i] > 0, main[i] * np.exp((mu[i] + sg[i] * z) * (1 - phi) ** 0.7), formula[i] * np.exp(0.3 * z))
-    est = np.where((k == 0) & (U[i] > 0), formula[i] * np.exp(0.3 * z), est)      # formula reserve at first notice
+    est = np.where(U[i] > 0, main[i] * np.exp((mu[i] + sg[i] * z) * (1 - phi) ** 0.7), _judged(formula[i], z))
+    est = np.where((k == 0) & (U[i] > 0), _judged(formula[i], z), est)      # formula reserve at first notice
     # the nominal reserve while an injury claimant has not presented, or once given up on (_presentation); a letter of
     # representation, a suit or a payment shows the claim is pursued
     first_paid = pd.Series(fid).map(loss[loss.amount.to_numpy() > 0].groupby("fid").day.min()).fillna(NEVER).to_numpy().astype(np.int64)
     nom_start, nom_end, change, cut, raised = _presentation(f, settled, cal, R_presented, first_paid)
-    est = np.where((day >= nom_start[i]) & (day < nom_end[i]), nominal_amt[i] * np.exp(0.3 * z), est)
+    est = np.where((day >= nom_start[i]) & (day < nom_end[i]), _judged(nominal_amt[i], z), est)
     # a total loss, once valued, is reserved at the settlement the valuation supports
     est = np.where(day >= value_day[i], main[i], est)
     # a claim denied at the desk (an excluded driver at the wheel) is reserved as any claim of its coverage is at first
@@ -675,7 +692,7 @@ def _reserve_history(f: pd.DataFrame, pays: pd.DataFrame, cal, R: np.random.Gene
     # claim is set up, and the denial closes it without payment (DENIAL_CLOSE_DAYS). (A reserve of its own would tell a
     # denial on the day the claim opens: a collision claim has no nominal reserve, so it sat on the $250 floor)
     denied = f["denied"].to_numpy().astype(bool) if "denied" in f else np.zeros(n, dtype=bool)
-    est = np.where(denied[i], formula[i] * np.exp(0.3 * z), est)
+    est = np.where(denied[i], _judged(formula[i], z), est)
     est = np.minimum(est, cap_on(i, day))
     parts = [pd.DataFrame(dict(fid=fid[i], day=day, order=0, est=est, pay=0.0,
                                txn=np.where(k == 0, "Initial Reserve", "Reserve Review")))]
@@ -695,7 +712,7 @@ def _reserve_history(f: pd.DataFrame, pays: pd.DataFrame, cal, R: np.random.Gene
         zc = R_presented.standard_normal(len(pc) + len(pr))
         on, rows = np.r_[nom_start[pc], nom_end[pr]], np.r_[pc, pr]
         parts.append(pd.DataFrame(dict(fid=fid[rows], day=on, order=0, pay=0.0, txn="Reserve Review",
-                                       est=np.minimum(np.r_[nominal_amt[pc], formula[pr]] * np.exp(0.3 * zc), cap_on(rows, on)))))
+                                       est=np.minimum(_judged(np.r_[nominal_amt[pc], formula[pr]], zc), cap_on(rows, on)))))
     ro = np.flatnonzero(f.reopen_day.to_numpy() > NO_DAY)
     supp = f.supp.to_numpy()[ro]
     parts.append(pd.DataFrame(dict(fid=fid[ro], day=f.reopen_day.to_numpy()[ro], order=0,

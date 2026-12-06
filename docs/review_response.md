@@ -5,12 +5,208 @@ realism audit followed on 20 November 2026, two further realism audits on 22 Nov
 of the release that fixed them, an audit of v1.1.7 on 23 November 2026, audits of v1.1.8 on 24 November and
 v1.1.9 on 25 November 2026, audits of v1.1.10 and v1.1.11 the same day, an audit of v1.1.12 on 28 November 2026,
 one of v1.1.13 on 29 November, one of v1.1.14 on 30 November, one of v1.1.15 on 1 December, those of v1.1.16
-and v1.1.17 on 2 December, one of v1.1.18 on 4 December, one of v1.1.19 on 5 December and one of `main` at
-`a43648e` (after the fixes for that audit) the same day. The newest is answered first, then the earlier ones in
-reverse order: the audits of v1.1.19, v1.1.18, v1.1.17, v1.1.16, v1.1.15, v1.1.14, v1.1.13, v1.1.12, v1.1.11, v1.1.10, v1.1.9, v1.1.8 and v1.1.7, the follow-up checks, the two
+and v1.1.17 on 2 December, one of v1.1.18 on 4 December, one of v1.1.19 on 5 December, one of `main` at
+`a43648e` (after the fixes for that audit) the same day and one of `main` at `cdb508f` on 6 December. The newest
+is answered first, then the earlier ones in reverse order: the audit of `a43648e`, the audits of v1.1.19, v1.1.18, v1.1.17, v1.1.16, v1.1.15, v1.1.14, v1.1.13, v1.1.12, v1.1.11, v1.1.10, v1.1.9, v1.1.8 and v1.1.7, the follow-up checks, the two
 audits, the 20 November audit at commit `03c2634` and the third review at `9fe6062`; the first two follow. Each
 finding is answered: **confirmed and fixed**, **already addressed**, **not adopted** (a suggestion outside this
 dataset's scope, now listed in [limitations.md](limitations.md)), or **agreed, already documented**.
+
+## Audit of cdb508f (6 December 2026)
+
+An audit of `main` at `cdb508f` (after PR #35 and the SQL viewer's PR #36; report in
+[realism-audit-cdb508f.md](realism-audit-cdb508f.md)) rebuilt the default run and seed 101, which matched their
+content hashes and passed all 411 checks. It then compared the book with Illinois' market and with regional and
+Chicago-area personal auto writers of similar size: their surplus, leverage, reinsurance, expense and loss ratios,
+retention and staffing, from the Illinois Department of Insurance's market-share reports and the NAIC's IRIS ratios.
+
+Premium, loss ratios, retention, the group's leverage and its quota share were in line with those companies. The
+departures were in what a company of this size must hold or pay, and in a few distributions with a visible
+fingerprint of the rule that drew them.
+
+It reported six findings: one high, three medium and two low. A seventh came up while rebuilding with the fixes, and
+two more when seeds 7, 11, 23 and 42 were validated after them. All nine are **confirmed and fixed**.
+
+"After" figures are from the default run after these changes (content hash `ccab1999af7b2243`) and seed 101
+(`de96aea873cae3ec`). Both pass all 419 checks, as do seeds 7, 11, 23 and 42. Each of those four seeds passed at
+`cdb508f`, and all four failed a check after the first seven fixes.
+
+The fault steps, the electric share and the re-rated replacement change the simulated book, so every table moves:
+30,136 claims (30,317 before) and an overall loss ratio of 71.4% (69.7%).
+
+- The default book's 2022 accident year comes out 12% over its expected losses (89.6% against 80.1%). That is inside
+  the validator's 0.85–1.15 band, and seed 101's 2022 runs at 1.02.
+- The expected loss ratio of seed 101 is unchanged (41.6% of written premium before, 41.5% after).
+
+| # | Finding | What it changes | Before (default; seed 101) | After (default; seed 101) |
+|---|---|---|---|---|
+| 1 | Prairie Path Casualty's opening and lowest month-end surplus, against Illinois' $1.5 million minimum | Ledger: opening entry, capital contributions | $1.1m and $0.65m; $1.0m and $0.69m | $5.0m and $4.26m; $5.0m and $3.99m |
+| 2 | General expenses as a share of earned premium, 2022 to 2026; per average policy in force | Ledger: general expenses | 13.00% every month; $224 to $328; $214 to $317 | 13.3% to 10.6%, $225 to $263; 13.6% to 10.7%, $225 to $261 |
+| 3 | Electric cars' share of the cars insured on July 1, 2025; of model year 2026 | Vehicles, and everything downstream | 2.90%, 13.1%; 2.84%, 13.0% | 1.73%, 4.9%; 1.66%, 4.9% |
+| 4 | Split shares of fault that are multiples of 5; on tens or 25/75 | Claims, liability payments, subrogation | 19.2%, 11.7%; 19.9%, 11.3% | 100%, 90.8%; 100%, 91.5% |
+| 5 | Median tenure on the first day of claims adjusters; of supervisors | `employee.hire_date` | 13.9, 4.4 years; 10.7, 13.9 years | 3.5, 14.7 years; 3.9, 17.6 years |
+| 6 | Premium taxes, licenses and fees as a share of premiums written | Ledger: premium taxes | 0.50%; 0.50% | 0.56% to 0.58% (about $30,000 to $34,000 a year of fee); 0.56% to 0.59% |
+| 7 | Exposure rows running past the start of their term's next endorsement | Exposure, renewals | 0; 0 (2 in a rebuild with the other fixes) | 0; 0 |
+| 8 | Lone injury features whose first reserve falls between the nominal reserve's most and the formula reserve's least | Reserve transactions, case reserves | 10; 7 (11 and 15 on seeds 23 and 42) | 0; 0 |
+| 9 | Renewals taken as offered but written at another premium | Renewals, premium | 0; 0 (1 on seed 42 after the other fixes) | 0; 0 |
+
+**1. Prairie Path Casualty held less than Illinois' minimum surplus.** Confirmed.
+
+- **What was wrong.**
+  - Each subsidiary opened with half a year's premium in force as surplus: $1.1 million for Prairie Path.
+  - The parent paid capital in only when a company wrote more than three times its surplus. A company this small
+    never got there while it lost a third of its surplus.
+  - Prairie Path ran below the $1.5 million of capital and surplus Illinois requires of a stock casualty company
+    (215 ILCS 5/13) from its opening until 2025.
+  - The smallest real Illinois auto writers held $11 million to $24 million at the end of 2025.
+- **What changed.**
+  - Every company opens with at least $5 million (`ledger.OPENING_SURPLUS_MIN`).
+  - At a quarter end the parent also tops a company up to $3 million, twice the minimum (`ledger.CAPITAL_FLOOR`), with
+    the same contribution entries.
+  - The validator checks the opening and that every company holds more than $1.5 million at every month end.
+  - The group opens with $32.0 million of surplus and writes 1.4 to 2.0 times it in net premium a year.
+- **What remains.**
+  - The floor is tested at quarter ends, so a company can dip below $3 million between them (Lakefront Preferred to
+    $2.9 million at the end of 2022, paid back in January), never below $1.5 million.
+  - Risk-based capital is not computed.
+
+**2. General expenses were a fixed share of earned premium.** Confirmed.
+
+- **What was wrong.** Account 6200 was exactly 13% of each month's earned premium for every company, so the cost per
+  policy rose 46% from 2022 to 2026 with the rate increases, while pay rose 17% and the book 10%.
+- **What changed.** General expenses are built up each month from what drives them (`ledger.GENERAL_EXPENSE`,
+  `general_expenses`):
+  - $1 million a year of group overhead, shared by earned premium;
+  - $85 a year for each policy in force at the month end;
+  - $250 for each new-business policy;
+  - $14 for each quote, shared by new business;
+  - 1.5% of earned premium.
+
+  The first three are at the year's pay level. Policies in force are counted as the books knew them at the month end
+  (`ledger.known_in_force`): a cancellation or endorsement booked later, though dated earlier, does not count yet. 2022
+  comes to 13.3%, about the old share. The ratio then falls to 10.6% as rates outran costs, and the underwriting expense
+  ratio falls from 20.3% to 18.0% of written premium. The validator recomputes the build-up from the published
+  premium transactions, exposure and quotes.
+- **What remains.** The unit costs are assumed. Advertising does not follow the market cycle, and there is no separate
+  cost for agency appointments or terminations.
+
+**3. Electric cars were about twice their real share.** Confirmed.
+
+- **What was wrong.**
+  - The catalogue's weights, read off Chicago crash records, put electric models above the national sales share.
+  - The income tilt that sends them to richer households was measured against $85,000 rather than the area's average
+    household (about 1.3 times that), which lifted the whole book's share about 1.4 times.
+- **What changed.**
+  - Each model year from 2018 is anchored to the U.S. battery-electric share of new-vehicle sales (Kelley Blue Book and
+    Argonne) times 0.8 for Illinois (Experian: 8.4% against 10.5% in the third quarter of 2025;
+    `config.EV_NEW_SHARE`, `EV_AREA_SHARE`, `refdata.anchor_ev_share`).
+  - The tilt is centred on the area's average household (`config.EV_INCOME_NORM`).
+  - The validator holds the share of cars insured in mid-2025 between 1.0% and 2.6% (U.S. 1.71%), and that of the
+    2026 model year between 2% and 8%.
+- **What remains.** The national sales share stands in for each model year's share. Used electric cars are as common in
+  each model year as new ones were.
+
+**4. Shares of fault were spread evenly over odd percents.** Confirmed.
+
+- **What was wrong.** A split crash's share was drawn uniformly over 51–99 or 5–49, so 63% or 84% were as common as 70%
+  or 80%.
+- **What changed.**
+  - Splits are drawn from round steps (`config.FAULT_SHARE`): mostly 60/40, 70/30, 75/25, 80/20 and 90/10, a few at
+    the fives between, none on odd percents and none at 50 (Illinois' 51% bar).
+  - The means are kept: 74.5% at fault and 25.6% not, against 75% and 27%.
+  - The expected loss uses the same points (`truth._fault_points`).
+  - The validator checks that every split is a multiple of 5 and at least 80% are on tens or 25/75.
+- **What remains.** An even 50/50 split, common in practice, is still not drawn: under the bar both drivers would then
+  recover half, a crash the model does not have ([limitations.md](limitations.md)).
+
+**5. The first day's claims roster had entry-level adjusters with veterans' tenure.** Confirmed.
+
+- **What was wrong.** Every first holder had held their desk 200 to 6,000 days, whatever the title, so desk adjusters
+  had a median of 14 years (default) and a supervisor four.
+- **What changed.**
+  - The first holder's tenure follows the title (`payments.OPENING_TENURE_DAYS`): an adjuster three months to six
+    years, a senior adjuster three to sixteen, a supervisor five to twenty, the manager ten to twenty-five.
+  - The validator checks the ranges and that the median adjuster is junior to the median senior adjuster.
+- **What remains.** Promotions during the extract are not modeled: a desk is filled from outside.
+
+**6. Illinois' theft prevention fee was missing.** Confirmed.
+
+- **What was wrong.** Only the 0.5% privilege tax was booked. Each insurer writing private passenger auto in Illinois
+  also pays $1 a year for each earned car-year with physical damage cover (20 ILCS 4005/8(d)).
+- **What changed.**
+  - A twelfth of $1 is accrued each month for each car with collision or comprehensive cover in force at the month
+    end, as the books then knew it (`ledger.THEFT_FEE_PER_CAR_YEAR`).
+  - It is paid with the privilege tax return on March 15.
+  - The validator recomputes it.
+- **What remains.**
+  - The return's own count of earned car-years is not trued up against the monthly accruals.
+  - Illinois' market-wide ratio of taxes, licenses and fees (1.3–2.1%) also holds out-of-state insurers' retaliatory
+    taxes and payroll taxes, which this domestic company's ledger does not book there.
+
+**7. A second replacement for cars written off together did not re-rate the first.** Confirmed (found while fixing).
+
+- **What was wrong.**
+  - When every car on a policy was written off at once and more than one was replaced, each replacement joined within
+    the same period.
+  - The first was rated alone, without the multi-car discount, and kept that rating after the next arrived.
+  - In a rebuild with the other fixes, the renewal offer of one such policy, priced from the books, came to $2,436.76
+    while the renewal was written at $2,316.06, and two renewal checks failed.
+- **What changed.**
+  - Only the first replacement joins within the period. The next arrives as an endorsement that re-rates every car on
+    the policy (`simulate._simulate_rows`).
+  - The validator checks that no exposure row runs past the start of its term's next endorsement. The ledger's count of
+    cars in force relies on this.
+- **What remains.** Nothing known.
+
+**8. A formula injury reserve at 2021's costs could be set as low as the nominal one.** Confirmed (found checking
+more seeds).
+
+- **What was wrong.**
+  - An adjuster's judgment moved a table reserve (the formula one, or the nominal one) by an unbounded log-normal
+    factor.
+  - At 2021's costs the $12,000 formula injury reserve is $7,920, and a draw of about −2.7 standard deviations takes it
+    to $3,450, the nominal reserve's level.
+  - After the first seven fixes, seeds 7, 23 and 42 each had a represented injury claim from late 2021 still at
+    $3,400 to $3,500 three business days after the attorney's letter. It looked unpursued, and the check that such a
+    reserve is raised off the nominal one failed.
+  - Each audited build had 7 to 15 lone injury features opening between the two table reserves.
+  - Seed 11's failure was the check's own. A third claimant's reserve was held at the $2,616 left of the $50,000
+    per-accident limit after the other two claimants were paid, and could not be raised.
+- **What changed.**
+  - Judgment moves a table reserve by at most 2.5 standard deviations, a factor of about 2.1 either way
+    (`claims.TABLE_JUDGMENT_MOST`, `claims._judged`). The formula injury reserve never falls below about $3,700.
+  - A draw beyond the bound is folded back inside it rather than cut off. A cut, tried first, piled those draws on the
+    bound. At 2026's costs the underinsured motorist formula reserve's bound rounds to $25,000, the limit commonly left
+    after the other driver's insurer pays, and seed 11 then failed the check that no reserve sits there before the
+    tender.
+  - The validator checks that no lone injury feature opens between the nominal reserve's most and the formula
+    reserve's least at the crash date's costs.
+  - The attorney's-letter check spares a reserve whose accident has used up its per-accident limit.
+  - In the default run the opening case reserves are $1.28 million ($1.29 million), and the group's surplus is $23.6
+    million at the end of 2024 and $36.0 million at the end of 2026 ($23.7 million and $36.1 million). Little else
+    moves.
+- **What remains.** The bound is assumed. Real adjusters' first reserves on unusual files can sit further from the
+  company's averages.
+
+**9. A renewal issued before an earlier write-off was reported dropped a car its offer still counted.** Confirmed
+(found checking more seeds).
+
+- **What was wrong.**
+  - One car on a seed-42 policy was written off in December 2022 and reported only in July 2023, so the term was
+    re-rated from its start on the report day, and its later changes waited for that day.
+  - A second car was destroyed in February and reported in March, and a replacement came in April.
+  - The May offer, made from the books as they stood, listed three cars at $1,196.74.
+  - The renewal was issued from the same books without the destroyed car, at $836.67, and was taken as offered. The
+    check that such a renewal is written at the offered premium failed.
+  - The rule that left the car off was meant for a car reported on the rating day of a renewal rated on its first
+    day, whose books are those of the day before.
+- **What changed.** Only a car reported after the books' day and by the rating day is left off the renewal as issued
+  (`simulate._unbooked_changes`). The policy's renewal is now written at the offered $1,196.74, and the re-rating on the
+  report day takes $507.14 back.
+- **What remains.**
+  - The re-rating on the report day is booked as one endorsement named for the late write-off. The destroyed car and
+    its replacement are in its amount, but not in its reason.
+  - Changes made while a term waits for a late report are not booked until that report, as before.
 
 ## Audit of a43648e (5 December 2026)
 

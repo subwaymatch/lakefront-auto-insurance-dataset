@@ -13,11 +13,11 @@ description: Who Lakefront is: three underwriting companies, 134 agencies and tw
 |---|---|
 | Business | Personal auto insurance only: private passenger cars, SUVs, pickups and vans |
 | Territory | Cook, DuPage, Lake, Will, Kane, McHenry and Kendall counties: 290 ZIP codes |
-| Size | About 22,700 policies and 39,200 cars in force at the end of 2026, and some $58 million of premium a year: roughly 1% of the area’s household vehicles |
+| Size | About 22,700 policies and 39,200 cars in force at the end of 2026, and some $56 million of premium a year: roughly 1% of the area’s household vehicles |
 | History in the data | 1 January 2022 to 31 December 2026. 19,749 policies were already in force on the first day; 43,368 policies were written or renewed in all |
 | Companies | Three underwriting companies, for preferred, standard and non-standard risks |
 | Distribution | 120 independent agencies, 14 exclusive agents’ offices, and direct sales online and by phone |
-| Claims | Six claim offices and 40 claims staff |
+| Claims | Six claim offices and 37 claims staff |
 
 Read it as the Chicago-area book of a regional carrier, not a national one.
 
@@ -33,13 +33,13 @@ An insurance group often writes through several legally separate companies, each
 
 The company’s three-letter code is part of every policy number: `0830512-LFM-47` is a Lakefront Mutual policy. See `underwriting_company`. A policy can move one company up or down at a renewal (about 3% of renewals do). It keeps its number, and the customer is sent a notice of the transfer 65 to 79 days ahead, as Illinois requires at least 60 days’ notice (`policy_term.company_id`, `customer_contact`).
 
-Lakefront Mutual is the parent: it owns the other two companies and pays capital into them when their premium outgrows their surplus.
+Lakefront Mutual is the parent: it owns the other two companies and pays capital into them when their premium outgrows their surplus, or their surplus falls below $3 million, twice the $1.5 million of capital and surplus Illinois requires. Each opens with at least $5 million.
 
 ## How it sells
 
 Customers reach Lakefront in three ways. The channel matters: it changes who buys, how much they pay in commission, and how long they stay.
 
-**Independent agents.** 120 agencies that also sell other insurers’ policies. Most are small: half have 48 or fewer Lakefront policies in force, the largest has 504, and the largest tenth write over a third of the channel’s premium. Their comparative raters show them competitors’ prices, so their quotes record the best competing premium (`quote.competitor_annual_premium`). They earn 10% to 15% commission on new business and two or three points less on renewals, depending on the agency.
+**Independent agents.** 120 agencies that also sell other insurers’ policies. Most are small: half have 48 or fewer Lakefront policies in force, the largest has 483, and the largest tenth write over a third of the channel’s premium. Their comparative raters show them competitors’ prices, so their quotes record the best competing premium (`quote.competitor_annual_premium`). They earn 10% to 15% commission on new business and two or three points less on renewals, depending on the agency.
 
 **Exclusive agents.** 14 offices that sell only Lakefront, each carrying its agent’s name. They average about 440 policies each and earn somewhat less commission.
 
@@ -108,7 +108,7 @@ Each claim goes to the first office in this list that fits it on the day it is r
 | Chicago City Field Office | Chicago | Other claims on cars garaged in the city |
 | Suburban Auto Damage Center | Schaumburg | Other claims on cars garaged in the suburbs |
 
-Adjusters, senior adjusters, supervisors, investigators and a claims manager (40 people over the five years, 12 of whom left, `employee`) work the files. Each person can approve payments up to an authority limit: $10,000 for an adjuster ($2,500 on the glass desk), $25,000 for a senior adjuster, $75,000 for a supervisor, and more for the manager. A settlement paid in two checks, to the lender and the owner of a car written off, is approved on its total. Body shops, glass companies, rental and towing firms, medical providers, appraisers, law firms and salvage auctions are paid as vendors (`vendor`); some body shops belong to Lakefront’s repair network.
+Adjusters, senior adjusters, supervisors, investigators and a claims manager (37 people over the five years, 10 of whom left, `employee`) work the files. Each person can approve payments up to an authority limit: $10,000 for an adjuster ($2,500 on the glass desk), $25,000 for a senior adjuster, $75,000 for a supervisor, and more for the manager. A settlement paid in two checks, to the lender and the owner of a car written off, is approved on its total. Body shops, glass companies, rental and towing firms, medical providers, appraisers, law firms and salvage auctions are paid as vendors (`vendor`); some body shops belong to Lakefront’s repair network.
 
 ## Five years in brief
 
@@ -128,13 +128,13 @@ Each increase made Lakefront dearer than its competitors until they caught up, s
 
 | Year end | 2022 | 2023 | 2024 | 2025 | 2026 |
 |---|---:|---:|---:|---:|---:|
-| Policies in force | 20,604 | 19,534 | 20,067 | 21,419 | 22,673 |
-| Loss ratio, by accident year | 84.3% | 77.8% | 71.1% | 64.8% | 63.5% |
+| Policies in force | 20,640 | 19,546 | 20,086 | 21,418 | 22,665 |
+| Loss ratio, by accident year | 89.6% | 82.5% | 68.2% | 59.5% | 65.6% |
 
-The loss ratio is losses incurred on that year’s accidents, without adjustment expenses, as a share of earned premium, valued at the end of 2026; the 2026 figure is still immature. Over the same years the US industry ran 80.2%, 75.4%, 66.1% and 61.5% (2022 to 2025). Ten catastrophes, all real storms from NOAA’s Storm Events Database (hailstorms, two derechos and flash floods, from 2023 on), add between 0.9 and 5.9 points a year from 2023 (`catastrophe`); the storms are real, the claims on them simulated.
+The loss ratio is losses incurred on that year’s accidents, without adjustment expenses, as a share of earned premium, valued at the end of 2026; the 2026 figure is still immature. Over the same years the US industry ran 80.2%, 75.4%, 66.1% and 61.5% (2022 to 2025). Ten catastrophes, all real storms from NOAA’s Storm Events Database (hailstorms, two derechos and flash floods, from 2023 on), add between 1.0 and 5.9 points a year from 2023 (`catastrophe`); the storms are real, the claims on them simulated.
 
 ## What the books leave out
 
-Lakefront’s general ledger covers premiums, billing, commission and claims, and adds what turns them into an income statement: general expenses, Illinois’ premium tax, the claims department’s salaries and benefits, investment income on its cash, a bulk reserve for claims not yet reported (IBNR), two reinsurance treaties, and the capital Lakefront Mutual pays into the other two companies. So a calendar-year combined ratio and the company’s net income can be computed. Some of it rests on stated assumptions, such as general expenses at 13% of earned premium and the claims staff’s pay.
+Lakefront’s general ledger covers premiums, billing, commission and claims, and adds what turns them into an income statement: general expenses, Illinois’ premium tax and theft prevention fee, the claims department’s salaries and benefits, investment income on its cash, a bulk reserve for claims not yet reported (IBNR), two reinsurance treaties, and the capital Lakefront Mutual pays into the other two companies. So a calendar-year combined ratio and the company’s net income can be computed. Some of it rests on stated assumptions, such as the unit costs behind general expenses (a share of overhead, a cost per policy in force, per new policy and per quote) and the claims staff’s pay.
 
 What is still left out: bonds and stocks (all the money is in one cash account), federal income tax, dividends, and a reserve for unpaid loss adjustment expenses (the claims department’s cost of settling the claims still open is expensed as it is paid, not reserved). Entries are monthly totals, not one per transaction.

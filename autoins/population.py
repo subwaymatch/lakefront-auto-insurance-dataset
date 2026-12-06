@@ -1042,7 +1042,7 @@ def draw_vehicles(ref: Reference, r: np.random.Generator, pol_idx, year_frac, in
     yi = model_year - s.first_year
     segs = np.array(truth.SEGMENTS)
     ir = np.clip(inc_rel, 0.25, 5)[:, None]
-    aff = np.where(segs == "luxury", ir ** 1.3, np.where(segs == "economy", ir ** -0.5, np.where(segs == "ev", ir ** 1.0, 1.0)))
+    aff = np.where(segs == "luxury", ir ** 1.3, np.where(segs == "economy", ir ** -0.5, np.where(segs == "ev", ir / C.EV_INCOME_NORM, 1.0)))
     geo = np.where(segs == "truck", np.clip(np.asarray(density) / C.VEHICLE_DENSITY_REF, 0.1, 5)[:, None] ** -0.45, 1.0)
     seg = row_choice(s.seg_total[yi] * aff * geo, r)
     g = yi * len(segs) + seg
