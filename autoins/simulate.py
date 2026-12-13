@@ -1018,7 +1018,7 @@ def _simulate_rows(sim: Sim, T: Term, V, a, why, nb, out: list, fresh=None):
     # off the road into the extract. (Every loss simulated below is on or after the start, so the part before it ends
     # at the boundary or the start, whatever cuts the rows short later)
     if sim.warm is not None:
-        _warm_up(sim, T, V, a, b, row_ids, watched)
+        _warm_up(sim, T, V, a, b, row_ids, watched, ctx["acv"])
     ctx["off_until"] = v["shop_until"][V]               # in the shop for an earlier paid repair: no driving loss
     occ, feat, wrecks, deaths, sim.n_occ = truth.simulate(ctx, st, cal, R, sim.n_occ, sim.R_fault, sim.R_repair, sim.R_side)
     occ["notice"] = _first_notices(sim, cal, occ)
@@ -1362,7 +1362,7 @@ def _shifted(frame: pd.DataFrame, by: int) -> pd.DataFrame:
     return frame
 
 
-def _warm_up(sim: Sim, T: Term, V, a, x, row_ids, watched) -> None:
+def _warm_up(sim: Sim, T: Term, V, a, x, row_ids, watched, row_acv=None) -> None:
     """Losses on rows of the in-force book in the part of their term before the start (Warm). They become claims
     like any other, developed on the warm-up calendar: those still open on the start date, or reported after it,
     are in the extract (claims.develop); the at-fault ones reach the driver's record when chargeable, and any claim
@@ -1376,6 +1376,9 @@ def _warm_up(sim: Sim, T: Term, V, a, x, row_ids, watched) -> None:
         return
     st = sim.st
     ctx = truth.context(st, W.cal, V[pre], s + W.off, e + W.off, day_offset=W.off)
+    if row_acv is not None:
+        # Use the exposure row's published ACV so warm-up physical-damage claims stay within exposure.vehicle_value.
+        ctx["acv"] = row_acv[pre]
     for k_ in ("AF_MV", "AF_SV"):
         ctx["rate"][k_] = ctx["rate"][k_] * watched[pre]
     ctx["off_until"] = st.v["shop_until"][V[pre]] + W.off        # (on the warm-up's calendar)
@@ -2720,14 +2723,12 @@ def _scheduled_at_renewal(sim: Sim, renewing: np.ndarray, s_all: np.ndarray, off
     financed with the loan taken to buy it), and a car that has lost value has its collision deductible stepped down
     to one worth insuring over on its value at the renewal. A payoff or buyout after the offer day is recorded at the
     next renewal, or when the car or the policy leaves (_settle_buyouts, _settle_at_end). A car on a salvage title is
-    left to _salvage_at_renewal. A car written off by the renewal date that the company learns of only after the offer
-    day is still on its books, and on the renewal as issued (_issued_before_known): the offer priced these changes on
-    it too, so they are made to it as well."""
+    left to _salvage_at_renewal. A car already written off by the renewal date whose loss is reported after the offer
+    day is left untouched here so its record keeps its ownership and lienholder at the loss; _as_booked applies the
+    company's scheduled changes to the renewal as issued without mutating the lost car."""
     v = sim.st.v
     vp = v["pol"]
-    wreck = np.isin(v["removal_reason"], [REMOVAL_REASONS.index("Total Loss"), REMOVAL_REASONS.index("Destroyed or Stolen")])
-    unknown = ~v["active"] & wreck & (v["removed_day"] >= 0) & (v["removed_day"] <= s_all[vp]) & (v["removal_known"] > offer_day[vp])
-    idx = np.flatnonzero((v["active"] | unknown) & renewing[vp] & ~v["salvage_title"])
+    idx = np.flatnonzero(v["active"] & renewing[vp] & ~v["salvage_title"])
     pol = vp[idx]
     paid_off = idx[(v["ownership"][idx] == "Financed") & (v["loan_end"][idx] <= offer_day[pol])]
     v["ownership"][paid_off] = "Owned"

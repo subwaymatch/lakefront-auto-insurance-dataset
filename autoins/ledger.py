@@ -65,10 +65,14 @@ Beyond the subledgers the ledger carries what turns them into an income statemen
   them: each person in employee at the annual cost of their job title (CLAIMS_STAFF_COST, CLAIMS_STAFF_LOAD,
   CLAIMS_WAGE_LEVEL) for the days of the month they were employed, shared between the companies by the claim
   features each had open in the month (claim_status_history), and paid in the month.
-* Premium taxes are Illinois' privilege tax, PREMIUM_TAX_RATE of each month's premiums written, and its theft
-  prevention fee, THEFT_FEE_PER_CAR_YEAR a car year: a twelfth of it each month for each car with physical damage
-  cover in force at the month end as then known; accrued in the month and paid with the annual return on 15 March of
-  the next year.
+* Premium taxes are Illinois' privilege tax (PREMIUM_TAX_RATE of each month's premiums written) and its two
+  physical-damage vehicle assessments: the $1 theft-prevention fee (THEFT_FEE_PER_CAR_YEAR, 20 ILCS 4005/8(d)) and
+  the $4 motor vehicle insurance assessment (MOTOR_VEHICLE_FEE_PER_CAR_YEAR, 20 ILCS 4005/8.6), $5.00 per earned
+  physical-damage car-year in all. Physical-damage assessments are accrued monthly from physical-damage cars in force
+  at month end, trued up at each full year-end to earned physical-damage car-years as then known, and reconciled and
+  paid in full by 31 March of the next year. Companies whose prior-year privilege tax cleared $5,000 pay quarterly
+  estimated installments (April, June, September and December) with a March 15 true-up; smaller books pay annually on
+  15 March.
 * Investment income is each month's opening balance of cash and short-term investments at the year's
   INVESTMENT_YIELD, received in cash at the month end (a balance below zero earns nothing).
 * The bulk loss reserve (claims incurred but not reported, and development on known claims) is ibnr_estimate's
@@ -194,20 +198,27 @@ GENERAL_EXPENSE = dict(fixed=1_000_000.0, policy=85.0, new_policy=250.0, quote=1
 EXPENSE_PAY_DAY = 15               # a month's general expenses are paid on this day of the next month, or the next
                                    # business day (ASSUMED, as commissions are)
 # Illinois' privilege tax on insurers: 0.5% of net taxable premium written, direct premiums less return premiums
-# (ANCHORED: 215 ILCS 5/409, the rate since 1998 for business other than health). The annual return is due on
-# 15 March of the following year (ANCHORED: the Illinois Department of Insurance's privilege tax return). Paying
-# the whole year then is an ASSUMED simplification: the quarterly installments of estimated tax asked of larger
-# taxpayers are left out, as are the fire marshal tax (fire lines only) and the Department's filing fees.
+# (ANCHORED: 215 ILCS 5/409, the rate since 1998 for business other than health). Any insurer whose prior-year
+# privilege tax was $5,000 or more pays quarterly estimated installments on 15 April, 15 June, 15 September and
+# 15 December of the tax year (each a quarter of the prior year's tax, less any overpayment credit carried forward),
+# with an annual return and true-up on 15 March of the following year (ANCHORED: 215 ILCS 5/409; IDOI Form PRT1).
+# Insurers below $5,000 pay the full year on 15 March. The fire marshal tax (fire lines only) and the Department's
+# filing fees are left out.
 PREMIUM_TAX_RATE = 0.005
-# The theft prevention fee: each insurer writing private passenger auto pays $1 for each earned car year of policies
-# with physical damage cover written in Illinois in the calendar year before, before 1 April (ANCHORED: 20 ILCS
-# 4005/8(d), into the Vehicle Hijacking and Motor Vehicle Theft Prevention and Insurance Verification Trust Fund; the
-# Council may set less). Booked with the premium tax: accrued each month at a twelfth of the fee for each car with
-# collision or comprehensive cover in force at the month end as then known (known_in_force), the month's car year
-# (ASSUMED: the earned car years of the return are not trued up), and paid for the year with the privilege tax
-# return on 15 March.
+PRIVILEGE_TAX_INSTALLMENT_THRESHOLD = 5_000        # dollars of prior-year privilege tax (215 ILCS 5/409)
+PRIVILEGE_TAX_INSTALLMENTS = ((4, 15), (6, 15), (9, 15), (12, 15))
+PREMIUM_TAX_DUE = (3, 15)          # annual privilege-tax return and true-up (or the next business day)
+# Illinois physical-damage vehicle assessments (ANCHORED: IDOI Motor Vehicle Insurance Fee form): each insurer writing
+# private passenger auto pays $1 per earned physical-damage car-year into the Vehicle Hijacking and Motor Vehicle
+# Theft Prevention and Insurance Verification Trust Fund (20 ILCS 4005/8(d)) and $4 per earned physical-damage
+# car-year under the Motor Vehicle Insurance Assessment (20 ILCS 4005/8.6), $5.00 in all, due on or before 1 April
+# of the following year (paid on or before 31 March: MV_FEE_DUE). Booked with premium taxes in 6210 / 2400: estimated
+# monthly at a twelfth of the combined $5 fee per physical-damage car in force at month end (known_in_force), trued up
+# at each full year-end to exact earned physical-damage car-years as then known (earned_pd_car_years), and reconciled
+# and paid in full when filed in March of the following year.
 THEFT_FEE_PER_CAR_YEAR = 1.00
-PREMIUM_TAX_DUE = (3, 15)          # month and day of the year after (or the next business day)
+MOTOR_VEHICLE_FEE_PER_CAR_YEAR = 4.00
+MV_FEE_DUE = (3, 31)               # due on or before 1 April (paid on the previous business day if weekend/holiday)
 # Annual yield on cash and short-term investments by calendar year (ASSUMED: about what short-term Treasury
 # securities and money funds paid: little at the start of 2022, 4% to 5% in 2023 and 2024, easing afterwards).
 INVESTMENT_YIELD = {2022: 0.020, 2023: 0.040, 2024: 0.045, 2025: 0.040, 2026: 0.035}
@@ -378,6 +389,119 @@ def known_in_force(T: dict, day, when: np.ndarray, companies: np.ndarray) -> tup
         n = known[(known.e == last) & known.damage].groupby("term").size()
         damaged[:, k] = np.bincount(on.set_index("term").c.reindex(n.index), weights=n.to_numpy(), minlength=nc).astype(np.int64)
     return policies, damaged
+
+
+def earned_pd_car_years(T: dict, day, year: int, as_of: int, companies: np.ndarray) -> np.ndarray:
+    """Earned physical-damage car-years in calendar `year` by underwriting company, as known on day `as_of`.
+
+    Strictly point-in-time (zero hindsight): reads only New Business, Renewal, Cancellation and Reinstatement
+    transactions booked by `as_of` and exposure endorsements rated by `as_of`, reconstructing each endorsement's
+    span from the next known endorsement's coverage_start_date (never from a future-truncated coverage_end_date).
+    Divides earned physical-damage car-days in `year` by the calendar year's actual days (365 or 366)."""
+    nc = len(companies)
+    y0 = int(day(np.array([f"{year}-01-01"]))[0])
+    y1 = int(day(np.array([f"{year + 1}-01-01"]))[0])
+    year_days = y1 - y0
+    tx = T["premium_transaction"]
+    kind, term_id = tx.transaction_type.to_numpy(), tx.policy_term_id.to_numpy()
+    eff = day(tx.effective_date)
+    booked = accounting_day(eff, day(tx.processed_date))
+    start_m = np.isin(kind, ["New Business", "Renewal"]) & (booked <= as_of)
+    if not start_m.any():
+        return np.zeros(nc, dtype=float)
+    expiry = day(T["policy_term"].set_index("policy_term_id").expiration_date.reindex(term_id[start_m]))
+    terms = pd.DataFrame(dict(term=term_id[start_m], c=company_index(T, term_id[start_m]), eff=eff[start_m],
+                              exp=expiry)).drop_duplicates("term")
+    stops = np.isin(kind, ["Cancellation", "Reinstatement"]) & (booked <= as_of)
+    if stops.any():
+        cx = pd.DataFrame(dict(term=term_id[stops], eff=eff[stops], booked=booked[stops],
+                               cancel=kind[stops] == "Cancellation", order=np.flatnonzero(stops))) \
+            .sort_values(["booked", "order"], kind="stable").drop_duplicates("term", keep="last")
+        cancel_eff = pd.Series(cx.eff.to_numpy(), index=cx.term.to_numpy())[cx.cancel.to_numpy()]
+        end = np.minimum(terms.exp.to_numpy(), cancel_eff.reindex(terms.term).fillna(NO_END).to_numpy().astype(np.int64))
+    else:
+        end = terms.exp.to_numpy()
+    terms = terms.assign(end=end)
+    terms = terms[(terms.eff < y1) & (terms.end > y0)]
+    if len(terms) == 0:
+        return np.zeros(nc, dtype=float)
+    ex = T["exposure"]
+    keep = (day(ex.rating_date) <= as_of) & ex.policy_term_id.isin(terms.term).to_numpy()
+    if not keep.any():
+        return np.zeros(nc, dtype=float)
+    rows = pd.DataFrame(dict(
+        term=ex.policy_term_id.to_numpy()[keep], e=ex.endorsement_number.to_numpy()[keep],
+        start=day(ex.coverage_start_date)[keep],
+        pd_car=((ex.collision_premium.to_numpy()[keep] > 0) | (ex.comprehensive_premium.to_numpy()[keep] > 0)).astype(np.int64),
+    ))
+    grp = rows.groupby(["term", "e"], as_index=False, sort=True).agg(start=("start", "min"), pd_cars=("pd_car", "sum"))
+    # Include Endorsement transactions booked by as_of that left zero vehicles on the term (no exposure row on that
+    # effective date, e.g. a single-car total-loss removal before a replacement arrives): they end the prior span then.
+    end_tx = (kind == "Endorsement") & (booked <= as_of) & np.isin(term_id, terms.term.to_numpy())
+    if end_tx.any():
+        tx_ev = pd.DataFrame(dict(term=term_id[end_tx], start=eff[end_tx])).drop_duplicates()
+        have = pd.MultiIndex.from_frame(grp[["term", "start"]])
+        gaps = tx_ev[~pd.MultiIndex.from_frame(tx_ev).isin(have)]
+        if len(gaps):
+            grp = pd.concat([grp[["term", "start", "pd_cars"]], gaps.assign(pd_cars=0)], ignore_index=True)
+            grp = grp.sort_values(["term", "start", "pd_cars"], kind="stable").reset_index(drop=True)
+    t_idx = terms.set_index("term")
+    g_term = grp.term.to_numpy()
+    g_start = grp.start.to_numpy()
+    g_eff = t_idx.eff.reindex(g_term).to_numpy()
+    g_end = t_idx.end.reindex(g_term).to_numpy()
+    g_c = t_idx.c.reindex(g_term).to_numpy()
+    same_next = np.r_[g_term[:-1] == g_term[1:], False]
+    next_start = np.where(same_next, np.r_[g_start[1:], 0], g_end)
+    span_start = np.maximum(g_start, g_eff)
+    span_end = np.minimum(next_start, g_end)
+    overlap = np.maximum(0, np.minimum(span_end, y1) - np.maximum(span_start, y0))
+    return np.bincount(g_c, weights=overlap * grp.pd_cars.to_numpy(), minlength=nc) / year_days
+
+
+def privilege_tax_payments(priv_tax: np.ndarray, opening_annual: np.ndarray, years: np.ndarray,
+                           cal, start: np.datetime64, V: int, month_of) -> np.ndarray:
+    """Cash payments of Illinois' 0.5% privilege tax by [company, month_col] (cents), following 215 ILCS 5/409 and
+    IDOI Form PRT1.
+
+    A company whose prior-year privilege tax cleared PRIVILEGE_TAX_INSTALLMENT_THRESHOLD ($5,000) pays four quarterly
+    estimated installments on PRIVILEGE_TAX_INSTALLMENTS (Apr 15, Jun 15, Sep 15, Dec 15, or next business day),
+    allocated to sum to the prior-year tax to the cent, followed by an annual return and true-up on PREMIUM_TAX_DUE
+    (Mar 15 of the following year, or next business day). Companies below $5,000 pay annually on Mar 15. Any
+    overpayment at the annual return carries forward as a credit reducing subsequent installments and returns."""
+    nc, n_cols = priv_tax.shape
+    paid = np.zeros((nc, n_cols), dtype=np.int64)
+    threshold = PRIVILEGE_TAX_INSTALLMENT_THRESHOLD * 100
+    prior_priv = np.round(PREMIUM_TAX_RATE * np.asarray(opening_annual, dtype=float)).astype(np.int64)
+    credit_carry = np.zeros(nc, dtype=np.int64)
+    for y in np.unique(years):
+        yi = int(y)
+        credits_y = np.zeros(nc, dtype=np.int64)
+        for c in range(nc):
+            if prior_priv[c] >= threshold:
+                q_plan = allocate(int(prior_priv[c]), np.ones(len(PRIVILEGE_TAX_INSTALLMENTS)))
+                for q_idx, (mo, dy) in enumerate(PRIVILEGE_TAX_INSTALLMENTS):
+                    pay_q = int(cal.next_business(int((np.datetime64(f"{yi}-{mo:02d}-{dy:02d}") - start).astype(int))))
+                    if 0 <= pay_q <= V:
+                        amt = int(q_plan[q_idx])
+                        apply = min(int(credit_carry[c]), amt)
+                        credit_carry[c] -= apply
+                        paid[c, int(month_of(pay_q)) + 1] += amt - apply
+                        credits_y[c] += amt
+        actual_y = priv_tax[:, 1:][:, years == y].sum(axis=1)
+        pay_ret = int(cal.next_business(int((np.datetime64(f"{yi + 1}-{PREMIUM_TAX_DUE[0]:02d}-{PREMIUM_TAX_DUE[1]:02d}") - start).astype(int))))
+        if 0 <= pay_ret <= V:
+            k_ret = int(month_of(pay_ret)) + 1
+            for c in range(nc):
+                rem = int(actual_y[c]) - int(credits_y[c])
+                if rem > 0:
+                    apply = min(int(credit_carry[c]), rem)
+                    credit_carry[c] -= apply
+                    paid[c, k_ret] += rem - apply
+                else:
+                    credit_carry[c] += -rem
+        prior_priv = actual_y
+    return paid
 
 
 def general_expenses(T: dict, day, earned: np.ndarray, policies: np.ndarray, month_end: np.ndarray, month_of,
@@ -590,18 +714,37 @@ def build(cfg: C.Config, cal, T: dict) -> dict:
     years = (month0 + np.arange(n_months)).astype("M8[Y]").astype(int) + 1970                # each month's calendar year
     policies, damaged = known_in_force(T, day, month_end, companies)
     expense = np.c_[np.zeros(nc, dtype=np.int64), general_expenses(T, day, earned, policies, month_end, month_of, years, companies)]
-    tax = np.round(PREMIUM_TAX_RATE * written).astype(np.int64)
-    tax[:, 1:] += np.round(THEFT_FEE_PER_CAR_YEAR * 100 / 12 * damaged).astype(np.int64)        # a month's car year each
-    tax[:, 0] = 0
-    expense_paid, tax_paid = np.zeros_like(expense), np.zeros_like(tax)
+    priv_tax = np.round(PREMIUM_TAX_RATE * written).astype(np.int64)
+    priv_tax[:, 0] = 0
+    mv_rate_cents = (THEFT_FEE_PER_CAR_YEAR + MOTOR_VEHICLE_FEE_PER_CAR_YEAR) * 100
+    mv_fee = np.zeros_like(priv_tax)
+    mv_fee[:, 1:] = np.round(mv_rate_cents / 12 * damaged).astype(np.int64)   # monthly estimate: 1/12 of $5 per PD car
+    expense_paid = np.zeros_like(expense)
     for m in range(n_months - 1):                                            # a month's expenses, paid in the next
         pay_m = cal.next_business(first_of(m + 1) + EXPENSE_PAY_DAY - 1)
         if pay_m <= V:
             expense_paid[:, int(month_of(pay_m)) + 1] += expense[:, m + 1]
-    for y in np.unique(years):                                               # a year's premium tax, paid the next March
-        pay_y = cal.next_business(int((np.datetime64(f"{y + 1}-{PREMIUM_TAX_DUE[0]:02d}-{PREMIUM_TAX_DUE[1]:02d}") - start).astype(int)))
-        if pay_y <= V:
-            tax_paid[:, int(month_of(pay_y)) + 1] += tax[:, 1:][:, years == y].sum(axis=1)
+    # privilege tax: quarterly estimated installments when prior-year tax >= $5,000, with March 15 true-up
+    tax_paid = privilege_tax_payments(priv_tax, annual, years, cal, start, V, month_of)
+    # physical-damage assessments ($1 theft + $4 motor vehicle): true up at each full year-end to earned PD car-years
+    # as then known, and reconcile and pay in full on or before March 31 of the following year
+    year_complete = {int(p_[:4]): k + 1 for k, p_ in enumerate(period(np.arange(n_months)))
+                     if p_.endswith("-12") and first_of(k + 1) - 1 <= V}
+    for y in np.unique(years):
+        yi = int(y)
+        if yi not in year_complete:
+            continue
+        k_dec = year_complete[yi]
+        est_y = mv_fee[:, 1:][:, years == y].sum(axis=1)
+        dec31_fee = np.round(mv_rate_cents * earned_pd_car_years(T, day, yi, int(month_end[k_dec - 1]), companies)).astype(np.int64)
+        mv_fee[:, k_dec] += dec31_fee - est_y
+        pay_fee = int(cal.prev_business(int((np.datetime64(f"{yi + 1}-{MV_FEE_DUE[0]:02d}-{MV_FEE_DUE[1]:02d}") - start).astype(int))))
+        if 0 <= pay_fee <= V:
+            k_pay = int(month_of(pay_fee)) + 1
+            filed_fee = np.round(mv_rate_cents * earned_pd_car_years(T, day, yi, pay_fee, companies)).astype(np.int64)
+            mv_fee[:, k_pay] += filed_fee - dec31_fee
+            tax_paid[:, k_pay] += filed_fee
+    tax = priv_tax + mv_fee
     # the claims department: each month's salaries and benefits, shared between the companies by the claim features
     # each had open in the month (evenly in a month with none open), and paid in the month
     first = np.maximum([first_of(m) for m in range(n_months)], 0)

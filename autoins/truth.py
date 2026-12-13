@@ -323,10 +323,17 @@ def net_of_deductible(gross, deductible) -> np.ndarray:
     return np.where(net < C.MIN_CLAIM_PAYMENT, 0.0, net)
 
 
+def total_loss_threshold(acv) -> np.ndarray:
+    """Repair-cost-to-ACV total-loss threshold by vehicle value (config.TOTAL_LOSS_THRESHOLD_BY_VALUE): under Illinois's
+    total loss formula (625 ILCS 5/3-117.1), higher-value late-model wrecks recover a larger salvage share and therefore
+    total at a slightly lower repair-to-ACV ratio than older, lower-value cars."""
+    return np.interp(np.asarray(acv, dtype=float), C.TOTAL_LOSS_THRESHOLD_ACV, C.TOTAL_LOSS_THRESHOLD_BY_VALUE)
+
+
 def collision(z, peril_factor, repair_factor, trend, acv, deductible):
     """Returns (gross loss, amount paid, total-loss flag)."""
     damage = C.COLL_SEV["median"] * peril_factor * repair_factor * trend * np.exp(C.COLL_SEV["sigma"] * z)
-    total = damage >= C.TOTAL_LOSS_THRESHOLD * acv
+    total = damage >= total_loss_threshold(acv) * acv
     gross = np.where(total, acv, damage)
     return gross, net_of_deductible(gross, deductible), total
 
@@ -344,10 +351,10 @@ def comp_gross(peril: str, z, u, repair_factor, adas, trend, acv):
         median, sigma = C.COMP_SEV[peril]
         if peril == "GLASS":
             median = median * np.where(adas, C.GLASS_ADAS_FACTOR, 1.0)
-        elif peril == "ANIMAL":
-            median = median * repair_factor ** 0.6
+        elif peril in C.COMP_REPAIR_EXPONENT:
+            median = median * repair_factor ** C.COMP_REPAIR_EXPONENT[peril]
         damage = median * trend * np.exp(sigma * z)
-    total = (damage >= C.TOTAL_LOSS_THRESHOLD * acv) & (peril != "GLASS")
+    total = (damage >= total_loss_threshold(acv) * acv) & (peril != "GLASS")
     return np.where(total, acv, np.minimum(damage, acv)), total
 
 
@@ -675,8 +682,10 @@ def context(st: Static, cal: Calendar, V: np.ndarray, s: np.ndarray, x: np.ndarr
     c["acv"] = car_value(v, V, mid, cal, level_day=cost, off=day_offset)
     c["has_gap"], c["balance"], c["off"] = v["has_gap"][V], loan_balance(v, V, mid, cal, day_offset), day_offset
     age = (cal.year_frac(mid) - v["model_year"][V] + 0.5).clip(0)
+    age_repair = np.interp(age, C.REPAIR_AGE_KNOTS, C.REPAIR_AGE_FACTOR)
+    val_repair = np.clip((c["acv"] / C.REPAIR_VALUE_REF) ** C.REPAIR_VALUE_EXPONENT, *C.REPAIR_VALUE_RANGE)
     c["repair"] = (v["msrp"][V] / 32_000) ** 0.5 * np.where(adas, 1.12, 1.0) * np.where(v["segment"][V] == "ev", 1.15, 1.0) \
-        * np.clip(1.05 - 0.012 * age, 0.80, 1.05)
+        * age_repair * val_repair
     c["adas"], c["pd_factor"], c["bi_factor"], c["park"] = adas, v["pd_factor"][V], v["bi_factor"][V], park
     c["model_year"] = v["model_year"][V]
     c["p_bi"] = np.clip(C.P_BI_GIVEN_AF_MV * crash ** C.BI_TERRITORY_EXPONENT, 0, 0.6)

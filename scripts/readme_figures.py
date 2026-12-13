@@ -89,8 +89,10 @@ def main() -> None:
       f"{len(clm):,} / {len(feat):,} / {len(res):,} ({(closed.closed_without_payment[liab] == 'Y').mean():.0%} of closed liability "
       f"and medical features and {(closed.closed_without_payment[phys] == 'Y').mean():.0%} of closed physical damage features paid nothing)")
     versions, q = q, q[q.quote_status != "Superseded"]          # one row per quote, its last version: the prospect's decision
+    resolved = q[q.quote_status != "Pending"]
     status = versions.quote_status.value_counts()
-    p("quotes", f"{len(q):,}, {(q.bound == 'Y').mean():.1%} bound; telematics opt-in {q.telematics_opt_in.eq('Y').mean():.1%}")
+    p("quotes", f"{len(q):,} ({len(resolved):,} resolved, {(q.quote_status == 'Pending').sum():,} pending), "
+      f"{(resolved.bound == 'Y').mean():.1%} bound; telematics opt-in {q.telematics_opt_in.eq('Y').mean():.1%}")
     p("quote versions", f"{len(versions):,} rows: " + ", ".join(f"{k} {v:,}" for k, v in status.items())
       + "; by version " + ", ".join(f"{k}: {v:,}" for k, v in versions.quote_version.value_counts().sort_index().items())
       + f"; revised {(q.quote_version > 1).mean():.1%} of quotes, declined {(q.quote_status == 'Declined').mean():.1%} ("
@@ -188,8 +190,9 @@ def main() -> None:
             out_.append(f"{ay} {inc[1] / inc[0] - 1:+.0%}")
         p(f"{cov} incurred, 12 to 24 months", ", ".join(out_))
 
-    # (a declined prospect was never offered a price to take)
-    ia = q[(q.distribution_channel == "Independent Agent") & q.competitor_annual_premium.notna() & (q.quote_status != "Declined")]
+    # (a declined prospect was never offered a price to take; a pending quote is still in flight at valuation)
+    ia = q[(q.distribution_channel == "Independent Agent") & q.competitor_annual_premium.notna()
+           & ~q.quote_status.isin(["Declined", "Pending"])]
     below = ia.quoted_annual_premium < ia.competitor_annual_premium
     p("quotes", f"independent-agent quotes below the best competitor bind {(ia.bound[below] == 'Y').mean():.0%}, "
       f"above {(ia.bound[~below] == 'Y').mean():.0%}")
@@ -335,12 +338,13 @@ def market_and_ledger(out: Path) -> None:
 
     print("MARKET")
     quote = quote[quote.quote_status != "Superseded"]           # quotes, not versions: each prospect's last version
-    q = quote.assign(y=quote.quote_date.str[:4], m=quote.quote_date.str[5:7].astype(int), b=quote.bound == "Y")
-    by = q.groupby("y").agg(quotes=("b", "size"), bound=("b", "sum"))
-    p("quotes, bound and conversion by year", "; ".join(f"{y}: {r.quotes:,} / {r.bound:,} / {r.bound / r.quotes:.1%}" for y, r in by.iterrows()))
+    q = quote.assign(y=quote.quote_date.str[:4], m=quote.quote_date.str[5:7].astype(int),
+                     b=quote.bound == "Y", resolved=quote.quote_status != "Pending")
+    by = q.groupby("y").agg(quotes=("b", "size"), resolved=("resolved", "sum"), bound=("b", "sum"))
+    p("quotes, bound and conversion by year", "; ".join(f"{y}: {r.quotes:,} / {r.bound:,} / {r.bound / r.resolved:.1%}" for y, r in by.iterrows()))
     mo = q.groupby("m").size()
     p("quotes by month, relative to the average month", [round(v, 2) for v in (mo / mo.mean())])
-    ym = q.groupby(q.quote_date.str[:7]).b.mean()
+    ym = q[q.resolved].groupby(q.loc[q.resolved, "quote_date"].str[:7]).b.mean()
     p("conversion by month, lowest and highest", f"{ym.idxmin()} {ym.min():.1%}; {ym.idxmax()} {ym.max():.1%}")
     ia = q[q.distribution_channel == "Independent Agent"]
     p("independent-agent quotes, median premium relative to the best competitor, by year",

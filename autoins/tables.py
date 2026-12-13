@@ -436,10 +436,11 @@ def build(cfg: C.Config, ref, pop, res, dev) -> tuple[dict, dict]:
     cd_ = claims.drv.to_numpy()
     next_day_death = crash & (cd_ >= 0) & (died[np.maximum(cd_, 0)] == claims.day.to_numpy() + 1)
     police = claims.police_report.to_numpy().astype(bool) | next_day_death
+    loss_times = _loss_times(cfg, cal, claims)
     T["claim"] = pd.DataFrame({
         "claim_id": claims.claim_id, "policy_id": polno(claims.pol), "policy_term_id": claims.term + 1,
         "exposure_id": claims.row + 1, "involved_driver_id": claimant, "insured_vehicle_id": claims.veh + 1,
-        "vehicle_model_year_id": vid[claims.veh], "loss_date": D(claims.day), "loss_time": _loss_times(cfg, cal, claims),
+        "vehicle_model_year_id": vid[claims.veh], "loss_date": D(claims.day), "loss_time": loss_times,
         "report_date": D(claims.report_day),
         "close_date": np.where(cg.open.to_numpy(), "", D(cg.close_day.clip(upper=V))),
         "claim_status": np.where(cg.open.to_numpy(), "Open", "Closed"), "cause_of_loss": claims.peril,
@@ -474,6 +475,7 @@ def build(cfg: C.Config, ref, pop, res, dev) -> tuple[dict, dict]:
                          .to_numpy().astype(np.int64))
     T.update(claim_files.build(cfg, cal, ref, T["claim_feature"], feats, claims, cg.open.to_numpy(), cg.close_day.to_numpy(),
                                route["first"], zi_at_loss, emp, desks, vend, detail["files"]))
+    T["roadside_dispatch"] = _roadside_dispatch(cfg, claims, loss_times, detail["roadside_vendor"], D)
 
     T.update(_telematics_tables(res.tele, terms, V, D, polno))
     of = res.offers.sort_values(["offer_day", "pol"], kind="stable").reset_index(drop=True)
@@ -629,6 +631,66 @@ def _loss_times(cfg, cal, claims: pd.DataFrame) -> np.ndarray:
     at = np.clip(at, lo[cat.clip(0)] * 60, np.minimum(hi[cat.clip(0)] * 60, 1439)).astype(int)
     hour, minute = np.where(cat >= 0, at // 60, hour), np.where(cat >= 0, at % 60, minute)
     return np.char.add(np.char.add(np.char.zfill(hour.astype(str), 2), ":"), np.char.zfill(minute.astype(str), 2))
+
+
+# 24/7 roadside assistance dispatch (ASSUMED service mix, channels and response times; inspired by motor-club and
+# carrier roadside programs such as Allstate Roadside Services). Dispatches run 24/7 independent of the claims
+# office's business-day intake calendar (claim.report_date), so weekend response metrics are not distorted.
+ROADSIDE_SERVICE_TYPES = ["Tow", "Jump-Start", "Flat Tire", "Lockout", "Fuel Delivery"]
+ROADSIDE_SERVICE_P = [0.52, 0.18, 0.14, 0.11, 0.05]
+ROADSIDE_CHANNELS = ["Mobile App", "Phone"]
+ROADSIDE_CHANNEL_P = [0.55, 0.45]
+ROADSIDE_REQUEST_LAG_MIN = (1, 7.0, 25)             # (min, exponential mean, max) minutes from incident to request
+ROADSIDE_DISPATCH_LAG_MIN = {"Mobile App": (3, 9.0, 35), "Phone": (5, 13.0, 45)}  # request to vendor dispatch
+
+
+def _roadside_dispatch(cfg, claims: pd.DataFrame, loss_times: np.ndarray,
+                       roadside_vendor: np.ndarray, D) -> pd.DataFrame:
+    """24/7 roadside assistance request and dispatch records for company-dispatched ROADSIDE claims
+    (`roadside_vendor >= 0`). Self-arranged tows reimbursed directly to the insured have no dispatch row."""
+    R = stream(cfg.seed, "roadside dispatch")
+    m = np.flatnonzero((claims.peril.to_numpy() == "ROADSIDE") & (roadside_vendor >= 0))
+    cols = ["dispatch_id", "claim_id", "service_type", "request_channel",
+            "request_timestamp", "dispatch_timestamp", "vendor_id"]
+    if len(m) == 0:
+        return pd.DataFrame(columns=cols)
+    n = len(m)
+    service = R.choice(ROADSIDE_SERVICE_TYPES, n, p=ROADSIDE_SERVICE_P)
+    channel = R.choice(ROADSIDE_CHANNELS, n, p=ROADSIDE_CHANNEL_P)
+    loss_day = claims.day.to_numpy()[m]
+    report_day = claims.report_day.to_numpy()[m]
+    lt = pd.Series(loss_times[m]).str.split(":", expand=True).astype(int)
+    loss_min = lt[0].to_numpy() * 60 + lt[1].to_numpy()
+    lo_r, mean_r, hi_r = ROADSIDE_REQUEST_LAG_MIN
+    req_lag = np.minimum(lo_r + np.floor(R.exponential(mean_r, n)).astype(np.int64), hi_r)
+    disp_lag = np.zeros(n, dtype=np.int64)
+    for ch_name, (lo_d, mean_d, hi_d) in ROADSIDE_DISPATCH_LAG_MIN.items():
+        cm = channel == ch_name
+        if cm.any():
+            disp_lag[cm] = np.minimum(lo_d + np.floor(R.exponential(mean_d, int(cm.sum()))).astype(np.int64), hi_d)
+    # Latest minute allowed: 23:59 on report_date (which is <= valuation), so dispatch never follows claims intake
+    # or the extract cutoff; on 99%+ of incidents both timestamps fall within minutes of the breakdown 24/7.
+    max_min = (report_day - loss_day) * 1440 + 1439
+    req_tot = np.minimum(loss_min + req_lag, max_min)
+    disp_tot = np.minimum(req_tot + disp_lag, max_min)
+
+    def fmt_ts(tot_min: np.ndarray) -> np.ndarray:
+        d = D(loss_day + tot_min // 1440)
+        rem = tot_min % 1440
+        hh = np.char.zfill((rem // 60).astype(str), 2)
+        mm = np.char.zfill((rem % 60).astype(str), 2)
+        return np.char.add(np.char.add(np.char.add(d.astype(str), " "), hh), np.char.add(":", mm))
+
+    df = pd.DataFrame({
+        "claim_id": claims.claim_id.to_numpy()[m],
+        "service_type": service,
+        "request_channel": channel,
+        "request_timestamp": fmt_ts(req_tot),
+        "dispatch_timestamp": fmt_ts(disp_tot),
+        "vendor_id": roadside_vendor[m] + 1,
+    }).sort_values(["request_timestamp", "claim_id"], kind="stable").reset_index(drop=True)
+    df.insert(0, "dispatch_id", np.arange(1, len(df) + 1))
+    return df
 
 
 def _vehicle_codes(mdl: pd.DataFrame) -> dict:

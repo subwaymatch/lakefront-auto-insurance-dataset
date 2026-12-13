@@ -664,15 +664,36 @@ PD_SEV = dict(median=4_800, sigma=0.95)
 BI_SEV = dict(median=22_850, sigma=1.40)
 UM_SEV = dict(median=9_500, sigma=1.35)
 MED_SEV = dict(median=1_900, sigma=0.95)
-COLL_SEV = dict(median=6_900, sigma=0.90)          # ground-up repair cost for a reference vehicle
+COLL_SEV = dict(median=7_150, sigma=0.90)          # ground-up repair cost for a reference vehicle (TUNED with REPAIR_* below)
 COLL_PERIL_SEV = {"AF_MV": 1.00, "AF_SV": 1.30, "NAF": 0.95, "PARKED": 0.55}
-TOTAL_LOSS_THRESHOLD = 0.75                         # repair cost / actual cash value
+# Repair cost by vehicle age and value (truth.context; ASSUMED shape, TUNED to CCC Crash Course 2026 total-loss rates
+# by vehicle age and repair-cost gap between newer and older vehicles). Older, lower-value cars carry simpler parts,
+# fewer sensor calibrations, and far higher aftermarket/recycled (LKQ) part utilization, so their repair costs sit well
+# below a newer vehicle's even for the same model's original MSRP.
+REPAIR_AGE_KNOTS = [0, 3, 6, 10, 14, 20]
+REPAIR_AGE_FACTOR = [1.02, 0.99, 0.94, 0.84, 0.74, 0.66]
+REPAIR_VALUE_REF = 16_000.0
+REPAIR_VALUE_EXPONENT = 0.14
+REPAIR_VALUE_RANGE = (0.65, 1.20)
+# Total-loss decision threshold (repair cost / actual cash value; truth.total_loss_threshold). Illinois uses a total
+# loss formula (repair cost + salvage value >= ACV; 625 ILCS 5/3-117.1) rather than a single statutory percentage.
+# Higher-value late-model wrecks recover a larger share of ACV at salvage auction (lower effective repair threshold,
+# near 73%) than older, lower-value cars (higher effective threshold, near 83%). TOTAL_LOSS_THRESHOLD is the mid-range
+# reference (75%).
+TOTAL_LOSS_THRESHOLD = 0.75
+TOTAL_LOSS_THRESHOLD_ACV = [3_000.0, 8_000.0, 15_000.0, 25_000.0, 40_000.0]
+TOTAL_LOSS_THRESHOLD_BY_VALUE = [0.83, 0.79, 0.75, 0.74, 0.73]
 SALVAGE_RANGE = (0.12, 0.32)                        # share of actual cash value recovered on a total loss
 COMP_SEV = {                                        # lognormal (median, sigma) unless noted
     "GLASS": (800, 0.60), "THEFT_PARTIAL": (3_100, 0.90), "VANDALISM": (2_500, 0.90),
     "ANIMAL": (6_400, 0.70), "WEATHER": (3_000, 0.90), "OTHER_COMP": (2_150, 0.90),
     "HAIL_CAT": (4_300, 0.75), "WIND_CAT": (2_500, 0.85),
 }
+# Elasticity of repairable non-glass comprehensive perils to the vehicle's repair factor (truth.comp_gross; ASSUMED):
+# body/paint/parts repairs from hail, wind, weather, animal strikes, vandalism, and partial theft scale with the car's
+# parts and complexity cost rather than striking a 15-year-old economy sedan at the same dollar median as a new luxury SUV.
+COMP_REPAIR_EXPONENT = {"ANIMAL": 0.75, "HAIL_CAT": 0.65, "WIND_CAT": 0.65, "WEATHER": 0.65,
+                        "VANDALISM": 0.60, "THEFT_PARTIAL": 0.55, "OTHER_COMP": 0.60}
 GLASS_ADAS_FACTOR = 1.7                             # windshield camera recalibration
 SEGMENT_PD_SEV = {"truck": 1.15}                    # heavier striking vehicle does more damage
 SEGMENT_BI_SEV = {"truck": 1.10}

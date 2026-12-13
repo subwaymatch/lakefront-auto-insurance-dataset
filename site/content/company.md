@@ -128,13 +128,13 @@ Each increase made Lakefront dearer than its competitors until they caught up, s
 
 | Year end | 2022 | 2023 | 2024 | 2025 | 2026 |
 |---|---:|---:|---:|---:|---:|
-| Policies in force | 20,640 | 19,546 | 20,086 | 21,418 | 22,665 |
-| Loss ratio, by accident year | 89.6% | 82.5% | 68.2% | 59.5% | 65.6% |
+| Policies in force | 20,715 | 19,702 | 20,333 | 21,653 | 22,881 |
+| Loss ratio, by accident year | 88.7% | 78.8% | 65.3% | 59.0% | 67.5% |
 
-The loss ratio is losses incurred on that year’s accidents, without adjustment expenses, as a share of earned premium, valued at the end of 2026; the 2026 figure is still immature. Over the same years the US industry ran 80.2%, 75.4%, 66.1% and 61.5% (2022 to 2025). Ten catastrophes, all real storms from NOAA’s Storm Events Database (hailstorms, two derechos and flash floods, from 2023 on), add between 1.0 and 5.9 points a year from 2023 (`catastrophe`); the storms are real, the claims on them simulated.
+The loss ratio is losses incurred on that year’s accidents, without adjustment expenses, as a share of earned premium, valued at the end of 2026; the 2026 figure is still immature. Over the same years the US industry ran 80.2%, 75.4%, 66.1% and 61.5% (2022 to 2025). Ten catastrophes, all real storms from NOAA’s Storm Events Database (hailstorms, two derechos and flash floods, from 2023 on), add between 1.0 and 5.8 points a year from 2023 (`catastrophe`); the storms are real, the claims on them simulated.
 
 ## What the books leave out
 
-Lakefront’s general ledger covers premiums, billing, commission and claims, and adds what turns them into an income statement: general expenses, Illinois’ premium tax and theft prevention fee, the claims department’s salaries and benefits, investment income on its cash, a bulk reserve for claims not yet reported (IBNR), two reinsurance treaties, and the capital Lakefront Mutual pays into the other two companies. So a calendar-year combined ratio and the company’s net income can be computed. Some of it rests on stated assumptions, such as the unit costs behind general expenses (a share of overhead, a cost per policy in force, per new policy and per quote) and the claims staff’s pay.
+Lakefront’s general ledger covers premiums, billing, commission and claims, and adds what turns them into an income statement: general expenses, Illinois’ privilege tax (paid in quarterly estimated installments with a March true-up for companies above $5,000 prior-year tax) plus its $1 theft prevention fee and $4 motor vehicle insurance assessment on earned physical damage car-years, the claims department’s salaries and benefits, investment income on its cash, a bulk reserve for claims not yet reported (IBNR), two reinsurance treaties, and the capital Lakefront Mutual pays into the other two companies. So a calendar-year combined ratio and the company’s net income can be computed. Some of it rests on stated assumptions, such as the unit costs behind general expenses (a share of overhead, a cost per policy in force, per new policy and per quote) and the claims staff’s pay.
 
 What is still left out: bonds and stocks (all the money is in one cash account), federal income tax, dividends, and a reserve for unpaid loss adjustment expenses (the claims department’s cost of settling the claims still open is expensed as it is paid, not reserved). Entries are monthly totals, not one per transaction.

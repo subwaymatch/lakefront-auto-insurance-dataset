@@ -23,6 +23,7 @@ area, so even a checked figure only says the data is in a plausible range.
 |---|---|---|---|---|---|
 | Claim frequency and severity: bodily injury, property damage, collision, comprehensive | Triple-I, "Private Passenger Auto Insurance Losses, 2015-2024" (source: ISO, a Verisk business); 2022-2024 | US, less Massachusetts, most no-fault states (BI) and Michigan and New Jersey (PD) | Paid claims per 100 earned car-years and paid per claim, calendar year, all limits combined. BI and PD severity include loss adjustment expense; collision and comprehensive at a $500 deductible, comprehensive without wind and water and with glass. Salvage and subrogation taken off physical damage (an ASSUMED reading: the table does not say). Counting rules (per claimant or per accident) unpublished | Tuning bands on the whole book; like for like, frequency 0.85 to 1.45 and severity 0.85 to 1.15 times national | Tuned (peril rates, severity medians and trend) |
 | Loss ratio by accident year | APCIA (2022) and S&P Global (2023-2025), US private auto; Illinois Department of Insurance market share reports | US and Illinois | Incurred losses without LAE over earned premium, direct; catastrophes included. Compared with the answer key's expected loss ratio plus the year's catastrophes, so claim luck is left out | About 5 points either side of the US and Illinois figures | Tuned (target loss ratio, rate changes) |
+| Calendar-year direct pure loss ratio by line | Illinois Department of Insurance Property & Casualty Market Share Reports (2022-2025) | Illinois statewide and mid-sized Illinois peer carriers | Statutory calendar-year direct incurred losses (paid net of recoveries + change in case and bulk reserves, excl. LAE) over direct earned premium, split into Liability and Physical Damage and tied to `gl_journal` | Exact `$0.00` tie-out to `gl_journal`; 2023→2025 improvement `>= 8pt` (peer ranges displayed without forcing Lakefront to match statewide average) | Checked / diagnostic (`validate.calendar_year_loss_ratios`) |
 | Actual against expected loss ratio by accident year | The answer key | This book | Actual incurred loss ratio without catastrophes over its expected one | 0.85 to 1.15 | Checked (consistency of the simulation, not realism) |
 | Average premium per insured car-year: liability, collision, comprehensive | NAIC Auto Insurance Database, average premium supplement, 2024 edition; 2022-2024 | Illinois | Written premium per written car-year of each coverage | 0.90 to 1.30 (liability), 0.80 to 1.20 (collision), 0.75 to 1.20 (comprehensive) | Checked: premiums follow from the losses and the target loss ratio, not from these |
 | Collision and comprehensive take-up | NAIC Auto Insurance Database, 2023 | Illinois | Cars with the coverage per liability car-year: 82.6% and 87.5% | ±4 points | Tuned (`FULL_COVERAGE`, `P_COMP_ONLY`) |
@@ -33,7 +34,7 @@ area, so even a checked figure only says the data is in a plausible range.
 | Crashes on Thursdays and Fridays against Sundays and Mondays | City of Chicago Traffic Crashes (about 1.16) | Chicago | Crash claims by weekday | 1.05 to 1.28 | Tuned (loss days are drawn from the real crash days) |
 | Quotes in February to April against October to December; conversion after a rate increase; company share of non-renewals; renewal of exclusive-agent customers above direct; agency spread of expected loss ratio; whole-dollar injury settlements; first month's exposure | none | - | See validate.py | See section 2 | Assumed |
 | Claims closed without payment | Wall Street Journal analysis of insurer filings with the NAIC, 2025 | US | Share of closed claims: about 45% of liability and medical, just under 25% of collision and comprehensive | none | Tuned, then diagnostic (section 3) |
-| Total-loss share; value and age of total losses | CCC Intelligent Solutions, Crash Course 2025 and 2026 | US | Share of appraised vehicle claims (first and third party, glass apart, paid or not): 22.1% in 2024, 22.8% in 2025. Average total-loss vehicle value $13,400 to $13,700 (2024-25); 72% of total-loss valuations on cars seven or more years old | none | Value informed the residual values; the rest held out (section 3) |
+| Total-loss share; value and age of total losses | CCC Intelligent Solutions, Crash Course 2025 and 2026 | US | Paid first-party COLL+COMP (excl. glass) vs CCC all appraisals (22.1% in 2024, 22.8% in 2025; 45.3% on age 13+; 72% of TLs on age 7+; avg ACV $13,400–$13,700) | 2024–25 paid COLL+COMP (excl. glass) 19%–28%; age 13+ 34%–52%; monotonic rise by age band | Tuned (`REPAIR_AGE_*`, `REPAIR_VALUE_*`, `TOTAL_LOSS_THRESHOLD_*`) |
 | Average age of cars | S&P Global Mobility: 12.6 years (2024), 12.8 (2025) | US light vehicles in operation | Registered vehicles, not insured ones | none | Held out (section 3); the fleet is tuned to Chicago crash records instead |
 | Vehicle ages in force | City of Chicago Traffic Crashes - Vehicles, 2021-2025 | Chicago | Personal vehicles in crashes: mean age 8.9 to 9.8 years, 41% to 48% ten or more years old | none | Tuned (`FLEET_AGE`) |
 | Claim report lags | CAS Loss Simulation Model Working Party (one insurer, 1996-2005) | US | Bodily injury report lags | none | Tuned |
@@ -42,7 +43,7 @@ area, so even a checked figure only says the data is in a plausible range.
 | Age when first licensed | FHWA Highway Statistics, Table DL-20: 26%, 44% and 60% of 16-, 17- and 18-year-olds hold a license | US | Drivers 25 and over first licensed before 17; at 21 or later | 22% to 45%; 8% to 30% | Anchored (the adult tail is assumed) |
 | Tax and fees on a total loss | 215 ILCS 5/154.9; 50 Ill. Adm. Code 919.80 | Illinois | Sales tax and title and transfer fees reimbursed when the insured replaces the car within 30 days of the settlement | a rule the validator checks | Anchored rule; the tax rates and fees are assumed |
 | Unclaimed property | 765 ILCS 1026/15-201, 15-403, 15-501, 15-603 | Illinois | A check outstanding three years by June 30 is reported and remitted before November 1; notice to an owner of $50 or more 60 days to a year before | a rule the validator checks | Anchored |
-| Premium tax | 215 ILCS 5/409 | Illinois | 0.5% of premiums written | a rule the validator checks | Anchored |
+| Premium tax and motor vehicle assessments | 215 ILCS 5/409 (Form PRT1); 20 ILCS 4005/8(d) and 8.6 | Illinois | 0.5% privilege tax (quarterly installments Apr/Jun/Sep/Dec + Mar 15 true-up when prior-year tax >= $5,000) plus $1 theft prevention fee and $4 motor vehicle insurance assessment per earned physical-damage car-year, reconciled to earned PD exposure and paid by Mar 31 | rules the validator checks | Anchored |
 | Adjustment expenses | Texas Department of Insurance, Insurance Expense Exhibit compilations, 2022-2024 (about 74% of US premium); NAIC profitability report, 2024 | US and Illinois | Loss adjustment expense over earned premium, private passenger auto: 10.2%, 9.7%, 8.7% (Illinois 7.9% in 2024) | 9% to 16% a calendar year | Tuned (`payments.CASELOAD`, the claims department's size; its pay is anchored to BLS OEWS 2023, Chicago) |
 | Net premium written to surplus | NAIC IRIS ratio 2 (unusual at 300% or more); regional groups 0.6x to 1.2x in 2025 | US | Each company's latest twelve months of net premium written over its surplus | at most 3.0 at a quarter end once the contributions it calls for are paid | Anchored rule (`ledger.CAPITAL_THRESHOLD`) |
 | New cars among cars bought | Cox Automotive, 2024 retail sales: 13.1 million new, 37.4 million used | US | Cars bought during a policy with delivery miles | 20% to 35% | Tuned (`NEW_PURCHASE`) |
@@ -162,17 +163,14 @@ difference a case study finds between segments of one build.
 
 What they show:
 
-- **Total losses are too common, and on older, cheaper cars.** About 27.5% of paid collision and comprehensive
-  claims (glass apart) are total losses, against 22.1% to 22.8% of CCC's appraisals (about 29% before new cars
-  entered the book at a quarter of purchases, in the audit of v1.1.18); 79% of total losses are on cars seven or
-  more model years old (CCC: 72%), and the average car written off is worth about $11,100 (CCC: $13,400 to
-  $13,700). CCC's count also includes third-party property damage appraisals and claims
-  appraised but not paid, which are more often repairable, so part of the gap is definition. The rest is the
-  generator's damage model: a repair bill depends mostly on the car's original price, falling only mildly with
-  its age (1.2% a year, to no less than 80% of a new car's), while its value falls much faster, so an old car
-  totals more easily than real older cars seem to. It was not tuned away here:
-  collision severity and frequency are held to the national table, and a new damage model would need its own
-  evidence on repair cost by vehicle age.
+- **Total-loss decisions now track vehicle age and value closely.** After refining repair costs by vehicle age,
+  actual cash value, and peril repair elasticity with a value-dependent total-loss threshold (audit of `f737a00`),
+  paid collision and comprehensive claims (glass apart) in 2024–2025 are 24.5% total losses on the default build
+  (24.6% on seed 101; 22.5%–22.7% across all years), versus 22.1%–22.8% of CCC's appraisals (which also include
+  third-party property damage and unpaid appraisals, which are more often repairable). Cars seven or more model
+  years old make up 72.8% of 2024–2025 total losses on default (70.6% on seed 101; 72.0%–72.5% all years) against
+  CCC's 72%, cars 13+ years old total at 44.3% / 40.9% against CCC's 45.3%, and the average written-off car value
+  rose to $11,400–$11,900 ($12,021 on collision total losses; CCC: $13,400 to $13,700).
 - **The insured fleet is younger than all registered cars** (10.3 years against 12.6 to 12.8): the fleet is
   tuned to the cars in Chicago crashes, which are younger than the national stock, and insured cars are
   younger than registered ones, which include cars off the road.

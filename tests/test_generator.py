@@ -1622,7 +1622,7 @@ class WriteOffChronologyTest(unittest.TestCase):
     def setUpClass(cls) -> None:
         cls.tmp = tempfile.TemporaryDirectory()
         out = Path(cls.tmp.name)
-        summary = generate(replace(C.Config(), n_policies=3000, seed=FIXTURE_SEED, out_dir=out))
+        summary = generate(replace(C.Config(), n_policies=3500, seed=FIXTURE_SEED, out_dir=out))
         cls.t = validate.rebuild(validate.load(out), summary["start"], summary["valuation"])
         cls.valuation = summary["valuation"]
 

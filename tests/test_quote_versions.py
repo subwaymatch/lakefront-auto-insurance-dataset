@@ -187,9 +187,9 @@ class QuoteVersionsTest(unittest.TestCase):
         revised = q[q["quote_version"] == 2].iloc[(q["quote_version"] == 2).sum() // 2:]       # (well inside the extract)
         v1 = q.index[q["quote_id"] == revised["original_quote_id"].iloc[0]][0]
         v2 = revised.index[0]
-        status_check = ("quote statuses are Bound, Not Taken, Superseded or Declined; only a Bound quote is marked bound and "
+        status_check = ("quote statuses are Bound, Not Taken, Pending, Superseded or Declined; only a Bound quote is marked bound and "
                         "names its policy, and no policy has two")
-        last_check = "only the last version of a quote is Bound, Not Taken or Declined; every earlier one is Superseded"
+        last_check = "only the last version of a quote is Bound, Not Taken, Pending or Declined; every earlier one is Superseded"
         order_check = ("a quote's versions are numbered 1, 2, 3 from its first, which the others point to, share its quote "
                        "number, and were given in that order, each up to 14 days before the start date it proposes")
         shared_check = ("the versions of a quote share its channel, agency, garaging location, named insured's age, prior "
@@ -262,7 +262,7 @@ class QuoteVersionsTest(unittest.TestCase):
         funnel offered becomes a decline."""
         with mock.patch.multiple(quotes, REVISION_P={1: 0.0, 2: 0.0}, DECLINE_RECORD_P=0.0, DECLINE_SCORE_P=0.0, INELIGIBLE_VEHICLE_P=0.0):
             plain = quotes.build(*self.args)
-        self.assertEqual(set(plain["quote_status"]), {"Bound", "Not Taken"})
+        self.assertEqual(set(plain["quote_status"]), {"Bound", "Not Taken", "Pending"})
         self.assertTrue((plain["quote_version"] == 1).all() and (plain["original_quote_id"] == plain["quote_id"]).all())
         self.assertTrue((plain["decline_reason"] == "").all())
         full = self.built
@@ -329,7 +329,11 @@ class QuoteVersionsTest(unittest.TestCase):
         q = self.read("quote")
         start, valuation = self.summary["start"], self.summary["valuation"]
         self.assertTrue(q["quote_date"].between(start, valuation).all())
-        self.assertTrue((q["proposed_effective_date"] <= valuation).all())
+        max_eff = str((pd.Timestamp(valuation) + pd.Timedelta(days=C.NEW_BUSINESS_QUOTE_LEAD_DAYS[1])).date())
+        self.assertTrue((q["proposed_effective_date"] <= max_eff).all())
+        resolved = q["quote_status"].isin(["Bound", "Not Taken"])
+        self.assertTrue((q.loc[resolved, "proposed_effective_date"] <= valuation).all())
+        self.assertTrue((q.loc[q["quote_status"] == "Pending", "proposed_effective_date"] > valuation).all())
         lead = (pd.to_datetime(q["proposed_effective_date"]) - pd.to_datetime(q["quote_date"])).dt.days
         self.assertTrue(lead.between(*C.NEW_BUSINESS_QUOTE_LEAD_DAYS).all())
         # agencies are closed on New Year's Day, July 4, Thanksgiving and Christmas: no version of an agent's quote
