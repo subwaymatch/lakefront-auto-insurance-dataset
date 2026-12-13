@@ -89,6 +89,8 @@ KEY_SYSTEMS = {
     # same numbers as before these tables existed. A claimant's record is set up when their first feature is opened
     "claim_assignment": ("assigned_date", "2012-10-01"), "claim_status_history": ("status_date", "2012-10-01"),
     "siu_referral": ("referral_date", "2012-10-01"), "claimant": (None, "2012-10-01"),
+    # 24/7 roadside assistance dispatch records, keyed last so existing system counters are untouched
+    "roadside_dispatch": ("request_timestamp", "2012-10-01"),
 }
 
 

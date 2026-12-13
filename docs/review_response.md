@@ -6,11 +6,60 @@ of the release that fixed them, an audit of v1.1.7 on 23 November 2026, audits o
 v1.1.9 on 25 November 2026, audits of v1.1.10 and v1.1.11 the same day, an audit of v1.1.12 on 28 November 2026,
 one of v1.1.13 on 29 November, one of v1.1.14 on 30 November, one of v1.1.15 on 1 December, those of v1.1.16
 and v1.1.17 on 2 December, one of v1.1.18 on 4 December, one of v1.1.19 on 5 December, one of `main` at
-`a43648e` (after the fixes for that audit) the same day and one of `main` at `cdb508f` on 6 December. The newest
-is answered first, then the earlier ones in reverse order: the audit of `a43648e`, the audits of v1.1.19, v1.1.18, v1.1.17, v1.1.16, v1.1.15, v1.1.14, v1.1.13, v1.1.12, v1.1.11, v1.1.10, v1.1.9, v1.1.8 and v1.1.7, the follow-up checks, the two
+`a43648e` (after the fixes for that audit) the same day, one of `main` at `cdb508f` on 6 December, and one of
+`main` at `f737a00` on 13 December. The newest is answered first, then the earlier ones in reverse order: the
+audits of `cdb508f`, `a43648e`, v1.1.19, v1.1.18, v1.1.17, v1.1.16, v1.1.15, v1.1.14, v1.1.13, v1.1.12, v1.1.11, v1.1.10, v1.1.9, v1.1.8 and v1.1.7, the follow-up checks, the two
 audits, the 20 November audit at commit `03c2634` and the third review at `9fe6062`; the first two follow. Each
 finding is answered: **confirmed and fixed**, **already addressed**, **not adopted** (a suggestion outside this
 dataset's scope, now listed in [limitations.md](limitations.md)), or **agreed, already documented**.
+
+## Audit of f737a00 (13 December 2026)
+
+An audit of `main` at `f737a00` (after PR #37; report in [realism-audit-f737a00.md](realism-audit-f737a00.md))
+rebuilt the default run and seed 101, verified both hashes and all 419 dataset checks, and checked Illinois
+statutory tax and fee filings, calendar-year direct loss ratio comparisons, late-December quote funnel behavior,
+total-loss rates by vehicle age and value, and weekend roadside dispatch timing.
+
+It reported six findings, and four latent edge cases surfaced while rebuilding and validating multiple seeds after
+the fixes. All ten are **confirmed and fixed**.
+
+"After" figures are from the default run after these changes (content hash `1dcc2c3fc3f630a9`) and seed 101
+(`bb46deb4c46fe0fa`). Both pass all 431 checks with zero warnings, and `tests/test_audit_f737a00.py` tests every
+fix with point-in-time checks and negative controls.
+
+| # | Finding | What it changes | Before (default; seed 101) | After (default; seed 101) |
+|---|---|---|---|---|
+| 1 | Illinois' $4 motor vehicle insurance assessment (`20 ILCS 4005/8.6`) omitted; `$1` theft fee not trued up to earned exposure | Ledger: `earned_pd_car_years`, monthly accruals, Dec 31 true-up, March filing | 0.56%–0.58% of WP ($1.33m over 5 yrs); $1 fee only | 0.80%–0.91% / 0.80%–0.92% of WP ($1.98m / $1.94m over 5 yrs); `$5.00`/earned PD car-year reconciled |
+| 2 | Privilege tax (`215 ILCS 5/409`) paid annually in March instead of quarterly installments (`Form PRT1`) | Ledger: `privilege_tax_payments`, cash & tax-payable balances | Paid in month `03` only; `$313k` payable at Dec 31, 2026 | Paid in months `03, 04, 06, 09, 12` (quarterly estimates + Mar 15 true-up); `$185k` / `$188k` payable |
+| 3 | Validator compares expected accident-year losses with published calendar-year Illinois results | Validator: `calendar_year_loss_ratios` | No statutory CY comparison table in `validate.py` | CY direct pure LR tied to `$0.00` vs `gl_journal` by Liability & Physical Damage beside IL DOI & peers (`82.5% → 62.3%` / `80.7% → 62.5%`) |
+| 4 | Extract cutoff caps `proposed_effective_date` at Dec 31, creating a late-December quote cliff | Quotes: `shopper_day_weights`, `Pending` status | Dec 1–15 `55.5/day` → Dec 16–31 `26.7/day` (`0.48` ratio); `0` Pending | `60.1 → 58.7/day` (`0.98`, `493` Pending); `54.8 → 60.3/day` (`1.10`, `495` Pending) |
+| 5 | Total-loss decisions over-total older, lower-value cars (`28.6%` in 2024–25; `58.8%` on age `13+`) | `config.py`, `truth.py` repair-cost & threshold model | `28.6%` 2024–25 TL rate, `58.8%` age `13+`, `76.7%` age `7+` share, mean ACV `$10,329` | `24.5%` / `24.6%`, `44.3%` / `40.9%` age `13+`, `72.8%` / `70.6%` age `7+` share (CCC: `72%`), mean ACV `$11,401` / `$11,922` |
+| 6 | Roadside assistance lacks separate 24/7 dispatch timestamps (`45.7%` weekend `report_date > loss_date`) | New 44th table `roadside_dispatch` | No dispatch table (`report_date > loss_date`: `45.7%` wknd vs `5.8%` wkday) | `6,071` / `5,985` dispatches; next-day dispatch `0.06%` / `0.11%` wknd vs `0.02%` wkday (median lags `5m` / `11m`) |
+| 7 | Warm-up physical-damage claim could exceed published `exposure.vehicle_value` (latent) | `simulate._warm_up` ACV alignment | 1 warm-up glass claim `$2,595.61` vs `$2,590` published value on rebuild | 0 |
+| 8 | Destroyed-car cancellation check matched unrelated `Insured Deceased` cancellations (latent) | `validate.integrity_audit_v1115` | 1 false positive on natural-mortality death day after non-fatal crash | 0 |
+| 9 | `_scheduled_at_renewal` mutated ownership on already-written-off financed cars (latent) | `simulate._scheduled_at_renewal` | 1 written-off financed car overwritten to `Owned` after lienholder payment | 0 |
+| 10 | Tax-and-fees foresight check flagged an open supplement reopening past the 30-day statutory window (latent) | `validate.integrity_audit_v1115` | 1 open supplement reopening (`bought = settled + 68d`) flagged on seed 101 | 0 |
+
+**1. Book Illinois' $4 motor vehicle insurance assessment.** Confirmed and fixed.
+- Added `ledger.MOTOR_VEHICLE_FEE_PER_CAR_YEAR = 4.00` beside `THEFT_FEE_PER_CAR_YEAR = 1.00` (`$5.00` combined per earned physical-damage car-year under `20 ILCS 4005/8(d)` and `8.6`), accrued monthly, trued up at December 31, and reconciled/paid by March 31 from point-in-time `ledger.earned_pd_car_years`.
+
+**2. Model quarterly Illinois privilege-tax payments.** Confirmed and fixed.
+- Added `ledger.privilege_tax_payments`: companies whose prior-year Illinois privilege tax (`215 ILCS 5/409`, `Form PRT1`) clears `$5,000` remit four quarterly estimated installments (Apr 15, Jun 15, Sep 15, Dec 15, next business day) plus a March 15 true-up with overpayment carryforward; smaller companies continue paying annually on March 15.
+
+**3. Compare loss ratios on the same reporting basis.** Confirmed and fixed.
+- Added `validate.calendar_year_loss_ratios`, rebuilding statutory calendar-year direct earned premium and direct incurred losses (excluding LAE, including bulk IBNR) by `Liability` and `Physical Damage`, tied to `$0.00` against `gl_journal`, and printing Illinois DOI statewide results alongside mid-sized Illinois peer ranges without forcing Lakefront to match the statewide mean.
+
+**4. Keep in-flight quotes at the extract cutoff.** Confirmed and fixed.
+- Retained shoppers arriving on or before valuation whose `proposed_effective_date` falls in `[valuation + 1, valuation + 14]` as `quote_status = "Pending"` (`bound = "N"`, blank `policy_id`), eliminating the late-December quote volume drop (`0.98` default, `1.10` seed 101) while keeping `Pending` excluded from resolved conversion denominators.
+
+**5. Refine total-loss decisions by vehicle age and value.** Confirmed and fixed.
+- Added vehicle-age and ACV repair-cost scaling (`REPAIR_AGE_*`, `REPAIR_VALUE_*`), peril repair elasticity across non-glass comprehensive perils (`COMP_REPAIR_EXPONENT`), and a value-dependent total-loss threshold (`0.83 → 0.73`), keeping `truth.expected()` quadrature matched to `truth.simulate()` (non-catastrophe A/E = `1.000` default / `0.999` seed 101).
+
+**6. Record roadside dispatch separately from claims intake.** Confirmed and fixed.
+- Added the 44th student table `roadside_dispatch` (`dispatch_id`, `claim_id`, `service_type`, `request_channel`, `request_timestamp`, `dispatch_timestamp`, `vendor_id`) capturing 24/7 roadside assistance requests and dispatches for all vendor-dispatched `ROADSIDE` claims independently of claims-office business-day intake (`claim.report_date`).
+
+**7–10. Latent edge cases surfaced during multi-seed rebuilds.** Confirmed and fixed.
+- Aligned `_warm_up` physical-damage ACV with the published 2022 exposure row; restricted `integrity_audit_v1115`'s destroyed-car cancellation match to `Insured Request`; restricted `_scheduled_at_renewal` to active vehicles so late-reported write-offs keep their ownership and lienholder at the loss; and spared open ordinary-supplement reopenings outside `215 ILCS 5/154.9`'s 30-day replacement window (or with owner-retained salvage) from the tax-and-fees foresight check.
 
 ## Audit of cdb508f (6 December 2026)
 

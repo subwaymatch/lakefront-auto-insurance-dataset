@@ -195,9 +195,19 @@ def build(cfg: C.Config, ref: Reference, tag: str = "", channel_w=None, shoppers
         mix = np.array(C.CHANNEL_P)
         young_mix = (1 - YOUNG_DIRECT) * mix + YOUNG_DIRECT * (np.arange(3) == 2)
         channel = row_choice(np.where((ni_age < 35)[:, None], young_mix, mix) * np.asarray(channel_w)[None, :], r)
-    # new business arrives when households shop and the company's prices win them (market.month_weights)
-    mw = np.cumsum(market.month_weights(cal, n_months, shoppers), axis=1)
-    arrive = np.minimum((month_u[:, None] * mw[channel, -1:] > mw[channel]).sum(axis=1), n_months - 1)
+    # new business arrives when households shop and the company's prices win them (market.month_weights);
+    # shoppers (quotes.py) extend up to NEW_BUSINESS_QUOTE_LEAD_DAYS past valuation so quotes arriving before
+    # valuation for post-cutoff effective dates are retained as Pending rather than dropped at year-end.
+    if shoppers:
+        max_eff = cal.valuation_day + C.NEW_BUSINESS_QUOTE_LEAD_DAYS[1]
+        dw = np.cumsum(shopper_day_weights(cal, max_eff), axis=1)
+        shop_day = np.minimum((month_u[:, None] * dw[channel, -1:] > dw[channel]).sum(axis=1), max_eff)
+        d_eff = cal.date(shop_day)
+        arrive = (d_eff.astype("M8[M]") - cal.start.astype("M8[M]")).astype(int)
+        shop_dom = (d_eff.astype("M8[D]") - d_eff.astype("M8[M]").astype("M8[D]")).astype(int) + 1
+    else:
+        mw = np.cumsum(market.month_weights(cal, n_months, False), axis=1)
+        arrive = np.minimum((month_u[:, None] * mw[channel, -1:] > mw[channel]).sum(axis=1), n_months - 1)
     first_month = np.where(is_init, renew_month - term_months, arrive)
     S = C.STABILITY_ON
     stab = r.normal(0, 1, n) + np.where(is_init, C.STABILITY_SHIFT["opening"], C.STABILITY_SHIFT["new"]) \
@@ -245,8 +255,12 @@ def build(cfg: C.Config, ref: Reference, tag: str = "", channel_w=None, shoppers
     p_mp = np.where(homeowner, 0.55, 0.20) * np.array([1.0, 1.25, 0.7])[channel]
     odds = p_mp / (1 - p_mp) * np.exp(S["multi_policy"] * stab)
     multi_policy = r.random(n) < odds / (1 + odds)
-    first_month, tenure_terms, dom = policy_calendar(cal, is_init, first_month, tenure_terms, term_months, dom_u, channel)
-    first_day = cal.day_of(first_month, dom)
+    if shoppers:
+        dom = shop_dom
+        first_day = shop_day
+    else:
+        first_month, tenure_terms, dom = policy_calendar(cal, is_init, first_month, tenure_terms, term_months, dom_u, channel)
+        first_day = cal.day_of(first_month, dom)
     inception_day = cal.day_of(first_month - tenure_terms * term_months, dom)     # when the policy was first written
     # a household that would have gone to an agency terminated by then goes to another of its channel, still appointed
     # that day (its own draws, so nothing else moves)
@@ -884,6 +898,33 @@ def policy_calendar(cal, is_init, first_month, tenure_terms, term_months, dom_u,
         first_month = first_month + bad * shift
         dom = np.where(bad, anniversary_day(cal, first_month, dom_u, channel), dom)
     return first_month, tenure_terms, dom
+
+
+def shopper_day_weights(cal, max_day: int) -> np.ndarray:
+    """Daily proposed-effective-date weight [channel, day] over days 0..max_day for shopper pools.
+
+    Every full calendar month sums to market.shopping(cal, [month]), spread across its days by
+    config.DAY_WEIGHTS["effective"] and FIRST_OF_MONTH_WEIGHT. Any trailing days in a partial final month
+    (for instance 1-14 January after a 31 December valuation) carry their exact proportional share of that
+    month's shopping weight so quote arrivals remain continuous through the valuation date."""
+    days = np.arange(max_day + 1)
+    d_date = cal.date(days)
+    month0 = cal.start.astype("M8[M]")
+    m_idx = (d_date.astype("M8[M]") - month0).astype(int)
+    n_m = int(m_idx[-1]) + 1
+    shop = market.shopping(cal, np.arange(n_m))
+    last_full = int(((month0 + np.timedelta64(n_m, "M")).astype("M8[D]") - cal.start.astype("M8[D]")).astype(int)) - 1
+    all_days = np.arange(last_full + 1)
+    all_date = cal.date(all_days)
+    all_m = (all_date.astype("M8[M]") - month0).astype(int)
+    first = all_date.astype("M8[D]") == all_date.astype("M8[M]").astype("M8[D]")
+    mult = np.where(first, C.FIRST_OF_MONTH_WEIGHT, 1.0)
+    out = np.zeros((len(C.CHANNELS), max_day + 1), dtype=float)
+    for ch, name in enumerate(C.CHANNELS):
+        w = day_weight(cal, all_days, C.DAY_WEIGHTS["effective"][name]) * mult
+        m_sum = np.bincount(all_m, weights=w, minlength=n_m)
+        out[ch] = w[:max_day + 1] * (shop[m_idx] / np.maximum(m_sum[m_idx], 1e-12))
+    return out
 
 
 def licence_age(u, age, transit) -> np.ndarray:

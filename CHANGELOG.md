@@ -150,6 +150,16 @@ v1.1.0. Figures for stages 1 to 4 are for the default run at the time (seed 2025
    steps; the first day's claims staff have the tenure their titles suggest; a second replacement car
    re-rates the first; a formula injury reserve is never set as low as the nominal one; and a renewal issued before an
    earlier write-off is reported is written from the books its offer saw.
+30. **Unreleased, An audit of f737a00.**
+   Illinois' $4 motor vehicle insurance assessment (`20 ILCS 4005/8.6`) is booked beside the $1 theft-prevention
+   fee (`$5.00`/earned physical-damage car-year, trued up at Dec 31 and reconciled in March to point-in-time
+   earned PD exposure); companies clearing $5,000 prior-year Illinois privilege tax (`215 ILCS 5/409`, Form PRT1)
+   pay quarterly estimated installments (Apr/Jun/Sep/Dec) with a March true-up and overpayment carryforward;
+   `validate.py` compares statutory calendar-year direct loss ratios by line against Illinois DOI statewide and
+   peer ranges; late-December in-flight quotes for early-January starts stay in `quote` as `Pending`; total-loss
+   decisions scale repair costs by vehicle age, value and peril with a value-dependent threshold; a new 44th
+   table `roadside_dispatch` records 24/7 roadside requests and dispatches separately from claims-office intake;
+   and four latent multi-seed edge cases are fixed.
 
 ### Releases
 
@@ -182,6 +192,43 @@ published files; it is given where the changelog recorded it.
 
 Every release is seed 20250101 from 1 January 2022, and the same seed and options always produce
 byte-identical files with the pinned library versions (`requirements.txt`).
+
+## Unreleased: An audit of f737a00
+
+An audit of `main` at `f737a00` ([docs/realism-audit-f737a00.md](docs/realism-audit-f737a00.md)) reviewed
+Illinois statutory fee and privilege-tax filings, statutory calendar-year loss ratios against Illinois DOI reports,
+late-December quote funnel behavior, total-loss rates by vehicle age and value against CCC Crash Course 2026, and
+weekend roadside dispatch timing. Six audit findings and four latent multi-seed edge cases are fixed.
+
+Figures are for the default run after these changes (content hash `1dcc2c3fc3f630a9`): 44 tables (adding
+`roadside_dispatch`), 30,400 claims, an overall accident-year loss ratio of 70.3%, and 431 validation checks,
+passed by both default and seed 101 (`bb46deb4c46fe0fa`). `docs/review_response.md` ("Audit of f737a00") answers
+each finding with before and after figures.
+
+- **Illinois' $4 motor vehicle insurance assessment (`20 ILCS 4005/8.6`).** Booked alongside the $1 theft-prevention
+  fee (`20 ILCS 4005/8(d)`), `$5.00` per earned physical-damage car-year, accrued monthly, trued up at December 31,
+  and reconciled and paid by March 31 from point-in-time `ledger.earned_pd_car_years`.
+- **Quarterly Illinois privilege-tax payments (`215 ILCS 5/409`, Form PRT1).** Companies whose prior-year privilege
+  tax clears `$5,000` remit four quarterly estimated installments (Apr 15, Jun 15, Sep 15, Dec 15) plus a March 15
+  true-up with overpayment carryforward (`ledger.privilege_tax_payments`); year-end 2026 `Premium taxes payable`
+  drops from `$313k` to `$185k`.
+- **Calendar-year direct loss ratio comparison.** `validate.calendar_year_loss_ratios` rebuilds statutory
+  calendar-year direct earned premium and direct incurred losses by Liability and Physical Damage, tied to `$0.00`
+  against `gl_journal`, beside Illinois DOI statewide and mid-sized Illinois peer ranges.
+- **In-flight quotes at the extract cutoff.** Quotes arriving on or before 31 December 2026 with
+  `proposed_effective_date` in `[2027-01-01, 2027-01-14]` remain in `quote` with `quote_status = "Pending"`
+  (`493` on default, `495` on seed 101), eliminating the late-December quote volume cliff (`0.98` vs `0.48` before).
+- **Total-loss decisions by vehicle age, value and peril.** Repair costs now scale with vehicle age, ACV, and
+  peril repair elasticity (`REPAIR_AGE_*`, `REPAIR_VALUE_*`, `COMP_REPAIR_EXPONENT`), with a value-dependent
+  total-loss threshold (`0.83 → 0.73`), bringing 2024–2025 paid COLL+COMP (excl. glass) total losses from `28.6%` to
+  `24.5%` (age `13+` from `58.8%` to `44.3%`; age `7+` share `72.8%` vs CCC's `72%`).
+- **24/7 roadside dispatch table (`roadside_dispatch`).** Added the 44th student table (`6,071` rows on default)
+  recording `service_type`, `request_channel`, `request_timestamp`, `dispatch_timestamp`, and towing `vendor_id`
+  independently of claims-office business-day intake (`weekend 0.06% vs weekday 0.02%` next-day dispatch).
+- **Latent multi-seed fixes.** Aligned `_warm_up` ACV with the published 2022 exposure row; narrowed
+  `integrity_audit_v1115`'s destroyed-car cancellation match to `Insured Request`; restricted
+  `_scheduled_at_renewal` to active vehicles so late-reported write-offs keep their ownership and lienholder; and
+  spared open supplement reopenings outside the 30-day statutory sales-tax window from the foresight check.
 
 ## Unreleased: An audit of cdb508f ([PR #37](https://github.com/subwaymatch/lakefront-auto-insurance-dataset/pull/37))
 

@@ -58,9 +58,9 @@ business is accidental; vehicle symbols are this dataset's own scales.
 | Custom equipment cover; owner-retained salvage under uninsured motorist property damage | Uninsured motorist property damage (`UMPD`) and loan/lease gap (`GAP`) are sold at assumed take-up rates; gap is a flat 6% load on the car's collision and comprehensive premiums and does not cover the deductible | Policy systems |
 | Recovery reserves; proven fraud; secondary diagnoses, procedure codes and medical bills | No fraud is planted: a claim referred to the special investigations unit is generated like any other, and an investigation's outcome (`siu_referral`) is a label consistent with what the claim's features showed on the day the file closed (nothing later changes it), so nothing in the data predicts it. An injured person has one principal ICD-10-CM diagnosis and body part, from a short list; amounts follow `injury_type`, not the code | Claim systems; Medicare reporting |
 | Adjuster notes; reassignments for workload, and transfers other than to the injury or total loss units | `claim_assignment` and `claim_status_history` record who held each claim and each feature's status changes. A file moves to another office only when an injury feature opens or the car is found a total loss (`Transferred`), and otherwise changes hands only when a desk falls vacant or is filled; the history stops at the claim's close | Claim systems |
-| Quote revisions and declines in full | Quotes keep their versions and underwriting's declines, at assumed rates: three quotes in ten are revised, one change at a time, and about 4% are declined. An earlier version is priced from the last one with the plan's factors, not re-rated from the household, and the competitor's premium moves only with a change of limit, cars or drivers, by an assumed spread around the company's own move; deductibles and physical damage cover are never revised; declines are prospects of their own (underwriting reviews a prospect before a policy can be bound), drawn and rated as the other prospects are, and the driving record or the car behind a decline is not published. There is no referral queue and no quote still open at the valuation date; a renewal has one offer (`renewal_offer`) and at most one revision after a household change | Rating and policy systems |
+| Quote revisions and declines in full | Quotes keep their versions, underwriting's declines, and in-flight quotes at the valuation cutoff, at assumed rates: about three quotes in ten are revised (one change at a time), about 4.4% are declined, and quotes arriving on or before 31 December 2026 for policies starting up to 14 days into January 2027 remain open as `Pending`. An earlier version is priced from the last one with the plan's factors, not re-rated from the household, and the competitor's premium moves only with a change of limit, cars or drivers, by an assumed spread around the company's own move; deductibles and physical damage cover are never revised; declines are prospects of their own (underwriting reviews a prospect before a policy can be bound), drawn and rated as the other prospects are, and the driving record or the car behind a decline is not published. There is no underwriting referral queue; a renewal has one offer (`renewal_offer`) and at most one revision after a household change | Rating and policy systems |
 | Trip-level telematics data | Only per-period summaries and scores; trip counts follow an assumed trip length that grows with the miles driven a day | Telematics vendors |
-| The kind of roadside call; roadside membership plans | Towing and labor answers roadside calls (cause `ROADSIDE`, about 8 a year per 100 cars with the cover, assumed), but the kind of call (breakdown, flat tire, lockout, jump-start) is not recorded and every call is one payment within the $100 limit. Roadside notices are held at weekends like any other claim notice, so the dispatch window is counted in business days (an assumed day after the call, the second business day after it across a weekend or holiday); a call first reported later is taken as the insured's own tow and reimbursed to them | Claim and roadside vendor systems |
+| Roadside membership plans and GPS arrival telemetry | Towing and labor answers roadside calls (cause `ROADSIDE`, about 8 a year per 100 cars with the cover, assumed) within the $100 limit. Vendor-dispatched calls now carry their own 24/7 `roadside_dispatch` record (`service_type`, `request_channel`, `request_timestamp`, `dispatch_timestamp`, and towing `vendor_id`) separate from the claims-office business-day intake calendar (`claim.report_date`); insured-reimbursed private tows have no dispatch row, and on-scene arrival/completion times and membership programs are not modeled | Roadside vendor systems |
 | Reinsurance in full | Two treaties with assumed terms (`reinsurance_treaty`): a 25% quota share on the non-standard company and a catastrophe excess of loss. Premium is ceded as earned (no unearned premium portfolio). There are no reinstatement premiums, sliding-scale or profit commissions, per-risk cover, named reinsurers or credit risk, and the program begins with the extract | Ceded statistical data |
 | Edit errors, out-of-sequence bookings, missing values | See section 6 | Every production system |
 
@@ -286,8 +286,12 @@ Those synthetic figures are plausible but unverified.
   kept for each company on the terms written in it (`policy_term.company_id`). Its opening cash and surplus are
   assumed: half the annual premium then in force for Lakefront Preferred and Prairie Path Casualty, a full year's
   for Lakefront Mutual, the parent, and at least $5 million each; the parent carries the other two at their surplus
-  (the statutory equity method), so its surplus is the group's. The theft prevention fee is accrued on the cars with
-  physical damage cover in force at each month end; the return's own count of earned car years is not trued up.
+  (the statutory equity method), so its surplus is the group's. Both Illinois' $1 theft prevention fee
+  (`20 ILCS 4005/8(d)`) and $4 motor vehicle insurance assessment (`20 ILCS 4005/8.6`), `$5.00` combined per
+  earned physical-damage car-year, are accrued monthly, trued up at December 31, and reconciled and paid by
+  March 31 from point-in-time earned physical-damage car-years; companies clearing `$5,000` prior-year privilege
+  tax (`215 ILCS 5/409`, Form PRT1) remit quarterly estimated installments (Apr 15, Jun 15, Sep 15, Dec 15) with
+  a March 15 true-up and overpayment carryforward.
   General expenses, the claims department's pay, premium taxes, investment income, the
   bulk reserve, reinsurance and the parent's capital contributions follow stated rules (see the ledger row above),
   but there are no bonds or stocks, federal income tax or dividends, and there is still no reserve for unpaid
@@ -343,8 +347,9 @@ Those synthetic figures are plausible but unverified.
   policies already renewing when the extract begins, the record when they were first written is not retained
   (driving records go back three years), so their company reflects their record as they entered the extract.
 - The extract ends at the valuation date: renewals offered for January and February 2027 are pending and not
-  yet billed, and quotes are only those for policies starting by 31 December 2026, so bills and quotes thin out
-  over the last weeks of December 2026. Leave the last month out of time series.
+  yet billed, so bills thin out over the last weeks of December 2026. Quotes arriving by 31 December 2026 for
+  proposed effective dates in early January 2027 (up to 14 days after valuation) are retained as `Pending` so
+  daily quote volume stays steady through year-end (exclude `Pending` when computing resolved conversion rates).
 - A change is booked when staff key it, a few days after it takes effect. One that takes effect by the valuation
   date but is keyed after it is on the policy records from its effective date (exposure rows, vehicles, drivers, as
   the household told the company), but not yet in `premium_transaction`, the ledger or the commission statements,
@@ -437,15 +442,15 @@ Those synthetic figures are plausible but unverified.
   liability. If the table is in fact before recoveries, physical damage payments here are about a quarter too high
   against it, and Illinois' premiums could not then be matched at industry loss ratios. The sources do not settle
   it.
-- **Collision claims are frequent and often total losses.** Collision frequency runs 35% above
-  national on the like-for-like comparison in the default run (33% on seed 101; an urban
-  book), in the upper half of the band `validate.py` allows. About 31% of paid collision claims are total
-  losses, and 27% of paid collision and comprehensive claims with glass left out, against 22% to 23% of
-  all appraisals nationally (CCC); 79% of total losses are on cars seven or more model years old (CCC:
-  72%), and the average car written off is worth about $11,000 (CCC: $13,400 to $13,700). CCC also counts
-  appraisals that are not paid and third-party ones, which are more often repairable, so part of the gap
-  is definition; the rest is the damage model, in which an old car totals more easily than real ones seem
-  to (see [benchmarks.md](benchmarks.md)).
+- **Collision claims are frequent; total losses now follow vehicle age and value closely.** Collision frequency
+  runs 35% above national on the like-for-like comparison in the default run (an urban book), in the upper half of
+  the band `validate.py` allows. With repair costs scaled by vehicle age, actual cash value, and peril repair
+  elasticity and a value-dependent total-loss threshold, 27% of paid collision claims and 24.5% of 2024–2025 paid
+  collision and comprehensive claims with glass left out are total losses (24.6% on seed 101; 22.5%–22.7% across
+  all years), against 22% to 23% of all appraisals nationally (CCC, which also counts third-party and unpaid
+  appraisals); 72.8% of 2024–2025 total losses are on cars seven or more model years old (70.6% on seed 101;
+  CCC: 72%), and the average car written off is worth about $11,400–$11,900 ($12,021 for collision total losses;
+  CCC: $13,400 to $13,700; see [benchmarks.md](benchmarks.md)).
 - **Claim luck is real.** A year of this book has about 200 to 300 paid bodily injury claims, and one
   standard deviation of their total is 1.1 to 3.0 loss-ratio points (the default seed and seed 101). In the
   default run each full year comes within 12% of its expected loss ratio, without catastrophes (2022: 89.6%

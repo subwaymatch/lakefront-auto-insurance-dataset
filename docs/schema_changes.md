@@ -43,6 +43,7 @@ same name in every table that holds it (`policy_id`, never `Policy Number` in on
 | *(new)* | `telematics_score` | One row per insured vehicle, driver and scoring period. |
 | *(new)* | `renewal_offer` | One row per renewal evaluated on its offer date, renewed or not (added after the third external review). |
 | *(new)* | `answer_key/renewal_offer_truth` | Each renewal offer's true chance of being accepted. |
+| *(new)* | `roadside_dispatch` | One row per vendor-dispatched 24/7 roadside assistance call (service type, channel, request and dispatch timestamps, towing vendor), separate from claims-office business-day intake. |
 
 ## Columns
 

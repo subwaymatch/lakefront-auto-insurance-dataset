@@ -15,18 +15,21 @@ discount, bound or not: bound quotes show what the policy was written with, and 
 rate the programme's take-up model gives new business (telematics.uptake), so a discounted quote is no
 more likely to be a bound one than its opt-in makes it.
 
-Versions and declines. A rating system keeps every version of a quote, so the table has one row per version.
-The funnel above decides each prospect's last version (the quote that bound, or the last one given to a prospect
-who did not buy), and that row is exactly what it was before versions were kept. A share of prospects were quoted
-once or twice before it (REVISION_P): each earlier version differs from the next in one thing a customer or an
-agent changes (REVISION_WAYS), is dated on or before it, and is priced from the last version's premiums by car
-and coverage with the rating plan's own factors (_price), so the versions of a quote are consistent with one
-another. Its competitive position is the last version's: conversion, and its response to price and to rate
-changes, are properties of the prospect and are measured on the last version. Underwriting declines some
-prospects before they could buy (_declined): they are households of their own, drawn as the other prospects are and
-added to the funnel, not taken from it, so conversion among the quotes offered is what the funnel made it, in every
-segment. Each is declined for a reason the quote shows or a stated assumption, and has one version. Both use their
-own random streams, so the funnel's draws are untouched.
+Versions, declines and in-flight quotes. A rating system keeps every version of a quote, so the table has one row
+per version. The funnel above decides each prospect's last version (the quote that bound, or the last one given to
+a prospect who did not buy), and that row is exactly what it was before versions were kept. Shoppers arriving on
+or before the valuation date whose proposed effective date falls after it (within NEW_BUSINESS_QUOTE_LEAD_DAYS of
+the quote date) have not yet reached their effective date at valuation: offered quotes remain open as Pending
+(bound = "N", policy_id blank), while underwriting declines are still recorded on the quote date. A share of
+prospects were quoted once or twice before their latest version (REVISION_P): each earlier version differs from the
+next in one thing a customer or an agent changes (REVISION_WAYS), is dated on or before it, and is priced from the
+last version's premiums by car and coverage with the rating plan's own factors (_price), so the versions of a quote
+are consistent with one another. Its competitive position is the last version's: conversion, and its response to
+price and to rate changes, are properties of the prospect and are measured on the last version. Underwriting
+declines some prospects before they could buy (_declined): they are households of their own, drawn as the other
+prospects are and added to the funnel, not taken from it, so conversion among the quotes offered is what the funnel
+made it, in every segment. Each is declined for a reason the quote shows or a stated assumption, and has one
+version. Both use their own random streams, so the funnel's draws are untouched.
 """
 from __future__ import annotations
 
@@ -148,15 +151,22 @@ def build(cfg: C.Config, ref, pop, res) -> pd.DataFrame:
                            "free": ~pd.MultiIndex.from_arrays([on.pol.to_numpy(), on.drv.to_numpy()]).isin(rated)})
 
     # a channel converting a share c of its quotes needs 1/c quotes per policy it writes; c is its conversion
-    # averaged over the months as shoppers arrive
+    # averaged over the months as shoppers arrive. Scale the shopper pool by the extra effective-date weight
+    # extending NEW_BUSINESS_QUOTE_LEAD_DAYS past valuation so quotes arriving on or before valuation for
+    # post-cutoff effective dates arrive at the same daily rate and stay Pending rather than dropping off.
     months = np.arange((cal.date(cal.valuation_day).astype("M8[M]") - cal.start.astype("M8[M]")).astype(int) + 1)
     shop = market.shopping(cal, months)
     conv = (market.conversion(cal, months) * shop).sum(axis=1) / shop.sum()
-    need = np.bincount(bound.channel.to_numpy(), minlength=len(C.CHANNELS)) / conv
-    lost, lost_cars, lost_people = _prospects(cfg, ref, res.plan, int(need.sum()), 1 / conv, R, level, len(nb))
+    lead_max = C.NEW_BUSINESS_QUOTE_LEAD_DAYS[1]
+    dw = population.shopper_day_weights(cal, cal.valuation_day + lead_max)
+    ext_ratio = dw.sum(axis=1) / np.maximum(dw[:, :cal.valuation_day + 1].sum(axis=1), 1e-12)
+    need = np.bincount(bound.channel.to_numpy(), minlength=len(C.CHANNELS)) / conv * ext_ratio
+    n_pool = int(round(need.sum()))
+    pool_w = ext_ratio / conv
+    lost, lost_cars, lost_people = _prospects(cfg, ref, res.plan, n_pool, pool_w, R, level, len(nb))
     # the prospects underwriting declined before they could buy: households of their own, on top of the funnel's
-    first_declined = len(nb) + int(need.sum())
-    declined, declined_cars, declined_people = _declined(cfg, ref, res.plan, int(need.sum()), 1 / conv, level, first_declined)
+    first_declined = len(nb) + n_pool
+    declined, declined_cars, declined_people = _declined(cfg, ref, res.plan, n_pool, pool_w, level, first_declined)
     q = pd.concat([bound.assign(reason=""), lost.assign(reason=""), declined], ignore_index=True)
     q = q[(q.quote_day >= 0) & (q.quote_day <= cal.valuation_day) & (q.premium > 0)]
     # within a day, quotes are numbered in the order they were asked for: bound and lost ones mixed
@@ -166,13 +176,16 @@ def build(cfg: C.Config, ref, pop, res) -> pd.DataFrame:
     # each car and driver belongs to: q holds the last version of each quote
     cars = pd.concat([cars, lost_cars, declined_cars], ignore_index=True)
     people = pd.concat([people, lost_people, declined_people], ignore_index=True)
-    place = np.full(first_declined + int(need.sum()) + 1, -1)
+    place = np.full(first_declined + n_pool + 1, -1)
     place[q.hh.to_numpy()] = np.arange(len(q))
     cars, people = (x.assign(quote=place[x.hh.to_numpy()]).query("quote >= 0").reset_index(drop=True) for x in (cars, people))
     reason = q.reason.to_numpy().astype(object)
     earlier, versions = _revisions(cfg, cal, res.plan, q, cars, people)
+    is_bound_last = q.bound.to_numpy().astype(bool)
+    is_pending = ~is_bound_last & (reason == "") & (q.eff.to_numpy() > cal.valuation_day)
     q = q.assign(quote=np.arange(len(q)), version=versions, reason=reason,
-                 status=np.where(q.bound.to_numpy().astype(bool), "Bound", np.where(reason != "", "Declined", "Not Taken")))
+                 status=np.where(is_bound_last, "Bound", np.where(reason != "", "Declined",
+                                                                  np.where(is_pending, "Pending", "Not Taken"))))
     q = pd.concat([q, earlier], ignore_index=True)
     # every version takes its place in the day's quotes; versions of one quote given on the same day keep their order
     q = q.sort_values(["quote_day", "order", "version"], kind="stable").reset_index(drop=True)
@@ -215,13 +228,14 @@ def _position(R: np.random.Generator, channel: np.ndarray, centre: np.ndarray) -
 
 
 def _prospects(cfg: C.Config, ref, plan, n: int, channel_w, R: np.random.Generator, level: float, first_hh: int = 0):
-    """Households who asked for a quote and did not buy: drawn like new business, rated with the same plan, their
-    competitive position moved by our pricing error as the bound quotes' is (`level`: its average there). Returns
-    their quotes, and their cars and drivers (as build makes them for the bound quotes; households are numbered from
-    `first_hh`)."""
+    """Households who asked for a quote and either did not buy (effective on or before valuation) or remain in
+    flight at valuation (proposed effective date after valuation): drawn like new business, rated with the same
+    plan, their competitive position moved by our pricing error as the bound quotes' is (`level`: its average
+    there). Returns their quotes, and their cars and drivers (households numbered from `first_hh`)."""
     out, cars, people, lost = _pool(cfg, ref, plan, n, channel_w, R, level, first_hh, "/prospects")
+    keep = lost | (out.eff.to_numpy() > ref.cal.valuation_day)
     vp, dp = cars.hh.to_numpy() - first_hh, people.hh.to_numpy() - first_hh
-    return out[lost], cars[lost[vp]], people[lost[dp]]
+    return out[keep], cars[keep[vp]], people[keep[dp]]
 
 
 def _pool(cfg: C.Config, ref, plan, n: int, channel_w, R: np.random.Generator, level: float, first_hh: int, tag: str):
@@ -417,12 +431,14 @@ def _revisions(cfg: C.Config, cal, plan, q: pd.DataFrame, cars: pd.DataFrame, pe
     u = R.random(n)
     k = np.where(q.reason.to_numpy() != "", 0, (u < REVISION_P[1] + REVISION_P[2]).astype(int) + (u < REVISION_P[2]))
     channel, last_eff, ni_age, ni_dob = (q[c].to_numpy() for c in ("channel", "eff", "ni_age", "ni_dob"))
-    # each channel's weight of every day for giving a quote and for starting a policy
-    days = np.arange(V + 1)
-    open_w = np.stack([day_weight(cal, days, C.DAY_WEIGHTS["quote"][c]) for c in C.CHANNELS])
+    # each channel's weight of every day for giving a quote (up to V) and for starting a policy (up to V + lead + shift)
+    max_eff = V + lead + MAX_START_SHIFT
+    days_q = np.arange(V + 1)
+    open_w = np.stack([day_weight(cal, days_q, C.DAY_WEIGHTS["quote"][c]) for c in C.CHANNELS])
     opened = np.c_[np.zeros(len(C.CHANNELS)), np.cumsum(open_w, axis=1)]
-    first_of_month = cal.date(days).astype("M8[D]") == cal.date(days).astype("M8[M]").astype("M8[D]")
-    start_w = np.stack([day_weight(cal, days, C.DAY_WEIGHTS["effective"][c]) for c in C.CHANNELS]) \
+    days_e = np.arange(max_eff + 1)
+    first_of_month = cal.date(days_e).astype("M8[D]") == cal.date(days_e).astype("M8[M]").astype("M8[D]")
+    start_w = np.stack([day_weight(cal, days_e, C.DAY_WEIGHTS["effective"][c]) for c in C.CHANNELS]) \
         * np.where(first_of_month, C.FIRST_OF_MONTH_WEIGHT, 1.0)
     # the household's part in a vehicle or driver revision, drawn once: the car added, the car a dropped one is
     # priced from, and the driver left off
@@ -468,7 +484,7 @@ def _revisions(cfg: C.Config, cal, plan, q: pd.DataFrame, cars: pd.DataFrame, pe
         ch = channel[i][:, None]
         # the start dates this version could have proposed
         start = eff[i][:, None] + shift[None, :]
-        ok = (start >= 0) & (start <= V) & (start <= day[i][:, None] + lead) \
+        ok = (start >= 0) & (start <= V + lead) & (start <= day[i][:, None] + lead) \
             & (cal.age(start, ni_dob[i][:, None]) == ni_age[i][:, None])
         row = np.full(n, -1)
         row[i] = np.arange(m)
@@ -477,9 +493,10 @@ def _revisions(cfg: C.Config, cal, plan, q: pd.DataFrame, cars: pd.DataFrame, pe
         np.add.at(older, row[pq[mine]], cal.age(last_eff[pq[mine]][:, None] + shift[None, :], people.dob.to_numpy()[mine][:, None])
                   != age[mine][:, None])
         lo, hi = np.maximum(start - lead, 0), np.minimum(day[i][:, None], start)
-        inside = lambda x: np.clip(x, 0, V)
-        ok &= (older == 0) & ((hi == day[i][:, None]) | (opened[ch, inside(hi) + 1] - opened[ch, inside(lo)] > 0))
-        w_start = np.where(ok, start_w[ch, inside(start)], 0.0)
+        inside_q = lambda x: np.clip(x, 0, V)
+        inside_e = lambda x: np.clip(x, 0, max_eff)
+        ok &= (older == 0) & ((hi == day[i][:, None]) | (opened[ch, inside_q(hi) + 1] - opened[ch, inside_q(lo)] > 0))
+        w_start = np.where(ok, start_w[ch, inside_e(start)], 0.0)
         # what changed, among the ways open to the quote
         w = np.tile([weight for _, _, weight in REVISION_WAYS], (m, 1)) * ~used[i][:, item_of]
         for key, open_ in {("limit", "lowered"): bi[i] + 1 < len(C.BI_LIMITS), ("limit", "raised"): bi[i] > 0,
@@ -518,7 +535,7 @@ def _revisions(cfg: C.Config, cal, plan, q: pd.DataFrame, cars: pd.DataFrame, pe
         lo, hi = np.maximum(eff[i] - lead, 0), np.minimum(later, eff[i])
         can_same = hi == later
         before = np.where(can_same, hi - 1, hi)[:, None] - np.arange(lead + 1)[None, :]
-        w_day = np.where(before >= lo[:, None], open_w[ch, inside(before)], 0.0)
+        w_day = np.where(before >= lo[:, None], open_w[ch, inside_q(before)], 0.0)
         another = w_day.sum(axis=1) > 0
         same = can_same & ((u_same < SAME_DAY_REVISION_P) | ~another)
         day[i] = np.where(same, later, np.where(another, before[np.arange(m), _choose(u_day, w_day)], hi))

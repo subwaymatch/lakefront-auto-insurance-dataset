@@ -729,8 +729,13 @@ def details(cfg: C.Config, cal, ref, pays: pd.DataFrame, feats: pd.DataFrame, cl
                          q.day.to_numpy(), q.amount.to_numpy())
     out = p.iloc[src].reset_index(drop=True).assign(day=q.day.to_numpy(), txn=q.txn.to_numpy(), amount=q.amount.to_numpy(),
                                                     payment_id=np.arange(1, m + 1))
+    # company-dispatched roadside assistance vendor per claim (-1 for non-roadside or insured-reimbursed tows)
+    roadside_vendor = np.full(nC, -1, dtype=np.int64)
+    rd_m = (cvg == "TOW") & (peril == "ROADSIDE") & (kind == "Vendor") & (vendor >= 0)
+    roadside_vendor[ci[rd_m]] = vendor[rd_m]
     cols = dict(payee_type=q.payee.to_numpy(), payee_name=q.name.to_numpy(), vendor=q.pv.to_numpy(), method=q.method.to_numpy(),
-                check=check, cleared=np.where(is_cleared, q.cleared.to_numpy(), NO_DAY), status=status, approver=approver)
+                check=check, cleared=np.where(is_cleared, q.cleared.to_numpy(), NO_DAY), status=status, approver=approver,
+                roadside_vendor=roadside_vendor)
     # the notice to the owner before a cheque is reported as unclaimed: to an insured (a policy contact); a claimant
     # has no contact record here. Mailed on its day while the cheque stands uncashed, whether or not the report it warns
     # of falls by the valuation date

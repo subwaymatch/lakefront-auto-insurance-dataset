@@ -56,6 +56,7 @@ PRIMARY_KEYS = {
     "claim_assignment": "assignment_id",
     "claim_status_history": "status_id",
     "siu_referral": "siu_referral_id",
+    "roadside_dispatch": "dispatch_id",
     # answer key
     "exposure_truth": "exposure_id",
     "driver_truth": "driver_id",
@@ -128,6 +129,7 @@ FOREIGN_KEYS = {
     "claim_assignment": {"claim_id": ("claim", "claim_id"), "employee_id": ("employee", "employee_id")},
     "claim_status_history": {"claim_feature_id": ("claim_feature", "claim_feature_id"), "claim_id": ("claim", "claim_id")},
     "siu_referral": {"claim_id": ("claim", "claim_id"), "investigator_employee_id": ("employee", "employee_id")},
+    "roadside_dispatch": {"claim_id": ("claim", "claim_id"), "vendor_id": ("vendor", "vendor_id")},
     "unreported_claim": {"policy_id": ("policy", "policy_id"), "exposure_id": ("exposure", "exposure_id"),
                          "insured_vehicle_id": ("insured_vehicle", "insured_vehicle_id"),
                          "coverage_code": ("coverage", "coverage_code"), "cause_of_loss": ("cause_of_loss", "cause_of_loss")},

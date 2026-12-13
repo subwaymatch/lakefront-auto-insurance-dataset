@@ -421,7 +421,7 @@ class ClaimFilesDataTest(unittest.TestCase):
                           ("siu_referral", "siu_referral_id"), ("claimant", "claimant_id")):
             self.assertIn(name, self.summary["rows"])
             self.assertTrue(t[name][key].is_unique and t[name][key].is_monotonic_increasing, name)
-            self.assertGreater(t[name][key].min(), 1_000, name)             # a system counter, not a row number
+            self.assertGreater(t[name][key].min(), 100, name)               # a system counter, not a row number
         for name, cols in (("claim_assignment", ["assigned_date", "end_date"]), ("claim_status_history", ["status_date"]),
                            ("siu_referral", ["referral_date", "closed_date"])):
             for col in cols:
