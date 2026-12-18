@@ -6,7 +6,7 @@ end), so a reader can rebuild each figure:
 * reinsurance_treaty: one row for each treaty and year, with its terms. Two treaties, both renewed each
   1 January and both covering losses that occur in the treaty year:
 
-  - a quota share on the non-standard company: the reinsurer takes QUOTA_SHARE_CESSION of its earned premium
+  - a quota share on the non-standard company: the reinsurer takes a share (QUOTA_SHARE_TERMS, by treaty year) of its earned premium
     and of every payment and recovery on its claims (but not of a stale cheque's void, reissue or remittance as
     unclaimed property: HOUSEKEEPING), and pays a ceding commission on the premium. Its business is what that
     company wrote: premium and claims follow the company of each policy term (policy_term.company_id), so a policy
@@ -47,9 +47,24 @@ from .reserving import Periods
 # ---- the quota share (ASSUMED terms). Non-standard auto is the group's thinnest and most volatile book, the kind a
 # small company shares with a reinsurer to support its surplus.
 QUOTA_SHARE_TIER = "Non-Standard"   # the underwriting company that cedes
-QUOTA_SHARE_CESSION = 0.25          # the reinsurer's share of premium and of losses
-QUOTA_SHARE_COMMISSION = 0.25       # ceding commission, on ceded premium: about the ceding company's own expenses
-                                    # (commission near 7%, general expenses 13%, premium tax 0.5%) plus a margin
+# Each treaty year's terms, as the treaty renews each 1 January: (cession, ceding commission), the reinsurer's share
+# of premium and of losses, and the commission it pays on ceded premium: about the ceding company's own expenses
+# (commission near 7%, general expenses 13%, premium tax 0.5%) plus a margin. ASSUMED path: the company cedes less as
+# its surplus grows (30% while it is small, 20% by 2026); the commission is cut at the renewals after personal auto's
+# poor 2022 and 2023, as reinsurers did, and restored as results recover. Years outside the table take the nearest.
+QUOTA_SHARE_TERMS = {2022: (0.30, 0.280), 2023: (0.30, 0.260), 2024: (0.25, 0.245), 2025: (0.25, 0.265),
+                     2026: (0.20, 0.275)}
+
+
+def qs_terms(year) -> tuple[np.ndarray, np.ndarray]:
+    """The quota share's cession and ceding commission for each treaty year (QUOTA_SHARE_TERMS)."""
+    ks = np.array(sorted(QUOTA_SHARE_TERMS))
+    v = np.array([QUOTA_SHARE_TERMS[k] for k in ks])[np.clip(np.searchsorted(ks, np.asarray(year)), 0, len(ks) - 1)]
+    return v[..., 0], v[..., 1]
+
+
+def qs_cession(year) -> np.ndarray:
+    return qs_terms(year)[0]
 # ---- the catastrophe excess of loss (ASSUMED terms), as shares of the subject premium: the three companies'
 # annual premium in force when the treaty incepts. A retention near 2.5% of premium is about 5% of surplus for a
 # company writing two dollars of premium per dollar of surplus; with it only the two largest storms of the default
@@ -165,18 +180,19 @@ def build(cfg: C.Config, cal, T: dict) -> dict:
     # who bears the catastrophe treaty's cost: what it protects, each company's physical damage premium in force (every
     # catastrophe loss here is a storm's damage to cars), net of the quota share that inures to its benefit
     exposed = in_force_premium(P, T, [first_day[y] - 1 for y in years], group=CAT_EXPOSED_GROUP) \
-        * np.array([1 - QUOTA_SHARE_CESSION if c in ceding else 1.0 for c in range(nc)])
+        * np.array([[1 - float(qs_cession(y)) if c in ceding else 1.0 for c in range(nc)] for y in years])
     earned = earned_by_month(P, T)
     terms = {}
     for i, y in enumerate(years):
         dates = (P.date(first_day[y])[0], P.date(last_day[y])[0])
+        cession, commission = (float(t) for t in qs_terms(y))
         for c in ceding:
-            treaties.append((f"QS-{y}", "Quota Share", y, *dates, ids[c], 100 * QUOTA_SHARE_CESSION, 100 * QUOTA_SHARE_COMMISSION,
+            treaties.append((f"QS-{y}", "Quota Share", y, *dates, ids[c], round(100 * cession, 2), round(100 * commission, 2),
                              None, None, None, None))
             for m in np.flatnonzero(year_of_month == y):
                 a = account(m, c, f"QS-{y}")
-                a["premium"] = int(share(earned[c, m], QUOTA_SHARE_CESSION))
-                a["commission"] = int(share(a["premium"], QUOTA_SHARE_COMMISSION))
+                a["premium"] = int(share(earned[c, m], cession))
+                a["commission"] = int(share(a["premium"], commission))
         base = subject[i].sum() / 100
         retention, limit = round_figure(CAT_RETENTION_SHARE * base), round_figure(CAT_LIMIT_SHARE * base)
         span = last_day[y] - first_day[y] + 1
@@ -206,7 +222,7 @@ def build(cfg: C.Config, cal, T: dict) -> dict:
                             "day": P.day(table[dates]), "cents": _cents(table[cents]), "row": np.arange(len(table))})
         out = out[out.loss >= 0].copy()
         out["m"], out["year"] = P.month_of(out.day.to_numpy()), P.year_of(P.month_of(out.loss.to_numpy()))
-        out["quota"] = np.where(out.c.isin(ceding), share(out.cents, QUOTA_SHARE_CESSION), 0)
+        out["quota"] = np.where(out.c.isin(ceding), share(out.cents, qs_cession(out.year.to_numpy())), 0)
         return out
 
     paid, held = rows_of(pay, "payment_date", "amount"), rows_of(res, "transaction_date", "change_amount")
@@ -222,14 +238,14 @@ def build(cfg: C.Config, cal, T: dict) -> dict:
     for (c, y), g in h.groupby(["c", "year"]):
         balance = np.cumsum(np.bincount(g.m.to_numpy(), g.cents.to_numpy(), n).astype(np.int64))
         for m in np.flatnonzero(balance):
-            account(m, c, f"QS-{y}")["case"] = int(share(balance[m], QUOTA_SHARE_CESSION))
+            account(m, c, f"QS-{y}")["case"] = int(share(balance[m], float(qs_cession(y))))
     est = T["ibnr_estimate"]
     month_of_period = {p: m for m, p in enumerate(P.label(np.arange(n)))}
     bulk = est.assign(cents=_cents(est.ibnr_estimate)).groupby(["accounting_period", "company_id", "accident_year"]).cents.sum()
     for (period, company, y), v in bulk.items():
         c = int(np.searchsorted(ids, company))
         if c in ceding and v:
-            account(month_of_period[period], c, f"QS-{y}")["ibnr"] = int(share(v, QUOTA_SHARE_CESSION))
+            account(month_of_period[period], c, f"QS-{y}")["ibnr"] = int(share(v, float(qs_cession(y))))
 
     # ---- the catastrophe treaty: each event's losses to date, net of the quota share, through the layer
     cat = T["catastrophe"]
@@ -243,7 +259,7 @@ def build(cfg: C.Config, cal, T: dict) -> dict:
             for g in (rows[(rows.event == event) & (rows.c == c)] for c in range(nc))]), axis=1)      # [company, month]
         net_paid = to_date(paid, "cents") - to_date(paid, "quota")                   # less the quota share's recoveries
         net_held = to_date(held, "cents")                                            # case reserves outstanding
-        net_held[ceding] -= share(net_held[ceding], QUOTA_SHARE_CESSION)             # less the quota share's part of them
+        net_held[ceding] -= share(net_held[ceding], float(qs_cession(y)))             # less the quota share's part of them
         on_paid = layer(net_paid.sum(axis=0), retention, limit)
         on_incurred = layer((net_paid + net_held).sum(axis=0), retention, limit)
         before = np.zeros(nc, dtype=np.int64)

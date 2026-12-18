@@ -29,6 +29,7 @@ methods, not to draw conclusions about real insurers, real people or real neighb
 |---|---|
 | ZIP codes, counties and Census demographics (ACS 2020-2024) | Every person, household, policy, premium, claim and payment |
 | Chicago police crash and vehicle-theft counts behind the hazard indices, and by day behind the loss calendar | The insurer ("Lakefront"), its agencies, producers, offices, staff and vendors |
+| The daily weather at Chicago O'Hare (NOAA GHCN-Daily; Open-Meteo's estimate and forecast for the last weeks of 2026, until NOAA publishes them), behind the days of roadside calls and of non-catastrophe storm and water claims | How many claims each day's weather brings |
 | The catastrophes: ten storms from NOAA's Storm Events Database, with their dates, places, perils and relative sizes | The claims and losses each storm causes |
 | Vehicle makes, models and model years (EPA), and how common each is (Chicago crash records) | Which household owns which vehicle, its use, mileage and coverages |
 | Name frequencies (Census 2010 surnames, Social Security first names) | Which name each driver has, and each household's race and ethnicity group |
@@ -60,8 +61,8 @@ business is accidental; vehicle symbols are this dataset's own scales.
 | Adjuster notes; reassignments for workload, and transfers other than to the injury or total loss units | `claim_assignment` and `claim_status_history` record who held each claim and each feature's status changes. A file moves to another office only when an injury feature opens or the car is found a total loss (`Transferred`), and otherwise changes hands only when a desk falls vacant or is filled; the history stops at the claim's close | Claim systems |
 | Quote revisions and declines in full | Quotes keep their versions, underwriting's declines, and in-flight quotes at the valuation cutoff, at assumed rates: about three quotes in ten are revised (one change at a time), about 4.4% are declined, and quotes arriving on or before 31 December 2026 for policies starting up to 14 days into January 2027 remain open as `Pending`. An earlier version is priced from the last one with the plan's factors, not re-rated from the household, and the competitor's premium moves only with a change of limit, cars or drivers, by an assumed spread around the company's own move; deductibles and physical damage cover are never revised; declines are prospects of their own (underwriting reviews a prospect before a policy can be bound), drawn and rated as the other prospects are, and the driving record or the car behind a decline is not published. There is no underwriting referral queue; a renewal has one offer (`renewal_offer`) and at most one revision after a household change | Rating and policy systems |
 | Trip-level telematics data | Only per-period summaries and scores; trip counts follow an assumed trip length that grows with the miles driven a day | Telematics vendors |
-| Roadside membership plans and GPS arrival telemetry | Towing and labor answers roadside calls (cause `ROADSIDE`, about 8 a year per 100 cars with the cover, assumed) within the $100 limit. Vendor-dispatched calls now carry their own 24/7 `roadside_dispatch` record (`service_type`, `request_channel`, `request_timestamp`, `dispatch_timestamp`, and towing `vendor_id`) separate from the claims-office business-day intake calendar (`claim.report_date`); insured-reimbursed private tows have no dispatch row, and on-scene arrival/completion times and membership programs are not modeled | Roadside vendor systems |
-| Reinsurance in full | Two treaties with assumed terms (`reinsurance_treaty`): a 25% quota share on the non-standard company and a catastrophe excess of loss. Premium is ceded as earned (no unearned premium portfolio). There are no reinstatement premiums, sliding-scale or profit commissions, per-risk cover, named reinsurers or credit risk, and the program begins with the extract | Ceded statistical data |
+| Roadside membership plans and GPS arrival telemetry | Towing and labor answers roadside calls (cause `ROADSIDE`, about 8 a year per 100 cars with the cover, assumed) within the $100 limit, each at what its service costs (a tow usually more than the limit; a jump-start, flat tire, lockout or fuel delivery about $70 to $85, after State Farm's published ranges). Vendor-dispatched calls now carry their own 24/7 `roadside_dispatch` record (`service_type`, `request_channel`, `request_timestamp`, `dispatch_timestamp`, and towing `vendor_id`) separate from the claims-office business-day intake calendar (`claim.report_date`); insured-reimbursed private tows have no dispatch row, and on-scene arrival/completion times and membership programs are not modeled. Calls follow the day's low temperature (more calls, and more of them jump-starts, on cold days, anchored on AAA's cold-snap reports); heat, which also drains batteries, is not modeled | Roadside vendor systems |
+| Reinsurance in full | Two treaties with assumed terms (`reinsurance_treaty`): a quota share on the non-standard company (30% falling to 20% as the treaty renews, with a commission set at each renewal) and a catastrophe excess of loss. Premium is ceded as earned (no unearned premium portfolio). There are no reinstatement premiums, sliding-scale or profit commissions, per-risk cover, named reinsurers or credit risk, and the program begins with the extract | Ceded statistical data |
 | Edit errors, out-of-sequence bookings, missing values | See section 6 | Every production system |
 
 ## 3. Where it differs from a real insurer's data
@@ -172,10 +173,11 @@ Those synthetic figures are plausible but unverified.
   day when the claim comes in; the exposure table then shows only the re-rated term (the term as written is in
   `policy_term.written_premium`, the first bill and the endorsement that adjusts it). Changes between the loss and
   a late report (a car added, say) are rated only once the report is in, so an offer made in between does not
-  see them. A car its owner kept after a total loss is handled the same way: it loses its physical damage cover at
-  the renewal only once the claim is reported (a report between the offer and the renewal date revises the
-  renewal), and a renewal that took effect before then is adjusted back to its first day on the report
-  (`Physical Damage Removed (Salvage Title)`). The adjustment keeps the driving record as known when
+  see them. A car its owner kept after a total loss is handled the same way, from the day the company values the
+  car (`total_loss_date`: the owner's choice to keep it is settled then, not at the claim's report): it loses its
+  physical damage cover at the renewal only once the car is valued (a valuation between the offer and the renewal
+  date revises the renewal), and a renewal that took effect before then is adjusted back to its first day on the
+  valuation day (`Physical Damage Removed (Salvage Title)`). The adjustment keeps the driving record as known when
   the renewal was rated, so it changes only what the report concerns (the car, or its cover); a violation posted in
   between waits for the next renewal.
 - A renewal's first bill is issued on the renewal date and due 10 days later (assumed). Real insurers often bill
@@ -268,9 +270,18 @@ Those synthetic figures are plausible but unverified.
 
 - Loss days follow Chicago's daily crash and vehicle-theft counts: police reports for the city, not
   insurance claims for the metro area. The daily index ends on 30 September 2026; later days follow the
-  average day-of-week and month pattern. Hold-over of weekend notices, the weekday mix of quotes and
-  effective dates, and loss times for causes other than crashes and thefts are assumed. Losses from other
-  causes follow monthly seasonality only, and nothing bunches at month or quarter ends.
+  average day-of-week and month pattern, moved by the day's weather at O'Hare by an effect fitted on the
+  city's counts (`DAILY_WEATHER_EFFECT`), until `scripts/build_calendar_reference.py` is rerun on complete
+  reports. Hold-over of weekend notices, the weekday mix of quotes and effective dates, and loss times for
+  causes other than crashes and thefts are assumed. Roadside calls follow the day's low temperature, and
+  non-catastrophe hail and wind (`WEATHER`) and water (`FLOOD`) claims the day's thunder, hail, gusts and rain
+  at O'Hare, one station for seven counties, by assumed weights within their months' levels. Glass, animal,
+  vandalism, fire and other losses follow monthly seasonality only, and nothing bunches at month or quarter
+  ends.
+- The weather file (`reference/weather_daily.csv`) is NOAA's record at O'Hare through 6 December 2026; the
+  days after it are Open-Meteo's model estimate (to 18 December) and forecast (to 31 December), marked in its
+  `source` column. Rebuild it with `scripts/build_weather_reference.py --refresh` once NOAA publishes them,
+  and the dataset with it.
 - Billing is stylized: two monthly plans and paid in full, fixed fees, late payment and returned drafts at
   assumed rates that depend on household stability, balances after cancellation collected or written off at
   assumed rates. A cancellation for non-payment follows a billed, unpaid installment by three to four weeks
@@ -325,7 +336,9 @@ Those synthetic figures are plausible but unverified.
   before then (until then a car bought with cash can still show gap cover, though nothing is owed and gap pays
   nothing), and the answer key's `insured_vehicle_truth.lease_end` dates
   each end (a buyout loan replaces the lease's terms there, so only the latest contract's are kept). Vendors are
-  fictional and their shares of the work are assumed. None of this changes an amount or a date.
+  fictional and their shares of the work are assumed. Local trades, law firms, independent appraisers and salvage
+  auctions are in the seven counties (most law firms downtown, an assumed share) and are used more by nearby
+  claims; lenders, other insurers and the rental and medical review companies have a head-office city only. None of this changes an amount or a date.
 - Injury settlements are rounded to negotiated-looking figures by an assumed rule.
 
 **Policies and households**
@@ -336,6 +349,15 @@ Those synthetic figures are plausible but unverified.
 - Mover, divorce, marriage, mortality, licensing and vehicle-ownership rates come from public data; how
   often households add or sell cars, how often a leaving driver takes a car, and the shapes by age are
   judgment calls.
+- Nobody gives up driving. Drivers leave a policy by death (CDC's mortality by age), moving out or divorce, and
+  the oldest named insureds are drawn evenly from 85 to 93 when a policy starts, so the oldest ages run high: about
+  0.15% of the drivers on the books at the end of 2026 are 95 or older, roughly twice what the population's age
+  mix and the share of the very old who still drive would suggest. A student sorting drivers by age sees them
+  first.
+- Good-student status needs B grades (an assumed half of students), full-time school (high school, and college
+  for an assumed 60% of them, to 21 to 23) and an age under 25, for any driver on the policy; no other route to
+  the discount (class rank, test scores) is modeled, and the truth's effect of being a good student (11% fewer
+  at-fault crashes) is assumed.
 - A driver's employment and commute are drawn when they join. As drivers age they start and stop work at the
   rates that keep an assumed share in work at each age (first jobs, retirement in the sixties), and the
   change is declared at the next renewal with the car's use and mileage; nobody changes jobs otherwise, and a
@@ -390,6 +412,10 @@ Those synthetic figures are plausible but unverified.
   (the push-button-start trims): no trim mix is published, so the share of the brands' cars exposed to the theft
   wave is an assumption, and the catalog's one model per name merges series HLDI tells apart (the Santa Fe and
   Santa Fe Sport, the Elantra and Elantra GT).
+- The theft wave's size by year is anchored on Chicago's share of thefts (41% of 2022's, over half of 2023's, from
+  7% of the city's vehicles) and on HLDI's figures, but the book's exposed cars' rate is the city's relative rate
+  applied to the whole seven-county book; how much of it reaches claims for failed attempts (30% of the wave's
+  excess) is assumed, and the decline after the 2023 software update is assumed for 2025 and 2026.
 - Price does not limit what is insured: the odd exotic car is in the book, rated like any other, as a
   regional insurer might write one (most would place it on a specialty form).
 - Collision and comprehensive take-up is tuned to Illinois' (83% and 88% of insured cars); how it falls

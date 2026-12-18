@@ -630,14 +630,14 @@ def _loss_times(cfg, cal, claims: pd.DataFrame) -> np.ndarray:
     at = np.round((lo[cat.clip(0)] + R.random(n) * (hi - lo)[cat.clip(0)]) * 12) * 5           # minutes after midnight
     at = np.clip(at, lo[cat.clip(0)] * 60, np.minimum(hi[cat.clip(0)] * 60, 1439)).astype(int)
     hour, minute = np.where(cat >= 0, at // 60, hour), np.where(cat >= 0, at % 60, minute)
+    # the clocks skip 2:00 to 2:59 the day they spring forward: a loss in that hour of the profile reads 3:00 to 3:59
+    hour = np.where((refdata.dst_change(cal.date(day)) == 1) & (hour == 2), 3, hour)
     return np.char.add(np.char.add(np.char.zfill(hour.astype(str), 2), ":"), np.char.zfill(minute.astype(str), 2))
 
 
 # 24/7 roadside assistance dispatch (ASSUMED service mix, channels and response times; inspired by motor-club and
 # carrier roadside programs such as Allstate Roadside Services). Dispatches run 24/7 independent of the claims
 # office's business-day intake calendar (claim.report_date), so weekend response metrics are not distorted.
-ROADSIDE_SERVICE_TYPES = ["Tow", "Jump-Start", "Flat Tire", "Lockout", "Fuel Delivery"]
-ROADSIDE_SERVICE_P = [0.52, 0.18, 0.14, 0.11, 0.05]
 ROADSIDE_CHANNELS = ["Mobile App", "Phone"]
 ROADSIDE_CHANNEL_P = [0.55, 0.45]
 ROADSIDE_REQUEST_LAG_MIN = (1, 7.0, 25)             # (min, exponential mean, max) minutes from incident to request
@@ -655,9 +655,11 @@ def _roadside_dispatch(cfg, claims: pd.DataFrame, loss_times: np.ndarray,
     if len(m) == 0:
         return pd.DataFrame(columns=cols)
     n = len(m)
-    service = R.choice(ROADSIDE_SERVICE_TYPES, n, p=ROADSIDE_SERVICE_P)
-    channel = R.choice(ROADSIDE_CHANNELS, n, p=ROADSIDE_CHANNEL_P)
     loss_day = claims.day.to_numpy()[m]
+    loss_date = D(loss_day).astype("M8[D]")
+    # what the call is for (drawn with the call, truth.simulate: it sets what the call costs)
+    service = claims.service.to_numpy()[m]
+    channel = R.choice(ROADSIDE_CHANNELS, n, p=ROADSIDE_CHANNEL_P)
     report_day = claims.report_day.to_numpy()[m]
     lt = pd.Series(loss_times[m]).str.split(":", expand=True).astype(int)
     loss_min = lt[0].to_numpy() * 60 + lt[1].to_numpy()
@@ -671,8 +673,12 @@ def _roadside_dispatch(cfg, claims: pd.DataFrame, loss_times: np.ndarray,
     # Latest minute allowed: 23:59 on report_date (which is <= valuation), so dispatch never follows claims intake
     # or the extract cutoff; on 99%+ of incidents both timestamps fall within minutes of the breakdown 24/7.
     max_min = (report_day - loss_day) * 1440 + 1439
-    req_tot = np.minimum(loss_min + req_lag, max_min)
-    disp_tot = np.minimum(req_tot + disp_lag, max_min)
+    # the lags are elapsed minutes; the timestamps are what Chicago's clocks read, an hour apart from the elapsed time
+    # after 2:00 on the days the clocks change (refdata.local_clock; a loss time from 1:00 to 1:59 on a fall-back day is
+    # taken as the first of the two)
+    loss_elapsed = loss_min - 60 * refdata.dst_change(loss_date) * (loss_min >= 120)
+    req_tot = np.minimum(refdata.local_clock(loss_date, loss_elapsed + req_lag), max_min)
+    disp_tot = np.minimum(refdata.local_clock(loss_date, loss_elapsed + req_lag + disp_lag), max_min)
 
     def fmt_ts(tot_min: np.ndarray) -> np.ndarray:
         d = D(loss_day + tot_min // 1440)
@@ -888,6 +894,17 @@ def _transactions(cfg, cal, policies, agencies, terms, rows, veh, D, polno, sett
     if "cancel_known" in c:
         ck = c.cancel_known.to_numpy().astype(np.int64)
         keyed = np.where(ck > c.cancel_day.to_numpy(), np.maximum(keyed, cal.next_business(np.maximum(ck, c.cancel_day.to_numpy()))), keyed)
+    # (a renewal voided because the expiring term had ended before it is voided as that term is cancelled, by the same
+    # hand on the same day: keyed apart, from the renewal's own date, the void could come weeks after the cancellation
+    # and miss the books at the valuation date)
+    if "voided" in c and "e" in c:
+        vd = c.voided.fillna(False).to_numpy().astype(bool)
+        if vd.any():
+            by_end = pd.Series(keyed, index=pd.MultiIndex.from_arrays([c.pol.to_numpy(), c.e.to_numpy()]))
+            by_end = by_end[~by_end.index.duplicated(keep="last")]
+            prev = by_end.reindex(pd.MultiIndex.from_arrays([c.pol.to_numpy()[vd], c.s.to_numpy()[vd]])).to_numpy()
+            keyed = keyed.copy()
+            keyed[vd] = np.where(np.isnan(prev), keyed[vd], np.nan_to_num(prev)).astype(np.int64)
     cancel = pd.DataFrame({"term": c.term, "day": c.cancel_day, "amount": -c.returned, "reason": c.cancel_reason,
                            "kind": "Cancellation",
                            "processed": np.where(c.cancel_reason == "Non-Payment", c.cancel_day, keyed)})

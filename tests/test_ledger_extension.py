@@ -200,7 +200,9 @@ class LedgerExtensionTest(unittest.TestCase):
         self.assertTrue(xol["subject_premium"].is_monotonic_increasing)                 # the book's premium grew every year
         quota = rcv.dropna(subset=["payment_id"]).merge(pay, on="payment_id")
         self.assertGreater(len(quota), 50)
-        np.testing.assert_allclose(quota["recovery_amount"], 0.25 * quota["amount"], atol=0.0051)
+        # (each treaty year's cession: reinsurance.QUOTA_SHARE_TERMS)
+        ceded = reinsurance.qs_cession(quota["treaty_id"].str[3:].astype(int).to_numpy())
+        np.testing.assert_allclose(quota["recovery_amount"], ceded * quota["amount"], atol=0.0051)
         self.assertEqual(set(quota["company_id"]), {3})
         self.assertTrue((quota["recovery_amount"] < 0).any())            # salvage and subrogation are shared too
         storms = rcv.dropna(subset=["catastrophe_id"])
@@ -208,11 +210,12 @@ class LedgerExtensionTest(unittest.TestCase):
             self.assertEqual(tid, "XOL-" + event[4:8])
             self.assertLessEqual(rows["recovery_amount"].sum(), float(xol.set_index("treaty_id").loc[tid, "limit_amount"]) + 0.005)
             self.assertGreater(rows["recovery_amount"].sum(), 0)
-        # the year's catastrophe premium, and the quota share's 25% commission
+        # the year's catastrophe premium, and the quota share's commission of each treaty year
         by_treaty = ces.groupby("treaty_id")[["ceded_premium", "ceding_commission"]].sum()
         np.testing.assert_allclose(by_treaty.loc[xol["treaty_id"], "ceded_premium"], xol["annual_premium"], atol=0.005)
         q = by_treaty[by_treaty.index.str.startswith("QS")]
-        np.testing.assert_allclose(q["ceding_commission"], 0.25 * q["ceded_premium"], atol=0.07)
+        commission = reinsurance.qs_terms(q.index.str[3:].astype(int).to_numpy())[1]
+        np.testing.assert_allclose(q["ceding_commission"], commission * q["ceded_premium"], atol=0.07)
 
     def test_checks_catch_a_corrupted_record(self) -> None:
         t = self.t

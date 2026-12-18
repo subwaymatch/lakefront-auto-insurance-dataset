@@ -32,7 +32,9 @@ from autoins.refdata import Calendar  # noqa: E402
 # PairedRenewalTest). They need rare cases (an owner who kept a wreck on a one-car, paid-in-full policy that renewed; a
 # last-car cancellation reported between the offer and the renewal date, and one in the telematics program), so a
 # change to the model that moves the draws can leave a seed without one: pick the next seed that has them all.
-FIXTURE_SEED = 19
+FIXTURE_SEED = 28        # (WriteOffChronologyTest: a book holding both its cases; the second, a last-car cancellation
+                         # learned between the offer and the renewal date, is about one in 10,000 policies, so a change to
+                         # the generator's draws can leave a seed without one: seeds 19 to 29 were searched for the 4920d6b audit)
 
 
 class GeneratorTest(unittest.TestCase):
@@ -403,7 +405,17 @@ class GeneratorTest(unittest.TestCase):
         um = feat[feat["coverage_code"] == "UM"]
         self.assertTrue(set(um["um_uim_type"]) <= {"Uninsured", "Underinsured"})
         self.assertTrue(feat.loc[feat["coverage_code"] != "UM", "um_uim_type"].isna().all())
-        self.assertTrue((feat["other_insurer_payment"].notna() == (feat["um_uim_type"] == "Underinsured")).all())
+        uim = feat["um_uim_type"] == "Underinsured"
+        self.assertTrue(feat.loc[~uim, "other_insurer_payment"].isna().all())
+        # an underinsured feature shows what the other insurer paid once it has tendered; until then (a feature still
+        # open at the valuation date) both fields are blank and the company has paid no loss on it
+        pending = feat[uim & feat["other_insurer_payment"].isna()]
+        self.assertTrue(pending["other_insurer_payment_date"].isna().all())
+        self.assertTrue((pending["feature_status"] != "Closed").all())
+        pay = self.read("claim_payment")
+        loss = pay[pay["payment_type"] == "Loss"]
+        self.assertFalse(loss["claim_feature_id"].isin(pending["claim_feature_id"]).any())
+        self.assertGreater(uim.sum(), len(pending))
 
     def test_total_losses_end_the_vehicle(self) -> None:
         clm, feat, veh, risk = self.read("claim"), self.read("claim_feature"), self.read("insured_vehicle"), self.read("exposure")
@@ -1612,7 +1624,7 @@ class RenewalChronologyTest(unittest.TestCase):
 
 
 class WriteOffChronologyTest(unittest.TestCase):
-    """A book (FIXTURE_SEED, 3,000 policies) with a car written off before its renewal and reported only after the renewal
+    """A book (FIXTURE_SEED, 3,500 policies) with a car written off before its renewal and reported only after the renewal
     took effect, and a policy cancelled from the day after its only car was written off, reported after its renewal
     offer was due. In the order things happened: the renewal is offered, written, booked and first billed with the lost
     car; the claim is reported; the renewal is then re-rated back to its first day without the car (an endorsement
@@ -1735,8 +1747,8 @@ class PairedRenewalTest(unittest.TestCase):
 
     A retained wreck (a one-car, paid-in-full policy whose owner kept the car the company paid as a total loss before
     the renewal offer): reported before the offer, the renewal is written without physical damage cover; reported
-    between the offer and the renewal date, the pending renewal is revised on the report, without it (as for a car
-    written off); reported after the renewal date, it is written, booked and billed with the cover and adjusted back
+    between the offer and the renewal date, the pending renewal is revised without it the day the company values the
+    car (the claim's total_loss_date, from which it shows the owner keeping it: audit of 4920d6b, finding 8); reported after the renewal date, it is written, booked and billed with the cover and adjusted back
     to its start once reported, the same bill as when the report comes only after the valuation date.
 
     A last-car cancellation (a one-car policy cancelled from the day after its only car was written off): reported
@@ -1870,8 +1882,12 @@ class PairedRenewalTest(unittest.TestCase):
                 self.assertEqual(len(adj), 0)
                 self.assertAlmostEqual(rows["total_premium"].sum(), term["written_premium"], places=2)
                 if case == "between":
-                    # (rated on the revision the report brought, and written when the renewal took effect)
-                    self.assertEqual((term["rating_date"], offer["revised_offer_date"]), (notice, notice))
+                    # (rated on the revision made the day the company valued the car, which is when the claim shows the
+                    # owner keeping it, some business days after the report; written when the renewal took effect)
+                    f = T["claim_feature"]
+                    valued = f.loc[f["claim_id"].isin(clm["claim_id"]) & (f["total_loss"] == "Y"), "total_loss_date"].min()
+                    self.assertGreater(valued, notice)
+                    self.assertEqual((term["rating_date"], offer["revised_offer_date"]), (valued, valued))
                     self.assertGreaterEqual(bill["issue_date"], notice)
                     self.assertGreater(ren["processed_date"], notice)
                 continue

@@ -1,7 +1,8 @@
 """The policy and vehicle fixes of the audit of v1.1.18 -> v1.1.19: some new policies' first cars are bought new the
 day the policy is written (finding 6); a loan that matured is paid off when the car or the policy leaves (finding 10);
 a quote revision that takes a driver off is one the rating plan prices (finding 11); a policy flagged for non-renewal
-is not moved to another company first (finding 13); what the company changes itself at a renewal is priced in the
+is not moved to another company first (finding 13; a non-renewal resting on an incident learned after the review is
+not such a move, audit of 4920d6b); what the company changes itself at a renewal is priced in the
 offer, from what it knew on the offer day (finding 14); a customer never leaves telematics on a window's first day,
 the day the window before was scored (finding 15); and the catastrophe treaty's cost is shared by the physical damage
 premium it protects (finding 21).
@@ -156,6 +157,42 @@ class BookTest(unittest.TestCase):
             self.skipTest("no revision taking a driver off in this book")
         t["quote"].loc[off[:1], "quoted_annual_premium"] = prev.loc[off[:1], "quoted_annual_premium"].to_numpy()
         self.assertTrue(self.has(self.failed(t), self.QUOTE))
+
+    def _moved_then_dropped(self, complete_before_notice: bool) -> dict:
+        """A company non-renewal given a notice of transfer 70 days before its renewal date, with the driver's at-fault
+        accidents and major violations of the three years before the renewal known before the notice
+        (complete_before_notice) or only the one the offer names (the others learned after it, as with policy 62710 of
+        the default run of the 4920d6b audit: a DUI long known, the accident that completed the rule weeks later)."""
+        t = self.tables()
+        off, inc, contact = t["renewal_offer"], t["driver_incident"], t["customer_contact"]
+        nr = off[(off["outcome"] == "Company Non-Renewal") & off["underwriting_incident_id"].notna()]
+        if nr.empty:
+            self.skipTest("no company non-renewal in this book")
+        o = nr.iloc[0]
+        eff = pd.Timestamp(o["renewal_effective_date"])
+        notice = str((eff - pd.Timedelta(days=70)).date())
+        mine = inc.index[(inc["driver_id"] == o["underwriting_driver_id"])
+                         & inc["incident_type"].isin(["At-Fault Accident", "Major Violation"])
+                         & (pd.to_datetime(inc["incident_date"]) <= eff)
+                         & (pd.to_datetime(inc["incident_date"]) > eff - pd.Timedelta(days=3 * 365))]
+        named = inc.index[inc["incident_id"] == o["underwriting_incident_id"]]
+        before = str((eff - pd.Timedelta(days=71)).date())
+        after = str((eff - pd.Timedelta(days=60)).date())
+        inc.loc[mine, "known_date"] = before if complete_before_notice else after
+        inc.loc[named, "known_date"] = before
+        if complete_before_notice:
+            inc.loc[mine, "incident_date"] = inc.loc[mine, "incident_date"].where(inc.loc[mine, "incident_date"] < before, before)
+        row = contact.iloc[[0]].copy()
+        row[["policy_id", "contact_date", "purpose"]] = [o["policy_id"], notice, "Notice of Transfer"]
+        t["customer_contact"] = pd.concat([contact, row], ignore_index=True)
+        return t
+
+    def test_a_transfer_then_a_non_renewal_on_a_record_known_at_the_review_fails(self) -> None:
+        self.assertTrue(self.has(self.failed(self._moved_then_dropped(True)), self.TRANSFER))
+
+    def test_a_transfer_then_a_non_renewal_on_an_incident_learned_after_the_review_passes(self) -> None:
+        # the offer names an incident known at the review, but the one that completed the rule came after it
+        self.assertFalse(self.has(self.failed(self._moved_then_dropped(False)), self.TRANSFER))
 
     def test_an_opt_out_on_a_scoring_day_fails(self) -> None:
         t = self.tables()

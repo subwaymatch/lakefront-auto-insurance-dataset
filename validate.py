@@ -723,6 +723,11 @@ def integrity_payees(rep, pay, clm, feat, veh, drv) -> None:
     # deductible the lessee bore, when subrogation recovers it)
     to_lessee = pay[pay["claim_feature_id"].isin(leased_tl["claim_feature_id"]) & (pay["payment_type"] == "Loss")
                     & (pay["payee_type"] != "Lienholder") & ~pay["transaction_type"].isin(["Tax and Fees", DEDUCTIBLE_REIMBURSEMENT])]
+    # (nor is a stale check's void and reissue of such a payment: made out to the same payee for the same amount)
+    own = pay[pay["transaction_type"].isin(["Tax and Fees", DEDUCTIBLE_REIMBURSEMENT])]
+    same = pd.MultiIndex.from_arrays([to_lessee["claim_feature_id"], to_lessee["payee_name"], to_lessee["amount"].abs().round(2)]).isin(
+        pd.MultiIndex.from_arrays([own["claim_feature_id"], own["payee_name"], own["amount"].round(2)]))
+    to_lessee = to_lessee[~(to_lessee["transaction_type"].isin(STALE_CHECK_ROWS).to_numpy() & same)]
     rep.check("an owner keeps the salvage only of a car owned outright (no lender is paid on it), and a leased car's "
               "settlement and supplements all go to the leasing company",
               not lien["claim_feature_id"].isin(kept).any() and len(to_lessee) == 0,
@@ -1988,12 +1993,19 @@ def integrity_audit_v119(rep, t: dict, valuation, out: Path = None) -> None:
               "(backdated), and one whose claim is not yet reported is still on the policy",
               bool((tx["processed_date"] >= tx["report_date"]).all() and (rr["rating_date"] >= rr["report_date"]).all()
                    and not early_known.any()), f"{len(hit):,} removals after a claim, {len(u):,} unreported physical damage claims")
-    # rows are rated on or before they start, except a period re-rated by a write-off removal, rated on the report
+    # rows are rated on or before they start, except a period re-rated by a write-off removal, rated on the report, or
+    # by a kept wreck's salvage title, rated the day the company valued the car (its total_loss_date)
     late = risk[risk["rating_date"] > risk["coverage_start_date"]]
-    lt = late.merge(clm[["policy_id", "report_date", "loss_date"]], on="policy_id")
+    known = clm[["claim_id", "policy_id", "report_date", "loss_date"]]
+    kept_tl = feat.loc[(feat["total_loss"] == "Y") & (feat["owner_retained_salvage"] == "Y"), ["claim_id", "total_loss_date"]]
+    known = pd.concat([known.drop(columns="claim_id"),
+                       known.merge(kept_tl, on="claim_id").drop(columns=["claim_id", "report_date"])
+                       .rename(columns={"total_loss_date": "report_date"})], ignore_index=True)
+    lt = late.merge(known, on="policy_id")
     ok = lt[(lt["report_date"] == lt["rating_date"]) & (lt["loss_date"] < lt["coverage_start_date"])]["exposure_id"].unique()
     rep.check("an exposure row is rated by the day it starts, unless it follows a car's backdated removal (rated the "
-              "day the claim was reported)", bool(late["exposure_id"].isin(ok).all()), f"{len(late):,} rows rated after they start")
+              "day the claim was reported) or a kept wreck's salvage title (rated the day the car was valued)",
+              bool(late["exposure_id"].isin(ok).all()), f"{len(late):,} rows rated after they start")
 
     # occasional youthful operator: one car a period, and only when a young listed driver has no car of their own
     key = ["policy_term_id", "endorsement_number"]
@@ -2228,8 +2240,9 @@ def integrity_audit_v1111(rep, t: dict, valuation) -> None:
 
 def integrity_audit_v1112(rep, t: dict, valuation) -> None:
     """Record-level consistency found by the audit of v1.1.12: a car its owner kept after a total loss loses its
-    physical damage cover at the renewal only once the company knows of the loss (the claim's report), so a renewal
-    issued before the report is billed with the cover and adjusted after it; a renewal that took effect before the
+    physical damage cover at the renewal only once the company knows the owner kept it (the day it valued the car, its
+    total_loss_date, since the audit of 4920d6b; the claim's report before), so a renewal issued before then is billed
+    with the cover and adjusted after it; a renewal that took effect before the
     company learned the policy had ended (its last car written off) was issued and billed, and is cancelled from its
     first day once the claim is reported; one claimant number is one person on every injury coverage of a claim."""
     term, risk, clm, feat, veh = t["policy_term"], t["exposure"], t["claim"], t["claim_feature"], t["insured_vehicle"]
@@ -2241,11 +2254,12 @@ def integrity_audit_v1112(rep, t: dict, valuation) -> None:
     plan, months = term.set_index("policy_term_id")["payment_plan"], pol.set_index("policy_id")["term_months"]
     n_inst = lambda pid, tid_: np.where(plan.reindex(tid_).to_numpy() == "Paid in Full", 1, months.reindex(pid).to_numpy())
 
-    # retained salvage: the renewal after the loss, by when the claim was reported, and each later one rated before the
-    # report too (a six-month policy can renew twice before it): every renewal the company issued not knowing of the
-    # loss keeps the cover as issued and is adjusted on the report
+    # retained salvage: the renewal after the loss, by when the company knew the owner kept the car (the day it valued
+    # it: `known`), and each later one rated before then too (a six-month policy can renew twice before it): every
+    # renewal the company issued not knowing keeps the cover as issued and is adjusted that day
     kept = feat[feat["coverage_code"].isin(["COLL", "COMP"]) & (feat["total_loss"] == "Y") & (feat["owner_retained_salvage"] == "Y")]
     k = clm[clm["claim_id"].isin(kept["claim_id"])][["claim_id", "policy_term_id", "insured_vehicle_id", "loss_date", "report_date"]]
+    k["known"] = k["claim_id"].map(kept.groupby("claim_id")["total_loss_date"].min()).fillna("9999-12-31")
     k = k.merge(term[["policy_term_id", "policy_id", "effective_date"]].rename(columns={"effective_date": "loss_term_start"}),
                 on="policy_term_id")
     ren = offers[offers["outcome"] == "Renewed"][["expiring_policy_term_id", "renewal_policy_term_id", "policy_id"]]
@@ -2254,7 +2268,7 @@ def integrity_audit_v1112(rep, t: dict, valuation) -> None:
     k = k.merge(term[["policy_term_id", "effective_date", "rating_date", "written_premium"]],
                 left_on="renewal_policy_term_id", right_on="policy_term_id", suffixes=("", "_r"))
     k = k[k["effective_date"] > k["loss_term_start"]].sort_values(["claim_id", "effective_date"], kind="stable")
-    k = k[(k.groupby("claim_id").cumcount() == 0) | (k["rating_date"] < k["report_date"])].reset_index(drop=True)
+    k = k[(k.groupby("claim_id").cumcount() == 0) | (k["rating_date"] < k["known"])].reset_index(drop=True)
     e0 = risk[risk["endorsement_number"] == 0]
     car = e0.set_index(["policy_term_id", "insured_vehicle_id"])[["collision_premium", "comprehensive_premium", "rating_date"]]
     car = car.reindex(pd.MultiIndex.from_arrays([k["renewal_policy_term_id"], k["insured_vehicle_id"]]))
@@ -2266,9 +2280,9 @@ def integrity_audit_v1112(rep, t: dict, valuation) -> None:
     sx = s_tx.reindex(k["renewal_policy_term_id"])
     # (a kept wreck traded in or sold before the renewal is not on it: nothing to remove)
     on_it = car["rating_date"].notna().to_numpy()
-    before = (k["report_date"] <= k["rating_date"]).to_numpy() & on_it
-    after = ((k["report_date"] > k["rating_date"]) & (k["report_date"] <= V)).to_numpy() & on_it
-    unknown = (k["report_date"] > V).to_numpy() & on_it
+    before = (k["known"] <= k["rating_date"]).to_numpy() & on_it
+    after = ((k["known"] > k["rating_date"]) & (k["known"] <= V)).to_numpy() & on_it
+    unknown = (k["known"] > V).to_numpy() & on_it
     rows_prem = e0.groupby("policy_term_id")["total_premium"].sum().reindex(k["renewal_policy_term_id"]).to_numpy()
     alone = (sx["reason"].to_numpy() == "Physical Damage Removed (Salvage Title)")
     n_k = n_inst(k["policy_id"], k["renewal_policy_term_id"])
@@ -2277,20 +2291,20 @@ def integrity_audit_v1112(rep, t: dict, valuation) -> None:
     ok_before = (pd_prem[before] == 0).all() and sx["amount"].isna().to_numpy()[before].all()
     ok_after = ((pd_prem[after] == 0).all() and sx["amount"].notna().to_numpy()[after].all()
                 and (sx["eff"].to_numpy()[after] == k["effective_date"].to_numpy()[after]).all()
-                and (sx["processed"].to_numpy()[after] >= k["report_date"].to_numpy()[after]).all()
-                and (car["rating_date"].to_numpy()[after] >= k["report_date"].to_numpy()[after]).all()
-                and (booked.reindex(k["renewal_policy_term_id"]).to_numpy()[after] < k["report_date"].to_numpy()[after]).all()
+                and (sx["processed"].to_numpy()[after] >= k["known"].to_numpy()[after]).all()
+                and (car["rating_date"].to_numpy()[after] >= k["known"].to_numpy()[after]).all()
+                and (booked.reindex(k["renewal_policy_term_id"]).to_numpy()[after] < k["known"].to_numpy()[after]).all()
                 and np.allclose(sx["amount"].to_numpy()[after & alone],
                                 rows_prem[after & alone] - k["written_premium"].to_numpy()[after & alone], atol=0.011)
                 and (sx["amount"].to_numpy()[after] < 0).all() and bill_ok[after].all())
     ok_unknown = sx["amount"].isna().to_numpy()[unknown].all()
     rep.check("a car its owner kept after a total loss loses its physical damage cover at the renewal as the company knew "
-              "it: reported by the renewal's rating date, the renewal is written without the cover; reported after, the "
-              "renewal is written, booked and first billed with it and adjusted back to its start once the claim is "
-              "reported (an endorsement booked then); not reported by the valuation date, the cover stays",
+              "it: valued (total_loss_date) by the renewal's rating date, the renewal is written without the cover; valued "
+              "after, the renewal is written, booked and first billed with it and adjusted back to its start once the car "
+              "is valued (an endorsement booked then); not valued by the valuation date, the cover stays",
               bool(ok_before and ok_after and ok_unknown and len(salv) == int(after.sum())),
-              f"{before.sum():,} reported by the rating date, {after.sum():,} after (adjustments "
-              f"${sx['amount'].fillna(0).to_numpy()[after].sum():,.0f}), {unknown.sum():,} not yet reported")
+              f"{before.sum():,} valued by the rating date, {after.sum():,} after (adjustments "
+              f"${sx['amount'].fillna(0).to_numpy()[after].sum():,.0f}), {unknown.sum():,} not yet valued")
 
     # a renewal voided once the company learned its policy had ended before it
     wk = writeoff_known(veh, clm, feat).merge(veh[["insured_vehicle_id", "policy_id"]], on="insured_vehicle_id")
@@ -2300,6 +2314,12 @@ def integrity_audit_v1112(rep, t: dict, valuation) -> None:
     ew = exp.merge(wk, on="policy_id")
     ew = ew[(ew["removed_date"] > ew["effective_date"]) & (ew["removed_date"] <= ew["cancel_date"])]
     known = ew.groupby("policy_term_id")["known"].max()
+    # (or one whose last car left later without a claim, its other car's write-off learned only after: the term is
+    # cancelled back to the day the last car left once the write-off is reported, the cancellation processed that day)
+    cancelled_on = standing_cancellations(ledger).drop_duplicates("policy_term_id").set_index("policy_term_id")["processed_date"]
+    emptied = ew[(ew["known"] > ew["cancel_date"])
+                 & (ew["known"].to_numpy() == cancelled_on.reindex(ew["policy_term_id"]).to_numpy())]
+    lc = pd.concat([lc, emptied[lc.columns]], ignore_index=True)
     lc = lc.drop_duplicates("policy_term_id").assign(known=lambda d: known.reindex(d["policy_term_id"]).to_numpy())
     late = lc[lc["known"] > lc["expiration_date"]]
     o = offers.set_index("expiring_policy_term_id").reindex(late["policy_term_id"])
@@ -2320,8 +2340,9 @@ def integrity_audit_v1112(rep, t: dict, valuation) -> None:
           and np.allclose(-can["written_premium"].to_numpy(), nt["written_premium"].to_numpy(), atol=0.011)
           and (pd.isna(issued) | (issued < rn["known"].to_numpy())).all()
           and set(voided["policy_term_id"]) <= set(rn["renewal"]))
-    rep.check("a term cancelled from the day after its last car was written off, the claim reported only after the "
-              "renewal date, had its renewal decided as the policy then stood: a renewal the customer took was issued, "
+    rep.check("a term cancelled from the day after its last car was written off (or from the day its last car left, a "
+              "write-off on it reported later), the claim reported only after the renewal date, had its renewal decided "
+              "as the policy then stood: a renewal the customer took was issued, "
               "booked and billed, and is cancelled from its first day once the claim is reported, returning all it wrote",
               bool(ok), f"{len(late):,} such terms: {o['outcome'].value_counts().to_dict()}; "
               f"{len(voided):,} renewals cancelled from their first day")
@@ -2403,14 +2424,16 @@ def integrity_audit_v1113(rep, t: dict, valuation) -> None:
               f"{len(hit):,} such cars, {int(hit.sum()):,} scored to the loss; {len(ls):,} scores applied to a renewal written "
               "with the car")
 
-    # a kept wreck reported between a renewal's offer and its effective date revises the renewal on the report
+    # a kept wreck valued between a renewal's offer and its effective date revises the renewal that day (the company
+    # learns the owner keeps it when it values the car: total_loss_date)
     kept = feat[feat["coverage_code"].isin(["COLL", "COMP"]) & (feat["total_loss"] == "Y") & (feat["owner_retained_salvage"] == "Y")]
-    k = clm[clm["claim_id"].isin(kept["claim_id"])][["policy_term_id", "report_date"]].merge(
+    k = clm[clm["claim_id"].isin(kept["claim_id"])][["claim_id", "policy_term_id"]]
+    k = k.assign(report_date=k["claim_id"].map(kept.groupby("claim_id")["total_loss_date"].min()))[["policy_term_id", "report_date"]].merge(
         offers[offers["outcome"] == "Renewed"][["expiring_policy_term_id", "offer_date", "renewal_effective_date",
                                                 "renewal_policy_term_id"]], left_on="policy_term_id", right_on="expiring_policy_term_id")
     k = k[(k["report_date"] > k["offer_date"]) & (k["report_date"] <= k["renewal_effective_date"])]
     rated = tt["rating_date"].reindex(k["renewal_policy_term_id"].astype("int64")).to_numpy()
-    rep.check("a kept wreck reported after a renewal's offer and by its effective date revises the renewal on the report "
+    rep.check("a kept wreck valued after a renewal's offer and by its effective date revises the renewal that day "
               "(its rating date)", bool((rated >= k["report_date"].to_numpy()).all()), f"{len(k):,} such renewals")
 
     # a claimant killed in the crash is paid through their estate, by check (a listed driver who died days after the
@@ -2911,18 +2934,26 @@ def integrity_audit_v1118_reserves(rep, t: dict, valuation, feature_truth=None, 
     hist = hist[hist["claim_feature_id"].isin(bi["claim_feature_id"])]
     lr = loss[loss["claim_feature_id"].isin(bi["claim_feature_id"])]
     # (the quarters from the extract's start, the first left out: few claims are open then)
-    worst, empty = 0.0, 0
+    # (the purity is judged on each year's four quarter ends together: a quarter's end holds only about 60 features on
+    # the nominal side, so one quarter alone passes 95% by chance on about one seed in twenty at full size; a reserve
+    # that told the outcome would show in every year)
+    worst, worst_q, empty, by_year = 0.0, 0.0, 0, {}
     quarters = pd.date_range(str(pd.Timestamp(start).date()) if start is not None else str(clm["loss_date"].min()), V, freq="QE")[1:]
     for d in quarters.strftime("%Y-%m-%d"):
         status = bi["claim_feature_id"].map(hist[hist["status_date"] <= d].groupby("claim_feature_id")["status"].last())
         most = bi["claim_feature_id"].map(lr[lr["transaction_date"] <= d].groupby("claim_feature_id")["outstanding_reserve"].max())
         c, p = split((most <= NOMINAL_INJURY_RESERVE_MOST).to_numpy(), status.isin(["Open", "Reopened"]).to_numpy())
         empty += min(c) == 0
-        worst = max(worst, p)
+        worst_q = max(worst_q, p)
+        by_year[d[:4]] = [a + b for a, b in zip(by_year.get(d[:4], [0, 0, 0, 0]), c)]
+    for c in by_year.values():
+        worst = max(worst, c[0] / max(c[0] + c[1], 1), c[3] / max(c[2] + c[3], 1))
     rep.check("among the injury features on at-fault crashes open at each quarter's end, those whose reserve has never been "
-              "above the nominal one include some that will be paid, and those above it some that never will",
+              "above the nominal one include some that will be paid, and those above it some that never will (neither "
+              "side nearly all one outcome over a year's quarter ends)",
               empty == 0 and worst <= PRESENTATION_PURITY_MOST,
-              f"{len(quarters)} quarter ends, {empty} with an empty side; largest purity {worst:.1%}", statistical=True)
+              f"{len(quarters)} quarter ends, {empty} with an empty side; largest purity of a year {worst:.1%} (of a "
+              f"single quarter's end {worst_q:.1%})", statistical=True)
 
     # ---- 2. a total loss is valued some business days after its feature opens and settled no sooner than the business
     # day after: its first settlement payment is at least four business days after it opened (no settlement on the day
@@ -3486,6 +3517,7 @@ def integrity_audit_v1118_claims(rep, t: dict, valuation) -> None:
 # Requirements Checklist - Private Passenger Auto, rev. 08/22/2025)
 TRANSFER_NOTICE_DAYS = 60
 TRANSFER_REVIEW_DAYS = (65, 79)     # the pre-renewal review, and its notice, this many days ahead (config.TRANSFER_REVIEW_LEAD_DAYS)
+UW_LOOKBACK_DAYS = 3 * 365          # the underwriting review counts incidents this far back from the renewal (config.LOOKBACK_DAYS)
 
 
 def transfer_notices(term: pd.DataFrame, contact: pd.DataFrame) -> pd.DataFrame:
@@ -4035,19 +4067,36 @@ def integrity_audit_v1119_policies(rep, t: dict, valuation, vehicle_truth=None) 
     rep.check("a quote revision that takes a driver off changes the quoted premium: only a driver the rating plan prices "
               "is taken off", not same.any(), f"{len(off):,} revisions taking a driver off, {int(same.sum()):,} at the same premium")
 
-    # ---- 4. a policy moved to another company at its pre-renewal review is not then non-renewed for that renewal on an
-    # incident the company knew on the review day: such a policy is left where it is for the offer to decide
+    # ---- 4. a policy moved to another company at its pre-renewal review is not then non-renewed for that renewal on a
+    # record the company knew on the review day: such a policy is left where it is for the offer to decide. The record
+    # flags a driver with two at-fault accidents, two major violations or one of each in the three years before the
+    # renewal (simulate.REVIEW_RULES); the offer names one incident (on a policy in force five years, the one giving
+    # the statutory ground, which can be older than the incident that completed the rule), so the test is whether the
+    # incidents known by the notice already met a rule, and the named one was known by then
     nr = offers.loc[offers["outcome"] == "Company Non-Renewal", ["renewal_offer_id", "policy_id", "renewal_effective_date",
-                                                                  "underwriting_incident_id"]]
+                                                                  "underwriting_driver_id", "underwriting_incident_id"]]
     xf = contact.loc[contact["purpose"] == "Notice of Transfer", ["policy_id", "contact_date"]]
     m = nr.merge(xf, on="policy_id")
-    m = m[(dt(m["renewal_effective_date"]) - dt(m["contact_date"])).dt.days.between(*TRANSFER_REVIEW_DAYS)]
-    known = m["underwriting_incident_id"].map(t["driver_incident"].set_index("incident_id")["known_date"])
-    moved_then_dropped = m[known.notna() & (known <= m["contact_date"])]
-    rep.check("no policy is moved to another company at its pre-renewal review and then non-renewed for that renewal on an "
-              "incident the company knew on the review day",
+    m = m[(dt(m["renewal_effective_date"]) - dt(m["contact_date"])).dt.days.between(*TRANSFER_REVIEW_DAYS)].reset_index(drop=True)
+    inc = t["driver_incident"]
+    known = m["underwriting_incident_id"].map(inc.set_index("incident_id")["known_date"])
+    rec = inc[inc["incident_type"].isin(["At-Fault Accident", "Major Violation"])].merge(
+        m[["underwriting_driver_id", "renewal_effective_date", "contact_date"]].reset_index(names="row"),
+        left_on="driver_id", right_on="underwriting_driver_id")
+    eff = dt(rec["renewal_effective_date"])
+    rec = rec[(rec["known_date"] <= rec["contact_date"]) & (dt(rec["incident_date"]) <= eff)
+              & (dt(rec["incident_date"]) > eff - pd.Timedelta(days=UW_LOOKBACK_DAYS))]
+    n_of = rec.groupby(["row", "incident_type"]).size().unstack(fill_value=0)
+    acc = n_of.get("At-Fault Accident", pd.Series(dtype=int)).reindex(m.index, fill_value=0)
+    maj = n_of.get("Major Violation", pd.Series(dtype=int)).reindex(m.index, fill_value=0)
+    met = (acc >= 2) | (maj >= 2) | ((acc >= 1) & (maj >= 1))
+    moved_then_dropped = m[met & known.notna() & (known <= m["contact_date"])]
+    rep.check("no policy is moved to another company at its pre-renewal review and then non-renewed for that renewal on a "
+              "record the company knew on the review day: the driver's incidents known by the notice did not yet meet a "
+              "review rule",
               moved_then_dropped.empty, f"{len(nr):,} non-renewals, {len(m):,} after a notice of transfer for the same "
-              f"renewal, {len(moved_then_dropped):,} on an incident known by the notice")
+              f"renewal, {int((known.notna() & (known <= m['contact_date'])).sum()):,} naming an incident known by the "
+              f"notice, {len(moved_then_dropped):,} on a record that met a rule by then")
 
     # ---- 5. a customer leaving the telematics programme never leaves on the day a score was taken for a renewal (the
     # window's last day): that score would carry a discount into a term after they left
@@ -6010,10 +6059,10 @@ def integrity_audit_f737a00(rep, t: dict, valuation) -> None:
         loss_ts = pd.to_datetime(rj["loss_date"] + " " + rj["loss_time"])
         req_ts = pd.to_datetime(rj["request_timestamp"])
         disp_ts = pd.to_datetime(rj["dispatch_timestamp"])
-        req_lag = (req_ts - loss_ts).dt.total_seconds() / 60.0
-        disp_lag = (disp_ts - req_ts).dt.total_seconds() / 60.0
+        req_lag = _elapsed_minutes(loss_ts, req_ts)        # elapsed time, across a clock change too
+        disp_lag = _elapsed_minutes(req_ts, disp_ts)
         disp_date = rj["dispatch_timestamp"].str[:10]
-        order_ok = bool(fmt_ok and (req_ts >= loss_ts).all() and (disp_ts >= req_ts).all()
+        order_ok = bool(fmt_ok and (req_lag >= 0).all() and (disp_lag >= 0).all()
                         and (req_lag <= 25.0 + 1e-9).all() and (disp_lag <= 45.0 + 1e-9).all()
                         and (disp_date <= rj["report_date"]).all() and (disp_date <= last_day).all())
         rep.check("roadside dispatch timestamps are YYYY-MM-DD HH:MM, follow loss_time -> request -> dispatch within "
@@ -6031,6 +6080,176 @@ def integrity_audit_f737a00(rep, t: dict, valuation) -> None:
                       f"{(rj.loc[wknd, 'report_date'] > rj.loc[wknd, 'loss_date']).mean():.1%} vs "
                       f"{(rj.loc[~wknd, 'report_date'] > rj.loc[~wknd, 'loss_date']).mean():.1%})",
                       statistical=True)
+
+
+def _dst_change(dates: pd.Series) -> np.ndarray:
+    """+1 on the days Chicago's clocks spring forward (second Sunday of March), -1 on the days they fall back (first
+    Sunday of November), 0 otherwise: worked out here from the US rule, not taken from the generator."""
+    d = pd.to_datetime(dates)
+    sunday = d.dt.dayofweek == 6
+    return np.where(sunday & (d.dt.month == 3) & d.dt.day.between(8, 14), 1,
+                    np.where(sunday & (d.dt.month == 11) & (d.dt.day <= 7), -1, 0))
+
+
+def _elapsed_minutes(a: pd.Series, b: pd.Series) -> pd.Series:
+    """Minutes elapsed from clock reading a to clock reading b (Chicago local times): an hour less than the clocks show
+    across 2:00 on a spring-forward day, an hour more on a fall-back day where b can only be past the change (after
+    2:00, or earlier than a). A reading from 1:00 to 1:59 later than a is ambiguous that day and is taken as the
+    first of the two: the shortest elapsed time the clocks allow."""
+    naive = (b - a).dt.total_seconds() / 60.0
+    ch = _dst_change(a.dt.normalize())
+    same = (b.dt.normalize() == a.dt.normalize()).to_numpy()
+    before2 = (a.dt.hour < 2).to_numpy()
+    spring = (ch == 1) & before2 & ((b.dt.hour >= 3).to_numpy() | ~same)
+    fall = (ch == -1) & before2 & (((b.dt.hour >= 2) | (b < a)).to_numpy() | ~same)
+    return naive - 60.0 * spring + 60.0 * fall
+
+
+WEATHER_FILE = Path(__file__).resolve().parent / "reference" / "weather_daily.csv"
+WEATHER_SOURCES = {"observed", "model", "forecast"}
+AREA_VENDOR_TYPES = ["Plaintiff Law Firm", "Defense Law Firm", "Independent Appraiser", "Salvage Auction"]
+ROADSIDE_WINTER_RATIO_MIN = 1.15          # roadside calls a day, December to February against June to August
+COLD_BATTERY_SHARE_MIN, MILD_BATTERY_SHARE_MAX = 0.35, 0.25     # jump-starts on lows of 10F or less / 40F or more
+STORM_DAY_LIFT_MIN, RAIN_DAY_SHARE_MIN = 2.0, 0.40
+
+
+def integrity_audit_4920d6b(rep, t: dict, valuation, weather_file: Path = WEATHER_FILE) -> None:
+    """Checks added for the audit of 4920d6b (tests/test_audit_4920d6b.py):
+    1. Law firms, field appraisers and salvage yards work in the seven counties: each has an office ZIP there.
+    2. The weather file (reference/weather_daily.csv) covers every day with a loss, from NOAA's O'Hare observations,
+       or Open-Meteo's estimate or forecast where NOAA has not published yet.
+    3. Roadside calls rise in the cold months, and a cold day's calls are more often for a battery.
+    4. Hail, wind and water damage outside the catastrophes falls on the days storms and heavy rain came through.
+    5. No loss or dispatch time falls in the hour the clocks skip when they spring forward.
+    6. A car's physical damage cover is removed for a salvage title only once the company has valued the wreck and
+       the claim shows the owner keeping it (owner_retained_salvage, total_loss_date), not on the claim's report.
+    7. A roadside call pays by what it was for: a tow usually the full towing limit, a jump-start, flat tire, lockout or
+       fuel delivery less (config.ROADSIDE_SERVICE_COST)."""
+    V = pd.Timestamp(valuation)
+    clm = t["claim"]
+
+    # ---- 1. regional trades in the area
+    vend, loc = t["vendor"], t["location"]
+    area_zips = set(pd.to_numeric(loc["zip_code"], errors="coerce").dropna().astype(int))
+    av = vend[vend["vendor_type"].isin(AREA_VENDOR_TYPES)]
+    in_area = pd.to_numeric(av["zip_code"], errors="coerce").isin(area_zips) & (av["state"] == "IL")
+    feat, pay = t["claim_feature"], t["claim_payment"]
+    rep_f = feat[feat["attorney_vendor_id"].notna()]
+    firm_ok = rep_f["attorney_vendor_id"].isin(av.loc[in_area, "vendor_id"])
+    exp_v = pay[pay["transaction_type"].isin(["A&O Expense", "DCC Expense"]) | pay["payment_type"].eq("Salvage Recovery")]
+    exp_v = exp_v[exp_v["vendor_id"].isin(av["vendor_id"])]
+    rep.check("law firms, independent appraisers and salvage auctions have an office in the seven counties, so every "
+              "represented injury feature's firm, field appraisal, defense on a suit and salvage sale is local",
+              bool(in_area.all() and firm_ok.all() and exp_v["vendor_id"].isin(av.loc[in_area, "vendor_id"]).all()),
+              f"{int(in_area.sum())} of {len(av)} such vendors in the area ("
+              + ", ".join(f"{k} {v}" for k, v in av.loc[in_area].groupby("vendor_type").size().items())
+              + f"); {len(rep_f):,} represented features, {int(firm_ok.sum()):,} with a local firm; "
+              f"{(av.loc[in_area, 'zip_code'].astype(str).str[:5].isin(['60601', '60605', '60606', '60607', '60610', '60611', '60654', '60661'])).sum()} "
+              "firms downtown")
+
+    # ---- 6. a salvage title is the company's finding once it has valued the car: every endorsement removing a car's
+    # physical damage cover for one is processed on or after the valuation day of a total loss the claim shows the owner
+    # keeping, on the same policy
+    ledger = t["premium_transaction"]
+    salv = ledger[(ledger["transaction_type"] == "Endorsement")
+                  & ledger["change_reason"].str.contains("(Salvage Title)", regex=False, na=False)]
+    kept = feat[(feat["total_loss"] == "Y") & (feat["owner_retained_salvage"] == "Y") & feat["total_loss_date"].notna()]
+    kept = kept.merge(clm[["claim_id", "policy_id"]], on="claim_id")
+    pair = salv[["transaction_id", "policy_id", "processed_date"]].merge(kept[["policy_id", "total_loss_date"]], on="policy_id")
+    backed = set(pair.loc[pair["total_loss_date"] <= pair["processed_date"], "transaction_id"])
+    early = salv[~salv["transaction_id"].isin(backed)]
+    rep.check("a car's physical damage cover is removed for a salvage title only once the company has valued the wreck "
+              "and the claim shows the owner keeping it (each such endorsement processed on or after the total_loss_date "
+              "of an owner-retained total loss on the policy)", early.empty,
+              f"{len(salv):,} salvage-title endorsements; {len(early):,} booked before the car was valued")
+
+    # ---- 7. a roadside call pays by its service: what each dispatched call was paid (its loss payments, net of any
+    # void and reissue), against the most any is paid (the towing limit)
+    rd = t.get("roadside_dispatch")
+    if rd is not None and len(rd):
+        paid = pay[pay["payment_type"] == "Loss"].groupby("claim_id")["amount"].sum()
+        call = rd.assign(paid=rd["claim_id"].map(paid)).dropna(subset=["paid"])
+        top = call["paid"].max()
+        by = call.groupby("service_type")["paid"].agg(n="size", mean="mean", full=lambda a: (a >= top - 0.005).mean())
+        tow = call["service_type"] == "Tow"
+        full_tow = float((call.loc[tow, "paid"] >= top - 0.005).mean()) if tow.any() else 0.0
+        full_other = float((call.loc[~tow, "paid"] >= top - 0.005).mean()) if (~tow).any() else 0.0
+        rep.check("a roadside call pays by what it was for: tows pay more on average than every other service, most "
+                  "tows pay the full towing limit and few other calls do",
+                  bool(tow.any() and (~tow).any() and by.loc["Tow", "mean"] > by.drop("Tow")["mean"].max()
+                       and full_tow > 0.5 and full_other < 0.25),
+                  "; ".join(f"{k} {int(r.n):,} calls, mean ${r['mean']:.2f}, {r.full:.0%} at ${top:,.0f}" for k, r in by.iterrows()),
+                  statistical=True)
+
+    if not weather_file.exists():
+        print(f"  (no {weather_file.name}: the weather checks are skipped)")
+        return
+    w = pd.read_csv(weather_file, parse_dates=["date"]).set_index("date")
+
+    # ---- 2. the weather file covers the losses
+    losses = pd.to_datetime(clm["loss_date"])
+    days = pd.date_range(losses.min(), V)
+    covered = days.isin(w.index)
+    window = w.loc[(w.index >= days[0]) & (w.index <= V)]
+    rep.check("the weather file covers every day from the first loss to the valuation date, each day observed at "
+              "O'Hare (NOAA GHCN-Daily) or, where NOAA has not published yet, Open-Meteo's estimate or forecast",
+              bool(covered.all() and w["source"].isin(WEATHER_SOURCES).all()
+                   and w[["tmax_f", "tmin_f", "prcp_in", "snow_in", "gust_mph"]].notna().all().all()
+                   and (w["tmax_f"] >= w["tmin_f"]).all()),
+              f"{len(window):,} days: " + ", ".join(f"{k} {v}" for k, v in window["source"].value_counts().items())
+              + (f" (observed to {window.index[window['source'] == 'observed'].max().date()}; rebuild with "
+                 "scripts/build_weather_reference.py --refresh once NOAA publishes the rest)"
+                 if (window["source"] != "observed").any() else ""))
+
+    # ---- 3. roadside calls and the cold
+    road = clm[clm["cause_of_loss"] == "ROADSIDE"]
+    rday = pd.to_datetime(road["loss_date"])
+    rday = rday[(rday.dt.year >= 2022) & (rday <= V)]
+    n_days = pd.Series(1, index=pd.date_range("2022-01-01", V)).groupby(lambda d: d.month).sum()
+    per_day = rday.dt.month.value_counts().reindex(range(1, 13), fill_value=0) / n_days
+    winter, summer = per_day[[12, 1, 2]].mean(), per_day[[6, 7, 8]].mean()
+    ratio = winter / summer if summer > 0 else np.nan
+    rd = t["roadside_dispatch"]
+    rdw = rd.assign(date=pd.to_datetime(rd["request_timestamp"].str[:10])).join(w["tmin_f"], on="date")
+    cold, mild = rdw[rdw["tmin_f"] <= 10], rdw[rdw["tmin_f"] >= 40]
+    jc = (cold["service_type"] == "Jump-Start").mean() if len(cold) else np.nan
+    jm = (mild["service_type"] == "Jump-Start").mean() if len(mild) else np.nan
+    if len(rday) >= 500 and len(cold) >= 60 and len(mild) >= 200:
+        rep.check("roadside calls a day run higher in December to February than in June to August, and on days with a low "
+                  "of 10F or less more of the dispatched calls are for a battery than on days of 40F or more (AAA: a "
+                  "battery's strength falls by up to half in the cold)",
+                  bool(ratio >= ROADSIDE_WINTER_RATIO_MIN and jc >= COLD_BATTERY_SHARE_MIN and jm <= MILD_BATTERY_SHARE_MAX),
+                  f"winter {winter:.2f} against summer {summer:.2f} calls a day ({ratio:.2f} times); jump-starts "
+                  f"{jc:.0%} of {len(cold):,} calls on cold days, {jm:.0%} of {len(mild):,} on mild ones",
+                  statistical=True)
+
+    # ---- 4. non-catastrophe storm and water damage on the days the weather brought it
+    cw = clm[clm["cause_of_loss"].isin(["WEATHER", "FLOOD"])].assign(date=lambda d: pd.to_datetime(d["loss_date"]))
+    cw = cw[cw["date"].dt.year >= 2022].join(w[["thunder", "hail", "gust_mph", "prcp_in"]], on="date")
+    season = w[(w.index.year >= 2022) & (w.index <= V) & w.index.month.isin(range(4, 10))]
+    storm_day = lambda d: (d["thunder"] == "Y") | (d["hail"] == "Y") | (d["gust_mph"] >= 45)
+    wx = cw[(cw["cause_of_loss"] == "WEATHER") & cw["date"].dt.month.isin(range(4, 10))]
+    fl = cw[cw["cause_of_loss"] == "FLOOD"]
+    if len(wx) >= 100 and len(fl) >= 40:
+        lift = storm_day(wx).mean() / storm_day(season).mean()
+        rain_share = (fl["prcp_in"] >= 0.5).mean()
+        rep.check("hail, wind and falling-object claims outside the catastrophes come mostly on O'Hare's thunderstorm "
+                  "and high-wind days, and water damage on days of half an inch of rain or more",
+                  bool(lift >= STORM_DAY_LIFT_MIN and rain_share >= RAIN_DAY_SHARE_MIN),
+                  f"April to September: {storm_day(wx).mean():.0%} of {len(wx):,} weather claims on the {storm_day(season).mean():.0%} "
+                  f"of days that were stormy ({lift:.1f} times); {rain_share:.0%} of {len(fl):,} water-damage claims on "
+                  f"the {(w.loc[(w.index.year >= 2022) & (w.index <= V), 'prcp_in'] >= 0.5).mean():.0%} of days with half an inch",
+                  statistical=True)
+
+    # ---- 5. the hour the clocks skip
+    spring_loss = (_dst_change(clm["loss_date"]) == 1) & (clm["loss_time"].str[:2] == "02")
+    ts = pd.concat([rd["request_timestamp"], rd["dispatch_timestamp"]])
+    spring_ts = (_dst_change(ts.str[:10]) == 1) & (ts.str[11:13] == "02")
+    n_spring = int((_dst_change(clm["loss_date"]) == 1).sum())
+    rep.check("no loss time or roadside timestamp falls between 2:00 and 2:59 on a day Chicago's clocks spring forward "
+              "(that hour does not exist)", bool(not spring_loss.any() and not spring_ts.any()),
+              f"{n_spring} claims on those days; {int(spring_loss.sum())} loss times and {int(spring_ts.sum())} "
+              "timestamps in the skipped hour")
 
 
 def calendar_year_loss_ratios(rep, t: dict, start, valuation) -> None:
@@ -6338,6 +6557,7 @@ def main() -> None:
     integrity_ledger(rep, gl, acct, stmt, ledger, pol, term, inv, rec, pay, clm, feat, reserves, agency, start, valuation)
     integrity_ledger_extension(rep, t, valuation)
     integrity_audit_f737a00(rep, t, valuation)
+    integrity_audit_4920d6b(rep, t, valuation)
     filed = plan["filed_discounts"]
     rep.check("the rating plan charges the filed discounts and surcharges, on the coverages they are filed for",
               all(list(plan["relativities"][cov][k].values()) == (list(d["factors"].values()) if cov in d["coverages"]

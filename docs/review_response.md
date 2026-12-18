@@ -6,12 +6,227 @@ of the release that fixed them, an audit of v1.1.7 on 23 November 2026, audits o
 v1.1.9 on 25 November 2026, audits of v1.1.10 and v1.1.11 the same day, an audit of v1.1.12 on 28 November 2026,
 one of v1.1.13 on 29 November, one of v1.1.14 on 30 November, one of v1.1.15 on 1 December, those of v1.1.16
 and v1.1.17 on 2 December, one of v1.1.18 on 4 December, one of v1.1.19 on 5 December, one of `main` at
-`a43648e` (after the fixes for that audit) the same day, one of `main` at `cdb508f` on 6 December, and one of
-`main` at `f737a00` on 13 December. The newest is answered first, then the earlier ones in reverse order: the
-audits of `cdb508f`, `a43648e`, v1.1.19, v1.1.18, v1.1.17, v1.1.16, v1.1.15, v1.1.14, v1.1.13, v1.1.12, v1.1.11, v1.1.10, v1.1.9, v1.1.8 and v1.1.7, the follow-up checks, the two
+`a43648e` (after the fixes for that audit) the same day, one of `main` at `cdb508f` on 6 December, one of
+`main` at `f737a00` on 13 December, and one of `main` at `4920d6b` on 18 December, with a case-study readiness
+review of the same release that day. The newest two are answered first, the case-study review and then the audit,
+then the earlier ones in reverse order: the audits of `f737a00`, `cdb508f`, `a43648e`, v1.1.19, v1.1.18, v1.1.17, v1.1.16, v1.1.15, v1.1.14, v1.1.13, v1.1.12, v1.1.11, v1.1.10, v1.1.9, v1.1.8 and v1.1.7, the follow-up checks, the two
 audits, the 20 November audit at commit `03c2634` and the third review at `9fe6062`; the first two follow. Each
 finding is answered: **confirmed and fixed**, **already addressed**, **not adopted** (a suggestion outside this
 dataset's scope, now listed in [limitations.md](limitations.md)), or **agreed, already documented**.
+
+## Case-study readiness review of 4920d6b (18 December 2026)
+
+A review of the `latest` release (the default build at `4920d6b`: SQLite, 30,400 claims, 43,368 policies) ran about
+150 SQL checks to judge the data for use in case studies. It found nothing that blocks classroom use, and its
+"checked and found clean" list (section 5) matched this repository's own checks. Four of its findings are
+**confirmed and fixed** as findings 11 to 14 of [realism-audit-4920d6b.md](realism-audit-4920d6b.md). Two more,
+the roadside season and the out-of-state law firms, were found independently by the audit of the same release and
+are fixed there (findings 3 and 1). The rest are realistic features of the data, now gathered in the README's
+"What to tell students before an assignment".
+
+"After" figures are from the default run after all the changes (content hash `7f011f7bf5138135`) and seed 101
+(`41207358b938e26e`), using the review's definitions: net incurred losses on accidents from 2022 over earned premium.
+
+| Item | Answer | Before (default; seed 101) | After (default; seed 101) |
+|---|---|---|---|
+| 1.1 Good-student finding points the wrong way | **Confirmed and fixed** (finding 12) | 1,289 / 1,218 good-student car-years (12% of under-25 car-years); actual loss ratio 62.3% / 93.0% against 70.4% / 70.2%; indicated relativity 0.936 / 0.833 | 2,297 / 2,213 car-years (22%); actual 91.1% / 82.9% against 70.5% / 68.8%; indicated 0.958 / 0.934, and 0.934 to 0.991 on six seeds |
+| 1.2 Kia/Hyundai wave too small to see | **Confirmed and fixed** (finding 13) | Whole-vehicle thefts of exposed cars 9, 9, 4, 3, 2 / 4, 16, 5, 4, 0 (2022 to 2026); attempts at other cars' rate | 18, 40, 11, 5, 3 / 14, 25, 10, 6, 3: 35% and 50% / 22% and 38% of all thefts in 2022 and 2023; attempts 2 to 6 times other cars' rate in 2022 to 2024 |
+| 1.3 Other planted findings modest; paid in full the wrong way | **Agreed, already documented**; README reworded | Actual: married 72.3% against 67.7%, multi-car 71.5% against 67.3%, paid in full 71.4% against 69.6% | Married 72.2% / 69.5% against 69.1% / 68.5%; multi-car 70.9% / 69.7% against 70.8% / 67.4%; paid in full 70.5% / 67.4% against 71.1% / 70.1% |
+| 2.1 Roadside has no winter peak | **Confirmed and fixed** (finding 3) | Jump-starts 275 from December to February against 249 from June to August (default); winter calls a day 1.00 / 0.96 times summer's | Jump-starts 599 / 632 in winter against 224 / 258 in summer; winter calls a day 1.36 / 1.33 times summer's |
+| 2.2 Roadside pays the same for every service; Benford false positive | **Confirmed and fixed** (finding 11) | Every service $95.60 to $96.60, 77% to 83% at $100; 7,162 payments of $100; leading 1s 35.2% / 35.0% | Tow $95.49 / $95.60 (77% / 76% at $100), jump-start $71, flat tire $75 to $76, lockout $82 to $83, fuel $72 to $73; 4,832 / 4,730 at $100; leading 1s 31.9% / 32.0% (28.9% / 29.2% without `TOW`) |
+| 2.3 Plaintiff law firms out of state | **Confirmed and fixed** (finding 1) | 89 of 150 firms out of state; 41 in Chicago | All 150 in seven-county ZIP codes; 104 / 109 in Chicago |
+| 2.4 Fields that never vary | Treaties **confirmed and fixed** (finding 14); the rest **agreed, already documented** or kept | Every quota share 25% ceded, 25% commission | 30%, 30%, 25%, 25%, 20% ceded; commission 28.0%, 26.0%, 24.5%, 26.5%, 27.5% |
+| 2.5 VINs cannot be decoded | **Agreed, already documented** | | |
+| 2.6 Very old drivers | **Agreed, already documented** | 110 drivers 95 or older at the end of 2026, of 73,561 on the books | 105 of 73,666 (0.14%); seed 101: 133 of 73,578 |
+| 2.7 Collision seasonality | **Checked; kept** | | |
+| 3 Traps | **Agreed, already documented**; gathered in the README | | |
+| 4 Practical issues | Answered in the README; no change to the site | | |
+
+**1.1 Good-student discount.** Confirmed and fixed.
+- The reviewer is right that the segment was too small and, on this run, pointed the wrong way. Only a child on a
+  parent's policy could earn the discount, with B grades 40% of the time. Any driver under 25 in full-time school
+  now qualifies, with B grades half the time (`GOOD_STUDENT_GRADES_P`, loosely anchored on the national
+  high-school GPA of about 3.1, [NCES via Education Week][cs-nces]). Good students are 22% of under-25 car-years.
+- The truth's effect is now 11% fewer at-fault crashes (`GOOD_STUDENT_FACTOR` 0.89, was 0.80), so the filed 10%
+  discount is more than the risk justifies on every seed (indicated relativity 0.934 to 0.991 on six seeds). Before,
+  seed 101's indicated relativity, 0.833, meant the discount was too small.
+- The one-way actual loss ratio now points the planted way on both seeds checked (91.1% against 70.5%; 82.9% against
+  68.8%), but within an age band it is still noise: on seed 101, good students at 16 to 19 ran 85.5% against 90.9%.
+  The README's row says so: the finding is in `relativities_indicated` and in the answer key's expected loss ratio
+  compared like for like (85.9% against 84.6% at 16 to 19, 79.0% against 71.1% at 20 to 24 on the default run).
+
+**1.2 Kia/Hyundai theft wave.** Confirmed and fixed.
+- The multiplier on the exposed cars' theft rate is now anchored on Chicago's figures. Kias and Hyundais were about
+  7% of the city's vehicles and 41% of its thefts in 2022, and over half in 2023 ([WTTW][cs-wttw],
+  [CBS Chicago][cs-cbs]). `KIA_HYUNDAI_THEFT` is 10 in 2022, 16 in 2023, 7 in 2024, 4 in 2025 and 2.5 in 2026 (it
+  peaked at 6). It now also raises attempted thefts (`THEFT_PARTIAL`), at an assumed 30% of the excess: a failed attempt's
+  damage often falls under the deductible or is never claimed.
+- The exposed cars (about 3% of comprehensive car-years) now take 35% of the default run's whole-vehicle thefts in
+  2022 and 50% in 2023 (seed 101: 22% and 38%). The peak is 2023 on all six seeds. The counts are in the tens, not
+  the hundreds: the company insures about 1% of the area's cars, and about 950 exposed comprehensive car-years a year.
+  A chart of thefts by year now shows the wave. A rate per car-year shows it best.
+
+**1.3 Other planted findings.** Agreed, already documented.
+- These gaps are a few points of loss ratio, and one run's claims cannot show them reliably; the reviewer's actual
+  loss ratios point the planted way for married and multi-car, as they do after the changes. The README's row now
+  gives each discount's size from `relativities_indicated` on six seeds: married 0% to 3% against 5% filed,
+  multi-car 5% to 7% against 10%, paid in full 10% against 6%.
+- Paid in full: the one-way comparison does not show the gap even in the answer key's expected loss ratios. Within
+  each insurance-score band, paid-in-full and other terms are within 1.2 points of each other (default run). Paying
+  in full goes with other rated traits (36% of paid-in-full car-years have a score of 800 or more, against 16% of
+  the others), and the gap appears only once those are held fixed, as `relativities_indicated` does. The README now
+  says this. The payment-plan ordering the reviewer found (bill worst, bank draft best) is a planted finding of its
+  own.
+
+**2.1 Roadside winter peak.** Confirmed and fixed (audit finding 3). Calls rise with the cold and more of them are
+for batteries, anchored on AAA's reports of cold snaps; see the audit for the figures.
+
+**2.2 Roadside pay by service.** Confirmed and fixed.
+- The service is now drawn with the call, and each has its own cost (`ROADSIDE_SERVICE_COST`, medians $70 to $85,
+  anchored on State Farm's published ranges, [State Farm][cs-sf]; [CostHelper][cs-ch]). A tow (median $135,
+  assumed) is usually paid the full $100 limit, and the others rarely are. The answer key's expected roadside cost
+  follows the season's share of battery calls.
+- The Benford spike shrinks but does not vanish: about 4,800 tows are still paid at the limit, as in any book with
+  a $100 towing cover. The README's section for teachers says so and suggests testing by coverage.
+
+**2.3 Plaintiff law firms.** Confirmed and fixed (audit finding 1). All law firms, independent appraisers and
+salvage auctions now have a seven-county ZIP code, law firms mostly downtown, and are picked by size and distance.
+
+**2.4 Fields that never vary.**
+- Quota share terms: confirmed and fixed (finding 14). A treaty's cession and ceding commission now change at each
+  renewal (`reinsurance.QUOTA_SHARE_TERMS`), and a claim's recovery follows its accident year's treaty.
+- `driver.license_state` and `claim.denial_reason`: agreed, already documented in
+  [limitations.md](limitations.md), and now also in the README's section for teachers.
+- `telematics_enrollment.participation_discount_pct` and `agency_statement.payment_method`: kept, plausible as
+  the reviewer says: one telematics program with a flat sign-up discount, and commissions paid by bank transfer.
+
+**2.5 VINs.** Agreed, already documented. The VINs are fictional by design, so none can match a real car: the data
+dictionary's `vin` entry says position 1 is always `0`, and the README's section for teachers now adds that no VIN
+decodes in NHTSA's vPIC; the make, model and year come from `vehicle_model_year`.
+
+**2.6 Very old drivers.** Agreed, already documented. Nobody gives up driving in this book, and the oldest named
+insureds are drawn evenly from 85 to 93 at the start of a policy, so about 0.15% of drivers on the books are 95 or
+older, roughly twice what the population would suggest ([limitations.md](limitations.md)). Of the reviewer's 191,
+81 had already left a policy by the end of 2026; 110 were still on one.
+
+**2.7 Collision seasonality.** Checked; kept. Crash days follow the City of Chicago's daily traffic crash counts,
+which are themselves lowest in January and February and highest in May and June: the city's own monthly index runs
+0.854 in January and 1.103 in June. Snow days raise crashes (16% more on days with 2 inches or more, in the city's
+counts), but there are few of them, and less driving in winter outweighs them.
+
+**3. Documented traps.** Agreed, already documented. The README's new section "What to tell students before an
+assignment" gathers the four: the three premium bases (`policy_term.written_premium` as first written,
+`exposure.total_premium` full-term, quotes annual), the 2021 warm-up year, and roadside calls counted as claims, with
+small segments, Benford and the policy limit, fictional VINs and the fields that never vary.
+
+**4. Practical issues.** The site's SQL viewer shares one database, whose provider refuses a burst of heavy queries
+for a few seconds; this repository cannot change that. The README now tells teachers to use the viewer to explore
+and run heavy queries locally (SQLite, Parquet with DuckDB, Polars, pandas or R). A smaller book for the classroom
+is one command (`python generate.py --policies 10000`, the same company at a quarter of the size), described under
+"File sizes, and a smaller build for the classroom".
+
+[cs-nces]: https://www.edweek.org/teaching-learning/12th-graders-took-harder-courses-and-got-higher-gpas-but-test-scores-fell-what-gives/2022/03
+[cs-wttw]: https://news.wttw.com/node/45251
+[cs-cbs]: https://www.cbsnews.com/chicago/news/kia-hyundai-theft-data
+[cs-sf]: https://www.statefarm.com/simple-insights/auto-and-vehicles/how-roadside-assistance-coverage-may-save-you-money
+[cs-ch]: https://cars.costhelper.com/emergency-road-service-assistance-cost.html
+
+## Audit of 4920d6b (18 December 2026)
+
+An audit of `main` at `4920d6b` (after PR #39; report in [realism-audit-4920d6b.md](realism-audit-4920d6b.md))
+rebuilt the default run, verified its hash and all 431 dataset checks, and compared the book with Chicago's daily
+weather (NOAA's record at O'Hare), AAA's reports of roadside calls in cold snaps, and where claim vendors work
+(Illinois Supreme Court Rule 707 on out-of-state lawyers).
+
+It reported five findings, and the fixes add a weather reference file. Rebuilding six seeds afterwards turned up
+five latent generator faults (7 to 10 and 15), each in the code at `4920d6b`, and three validator checks that
+failed a correct book by a narrow reading (16 to 18). All are **confirmed and fixed**. Findings 11 to 14 came from
+the case-study review and are answered in the section above.
+
+"After" figures are from the default run after these changes (content hash `7f011f7bf5138135`) and seed 101
+(`41207358b938e26e`). Both, and seeds 7, 11, 23 and 42, pass all 438 checks with zero warnings, and
+`tests/test_audit_4920d6b.py` tests every fix, with negative controls for the validator's new checks.
+
+| # | Finding | What it changes | Before (default; seed 101) | After (default; seed 101) |
+|---|---|---|---|---|
+| 1 | Law firms, appraisers and salvage auctions out of state or with no place in the area | `payments.VENDOR_TYPES` reach, `AREA_REACH_MILES`, `DOWNTOWN_SHARE` | Represented features with an out-of-area firm 1,361 / 1,313 (all); appraisal fees outside the area 15,371 / 14,776 (all); defense payments out of state 280 of 652 / 302 of 618; salvage outside the area 2,633 / 2,657 (all) | 0 / 0 on every count; 91 / 97 of the 150 law firms downtown |
+| 2 | No weather data | `scripts/build_weather_reference.py`, `reference/weather_daily.csv`, `refdata.weather_on` | Only the catastrophes and the city's crash and theft counts (to 30 September 2026) carry real days | 2,222 days: 2,197 observed at O'Hare (to 6 December 2026), 12 model, 13 forecast |
+| 3 | Roadside calls flat across the year; service mix ignores the cold | `ROADSIDE_COLD`, `refdata._roadside_intensity`, `tables._roadside_dispatch` | Winter / summer calls a day 1.00 / 0.96; jump-starts on days of 10F or less 17.6% / 16.7% | 1.36 / 1.33; 47.1% / 49.1% (17.1% / 17.8% on days of 40F or more) |
+| 4 | Hail, wind and flood claims ignore the day's weather | `WEATHER_DAY`, `FLOOD_DAY`, `refdata._month_normalized` | April to September `WEATHER` claims on stormy days 20.8% / 20.3%; `FLOOD` claims on rainy days 5.6% / 4.5% | 63.7% / 64.8%; 62.1% / 52.3% |
+| 5 | Crash and theft days after 30 September 2026 ignore the weather | `DAILY_WEATHER_EFFECT`, `refdata._daily_index` | Weekday averages only | Weather effect fitted on 2,099 days (crash R² 0.269 to 0.304) |
+| 6 | Loss time in the skipped spring-forward hour; roadside lags ignore clock changes | `refdata.dst_change`, `refdata.local_clock`, `validate._elapsed_minutes` | 1 / 0 loss times in the skipped hour | 0 / 0 |
+| 7 | A reserve review on a Sunday (latent, seed 11) | `claims._presentation` | A bodily injury feature opened on a Saturday and paid on the Monday reviewed on the Sunday | No weekend review on any of six builds |
+| 8 | A kept wreck's cover removed before the company could know the owner kept it (latent, seed 23) | `simulate._simulate_rows` (`salvage_known`), `integrity_audit_v1112` | Owner-retained wrecks losing the cover before `total_loss_date`: 37 of 174 / 33 of 159 | 0 / 0 |
+| 9 | A renewal offered with no car (latent, seed 42) | `simulate` (a household left with no car) | A renewal offered on 11 December 2026 for a policy whose last car went on 18 November | No offer for no car on any of six builds |
+| 10 | A voided renewal with no cancellation on the books (latent, default seed) | `tables._transactions` | Policy 126887's renewal, voided once its term was cancelled back before it, had its cancellation processed after the valuation date | Keyed with the expiring term's cancellation; every voided renewal has its cancellation by the valuation date |
+| 15 | A driver killed in a crash leaves before the claim's first notice (latent, default seed) | `simulate` (the family's call) | 2 `Insured Deceased` cancellations processed before the claim's report date | 0 on six builds |
+| 16 | A correct transfer then non-renewal fails the validator (default seed) | `integrity_audit_v1119_policies` check 4 | Policy 62710 failed: the offer named a 2023 DUI, but the rule was met only by an accident learned after the review | Judged on the driver's whole record known at the review; passes on six builds, with two new tests |
+| 17 | The validator misses a voided renewal after a car left without a claim (seed 7) | `integrity_audit_v1112` | Policy 185002: 7 voided renewals against 6 matched | Also matches a cancellation keyed the day a write-off was reported, dated back; passes on six builds |
+| 18 | A quarter-end reserve check fails by chance (seed 101) | `integrity_audit_v1118_reserves` | 95.1% of one quarter's 61 features on one side (58), over the 95% bound | Bound applied to each year's quarter ends together: worst year 78% to 85% on six builds |
+
+**1. Place law firms, appraisers and salvage auctions where the work is.** Confirmed and fixed.
+- Each vendor type has a reach (`local`, `area` or `national`). Area firms (law firms, independent appraisers,
+  salvage auctions) are placed in seven-county ZIP codes, law firms mostly downtown (`DOWNTOWN_SHARE`), and picked
+  by size and distance (`AREA_REACH_MILES`); defense counsel is the insurer's choice, by size alone.
+
+**2. Add a daily weather reference.** Confirmed and fixed.
+- `scripts/build_weather_reference.py` writes `reference/weather_daily.csv` from NOAA GHCN-Daily at O'Hare, with
+  Open-Meteo's estimate and forecast for the days after NOAA's last observation (6 December 2026), each row marked
+  in `source`. Rerun it with `--refresh` once NOAA publishes the rest of December.
+
+**3. Make roadside calls follow the cold.** Confirmed and fixed.
+- `ROADSIDE_COLD` raises a day's battery calls by 15.1% and the others by 0.755% for each degree of its low below
+  32F (2.4 times a mild day's calls, 55% for batteries, at -10F, as AAA Mid-Atlantic reported); the daily intensity
+  averages 1, so the yearly rate is unchanged. The dispatched service type follows the same day's low.
+
+**4. Put weather and flood claims on stormy and rainy days.** Confirmed and fixed.
+- `WEATHER_DAY` and `FLOOD_DAY` weight each day by O'Hare's thunder, hail, gusts and rain, normalized within each
+  calendar month so `WEATHER_SEASONALITY` keeps the monthly level.
+
+**5. Carry the weather into crash and theft days after the city's file ends.** Confirmed and fixed.
+- `DAILY_WEATHER_EFFECT`, fitted on the 2,099 days both files cover, moves the days after 30 September 2026 by
+  their snow, rain and cold, at an unchanged average level.
+
+**6. Respect Chicago's clock changes.** Confirmed and fixed.
+- A loss in the skipped 2:00 hour moves to 3:00; roadside lags are elapsed minutes (`refdata.local_clock`), and the
+  validator reads them back across both clock changes (`validate._elapsed_minutes`).
+
+**7. A reserve review on a Sunday.** Confirmed and fixed.
+- `cal.business_between` keeps a day it cannot move into its window. A feature opened on a Saturday and paid on the
+  Monday has only the Sunday between, so the review that cuts a precautionary reserve now rolls to the next business
+  day, the payment's, where no review is held.
+
+**8. A salvage title known before the car is valued.** Confirmed and fixed.
+- The owner's choice to keep a wreck is made at the settlement, and the claim shows it only from `total_loss_date`;
+  the policy side acted on it from the claim's report. Now the company learns it the day it values the car: the
+  renewal rated by then is written without the physical damage cover, one rated between the offer and the renewal
+  date is revised that day, and one in force is adjusted back to its start that day. A new check in
+  `integrity_audit_4920d6b` requires every `Physical Damage Removed (Salvage Title)` endorsement to follow the
+  valuation of an owner-retained total loss on the policy.
+
+**9. A renewal offered for no car.** Confirmed and fixed.
+- A household left with no car cancels unless a replacement comes before the renewal can be offered, or no offer
+  is to be made. A term due to end early (for non-payment, say) counted as no offer even when it ended after the
+  offer; now only one ending by the earliest offer day does.
+
+**10. A voided renewal with no cancellation on the books.** Confirmed and fixed.
+- A term cancelled back before its renewal date voids the renewal. The void was keyed from the renewal's own date,
+  so when the cancellation was processed late in December it fell after the valuation date. It is now keyed with
+  the expiring term's cancellation, the same day.
+
+**15. A driver killed in a crash leaves before the claim is reported.** Confirmed and fixed.
+- The family's call, the claim's first notice, was dated from the crash with its own delay; the driver's leaving
+  was capped separately, so it could come first. The call is now dated the day the driver leaves.
+
+**16 to 18. Three validator checks read too narrowly.** Confirmed and fixed; the generator was right each time.
+- The transfer check took a non-renewal's named incident as the reason. On a policy in force five years the offer
+  names the incident with the statutory ground (a DUI), even when the rule was completed by a later accident. It now
+  asks whether the driver's record known on the review day already met a rule.
+- The voided-renewal check matched only a cancellation dated the day a written-off car left. A term can also be
+  cancelled back to the day its last car left without a claim, once a write-off in the term is reported.
+- The quarter-end purity bound (95%) was applied to each quarter's 60 or so features, where one quarter in 19 can
+  cross it by chance (seed 101: 58 of 61). It now pools each year's four quarter ends (about 250 features); a
+  reserve that told the outcome would still fail it in every year.
 
 ## Audit of f737a00 (13 December 2026)
 

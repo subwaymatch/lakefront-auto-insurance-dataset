@@ -354,9 +354,13 @@ COVERAGE_CHANGE = dict(rate=0.045, mix=dict(deductible=0.35, limits=0.25, add_on
                        raise_p=0.60, drop_age=6)
 
 # Good-student discount: the insurer's eligibility rule, evaluated on each term's effective date (ASSUMED).
-# A driver qualifies while under GOOD_STUDENT_MAX_AGE, still in full-time school and keeping B grades.
+# A driver qualifies while under GOOD_STUDENT_MAX_AGE, still in full-time school and keeping B grades: a child on a
+# parent's policy, or a young named insured, spouse or other adult who is still a student.
 GOOD_STUDENT_MAX_AGE = 25
-GOOD_STUDENT_GRADES_P = 0.40         # children on the policy who keep a B average
+# drivers who keep a B average and send the proof. ANCHORED loosely: NCES's 2019 transcript study puts the average
+# graduate's GPA at 3.11, a B, so about half are at a B or better; a little under that, as not every student who
+# could claims the discount
+GOOD_STUDENT_GRADES_P = 0.50
 P_COLLEGE = 0.60                     # of those, the share who go on to college
 SCHOOL_END_AGE = {"high_school": (18.2, 18.8), "college": (21.5, 23.5)}   # age range when full-time school ends
 
@@ -435,13 +439,14 @@ TOW_P = {"AF_MV": 0.40, "AF_SV": 0.60, "NAF": 0.35, "PARKED": 0.05, "ANIMAL": 0.
 TOW_COST = dict(median=135.0, sigma=0.40, least=50.0)     # (least: the hook-up charge alone, ASSUMED; never under MIN_CLAIM_PAYMENT)
 # Roadside assistance. Towing and labor also answers a car that will not go without having crashed: a breakdown towed
 # to a shop, a flat tire, a lockout, a jump-start, fuel delivery (cause of loss ROADSIDE: no damage to the car, no
-# other coverage, no fault, no police report). A call costs what a tow does (TOW_COST, paid up to TOWING_LIMIT) and
-# is nearly always dispatched and paid to the tow operator (payments.VENDOR_SHARE). How often: ASSUMED about 8 calls
+# other coverage, no fault, no police report). A call costs what its service does (ROADSIDE_SERVICE_COST: a tow what a
+# tow after a crash does, TOW_COST; the others less; all paid up to TOWING_LIMIT) and is nearly always dispatched and
+# paid to the provider (payments.VENDOR_SHARE). How often: ASSUMED about 8 calls
 # a year per 100 cars carrying the cover, far above the 2.75 tows after a crash or a comprehensive loss, as towing
 # and labor is the most frequently used coverage on a real policy; `rate` is the annual rate at an age factor of 1.0,
 # TUNED so the cars with the cover average those 8 calls. Older cars break down more: the rate follows the car's age
 # (`age_factor` at `age_knots`, in years; ASSUMED shape: a car ten or more years old is stranded about twice as often
-# as one under five, the direction motor clubs report). No season is modeled. The rating plan picks the cost up by
+# as one under five, the direction motor clubs report). Calls follow the cold (ROADSIDE_COLD). The rating plan picks the cost up by
 # itself: it is fitted to the expected losses (truth.expected), which include these calls.
 ROADSIDE = dict(rate=0.0708, age_knots=[0, 3, 6, 10, 15, 20], age_factor=[0.6, 0.7, 0.9, 1.2, 1.5, 1.7])
 # Uninsured motorist property damage (ANCHORED: 215 ILCS 5/143a(2), as site/content/illinois.md summarizes it: offered
@@ -472,7 +477,10 @@ AGE_KNOTS = [16, 17, 18, 19, 20, 22, 25, 30, 40, 50, 60, 65, 70, 75, 80, 85, 92]
 AGE_FACTOR = [3.6, 3.1, 2.7, 2.4, 2.15, 1.75, 1.30, 1.05, 0.95, 0.90, 0.90, 0.95, 1.02, 1.15, 1.35, 1.65, 2.0]
 YOUNG_MALE_EXTRA = 0.30               # +30% at 18 and under, fading to zero by 27
 MARRIED_FACTOR = 0.93
-GOOD_STUDENT_FACTOR = 0.80
+# a good student's at-fault crash propensity against another driver of the same age, sex, marital status and
+# experience (ASSUMED: about 11% fewer at-fault crashes; with good students a realistic share of young drivers
+# (GOOD_STUDENT_GRADES_P), the plan's 10% filed discount is then more than the indicated relativity, a planted finding)
+GOOD_STUDENT_FACTOR = 0.89
 INEXPERIENCE_KNOTS = [0, 1, 3, 5]
 INEXPERIENCE_FACTOR = [1.35, 1.25, 1.10, 1.0]
 MILEAGE_ELASTICITY = 0.45             # frequency ~ (miles / MILEAGE_REFERENCE) ** elasticity
@@ -547,7 +555,22 @@ ANTI_THEFT_FACTOR = 0.80
 # (reference/month_seasonality.csv, reference/year_indices.csv). The rest is below.
 FREQ_TREND_CRASH = {2021: 0.96, 2022: 0.98, 2023: 1.01, 2024: 1.00, 2025: 0.99, 2026: 0.98}   # ASSUMED, near flat
 THEFT_YEAR_DAMPING = 0.55            # non-Kia/Hyundai theft follows the Chicago index ** damping (ASSUMED)
-KIA_HYUNDAI_THEFT = {2021: 1.0, 2022: 4.0, 2023: 6.0, 2024: 3.5, 2025: 2.5, 2026: 1.8}   # extra multiplier (ASSUMED, stylised)
+# The Kia/Hyundai theft wave: what a 2011-21 Kia or Hyundai without an immobiliser is stolen at, as a multiple of
+# what another car without an anti-theft system is (ANTI_THEFT_FACTOR sets that car against one with), by calendar
+# year. It applies in full to the whole car stolen, and in part (KIA_HYUNDAI_ATTEMPT_SHARE) to the attempts that
+# leave a broken steering column, ignition and window (THEFT_PARTIAL). ANCHORED: 2021, before the wave, HLDI (Bulletin 38(28)) found 2015-19 Kias and Hyundais without
+# the immobiliser claimed whole-car thefts at about twice the rate of other makes; in Chicago they were 41% of 2022's
+# thefts and 7% of the city's vehicles (the city's suit against the makers), and over half of 2023's; 2024's were
+# about half 2023's after the makers' software update (CBS Chicago's analysis of police data). Taking the exposed
+# cars as most of the makes' share of the city's fleet, those give about 13, 20 and 9 times other cars' rate in
+# 2022, 2023 and 2024, divided here by the 1.25 every car without anti-theft carries. 2025 and 2026 continue the
+# decline (ASSUMED).
+KIA_HYUNDAI_THEFT = {2021: 1.6, 2022: 10.0, 2023: 16.0, 2024: 7.0, 2025: 4.0, 2026: 2.5}
+# The share of the wave's excess that reaches claims for a failed attempt (ASSUMED): the damage, about $1,000 to
+# $2,000, often falls under the deductible or is never claimed, and a car taken and found later is a theft claim
+KIA_HYUNDAI_ATTEMPT_SHARE = 0.30
+# the calendar group each theft peril of an exposed car follows (refdata: theft_kh, theft_kh_attempt)
+KIA_HYUNDAI_PERILS = {"THEFT_TOTAL": "theft_kh", "THEFT_PARTIAL": "theft_kh_attempt"}
 KIA_HYUNDAI_MODEL_YEARS = (2011, 2021)   # key-start models; electric models were not affected
 # Which 2011-21 Kias and Hyundais had a passive immobiliser, by series and model year: "std" standard, "opt" optional
 # (on some trims, those with push-button start), "na" not available. A car without one has a steel key and a
@@ -589,6 +612,57 @@ KIA_HYUNDAI_OPTIONAL_SHARE = 0.40
 ANIMAL_SEASONALITY = [0.75, 0.65, 0.70, 0.80, 1.05, 1.10, 0.85, 0.75, 0.85, 1.40, 1.95, 1.20]
 WEATHER_SEASONALITY = [0.55, 0.60, 0.90, 1.30, 1.55, 1.65, 1.55, 1.35, 0.85, 0.65, 0.55, 0.50]
 GLASS_SEASONALITY = [1.20, 1.15, 1.10, 1.00, 0.95, 0.90, 0.90, 0.90, 0.90, 0.95, 1.00, 1.05]
+
+# ---- The weather (reference/weather_daily.csv, built by scripts/build_weather_reference.py: NOAA GHCN-Daily at
+# Chicago O'Hare, and Open-Meteo's estimate and forecast for the days NOAA has not yet published, marked as such).
+# Days outside the file take their calendar month's average weather (refdata.weather_on).
+#
+# Hail, wind and falling-object damage outside the catastrophes (cause WEATHER) falls on the days storms came through:
+# within its month's level (WEATHER_SEASONALITY) a day weighs `base`, plus `thunder` when O'Hare heard thunder, `hail`
+# when it reported hail, and `per_10mph` for each 10 mph of its strongest gust above `gust_from` (ASSUMED: about three
+# in five of a summer month's claims on its thunderstorm days). Each calendar month's weights average 1 over the years
+# in the file, so the long-run season is WEATHER_SEASONALITY and a stormy June has more claims than a calm one.
+WEATHER_DAY = dict(base=0.25, thunder=1.0, hail=2.0, gust_from=40.0, per_10mph=1.0)
+# Water damage outside the catastrophes (cause FLOOD: a car driven into a flooded underpass, or parked where water
+# rose) comes with heavy rain: a day weighs `base` plus `per_inch` for each inch of precipitation above `from_in`, up
+# to `cap_in` (ASSUMED: about two in three of a summer month's claims on its days of half an inch or more), averaged
+# to 1 over each calendar month as above, at WEATHER_SEASONALITY's monthly level.
+FLOOD_DAY = dict(base=0.05, from_in=0.5, per_inch=3.0, cap_in=3.0)
+# Roadside assistance and the cold. A battery loses a third or more of its strength at freezing and about half by
+# 0F, so the calls for jump-starts climb with the cold, and the other calls a little (cars that will not start are
+# towed, locks freeze). A day's calls of each kind are their share of a mild day's (ROADSIDE_SERVICE_P: 18%
+# battery) times (1 + per_degree x degrees F of the day's low below `freezing_f`). ANCHORED on AAA's regional reports
+# of cold snaps: AAA Mid-Atlantic's calls on a frigid Monday were 2.4 times a normal Monday's (3,200 against 1,325),
+# 55% of them for batteries against about 25%; AAA Michigan's calls rose 157% in a deep freeze; AAA Northeast's
+# Connecticut calls rose half in a cold week, 37% of them for batteries. With a low of -10F these give 2.4 times a
+# mild day's calls, 55% for batteries. Heat is not modeled. The day's calls are scaled so the average day of the file
+# is 1: the yearly rate (ROADSIDE) is unchanged, and the cold months carry more of it.
+ROADSIDE_COLD = dict(freezing_f=32.0, battery_per_degree=0.151, other_per_degree=0.00755)
+# What a roadside call is for, on a mild day (ASSUMED; the battery share climbs with the cold, ROADSIDE_COLD, and the
+# others keep their proportions among themselves). truth.simulate draws it with the call, so what it pays and the
+# dispatch record's service agree
+ROADSIDE_SERVICE_TYPES = ["Tow", "Jump-Start", "Flat Tire", "Lockout", "Fuel Delivery"]
+ROADSIDE_SERVICE_P = [0.52, 0.18, 0.14, 0.11, 0.05]
+# What a call that needs no tow costs the company (lognormal: median, sigma; never under `least`, a provider's minimum
+# call-out charge), paid up to TOWING_LIMIT like a tow. ANCHORED on State Farm's out-of-pocket ranges for a call
+# without coverage: a jump-start or a flat tire changed $50 to $100, a lockout $50 to $150, fuel delivery about $50 to
+# $70 plus the fuel; the medians sit inside each range (fuel delivery's with a few gallons of fuel). A tow is TOW_COST
+# (median $135, ASSUMED). So a call for a tow is usually paid the full $100 and the others rarely are.
+ROADSIDE_SERVICE_COST = {"Jump-Start": dict(median=70.0, sigma=0.20, least=50.0),
+                         "Flat Tire": dict(median=75.0, sigma=0.22, least=50.0),
+                         "Lockout": dict(median=85.0, sigma=0.28, least=50.0),
+                         "Fuel Delivery": dict(median=72.0, sigma=0.18, least=50.0)}
+# How Chicago's daily crash and vehicle-theft counts move with the weather (TUNED: fitted by
+# scripts/build_weather_reference.py on the days the city's file and O'Hare's both cover, log of the day's index on
+# weekday, holiday and these terms). Used only for days after the city's file ends (refdata._daily_index), where the
+# day otherwise takes its weekday's average: the effect is multiplied in and divided by its average over the days the
+# file covers, so those days stay as high on average. Terms: inches of snow (capped), a day with any snow, inches of
+# rain on a day without snow (capped), tens of degrees F of the day's low below 20F.
+DAILY_WEATHER_CAPS = dict(snow_in=6.0, rain_in=2.0)
+DAILY_WEATHER_EFFECT = {     # fitted on 2,099 days, 1 January 2021 to 30 September 2026
+    "crash": dict(snow_in=0.040, snow_day=0.014, rain_in=0.072, cold_10f=0.004),     # R^2 0.269 -> 0.304
+    "theft": dict(snow_in=-0.070, snow_day=0.035, rain_in=0.001, cold_10f=-0.045),   # R^2 0.060 -> 0.096
+}
 
 # --------------------------------------------------------------------------
 # True risk model: who gets paid, and how much

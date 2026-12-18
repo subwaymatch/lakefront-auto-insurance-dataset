@@ -232,7 +232,7 @@ class Sim:
     name_changes: list = field(default_factory=list)   # (drv, day, old surname) when a named insured takes a spouse's
     mile_changes: list = field(default_factory=list)   # (car, day, old, new) true annual miles when a car's use changes
     # (car, then each PHYSICAL_DAMAGE flag) the cover a kept wreck still had on the books when a renewal issued before
-    # its claim was reported was run without it (_issued_before_known), for the renewals after it (_salvage_at_renewal)
+    # the company valued it was run without it (_issued_before_known), for the renewals after it (_salvage_at_renewal)
     held_cover: list = field(default_factory=list)
     warm: "Warm" = None                 # the warm-up: losses before the start (see _warm_up)
 
@@ -628,16 +628,16 @@ SALVAGE_ADJUSTMENT = "Physical Damage Removed (Salvage Title)"
 
 def _salvage_at_renewal(sim: Sim, T: Term, P: np.ndarray) -> np.ndarray:
     """A car its owner kept after a total loss is on a salvage title: it loses its physical damage cover at the
-    renewal, once the company knows of the loss (the claim's first notice). Known by the day the renewal was rated (its
-    offer, or its revision on the report itself when that comes before the renewal takes effect, _rerated), the
-    renewal is written without that cover; reported after it took effect, but by the valuation date, the renewal is
-    issued with it and adjusted back to its start on the report day
+    renewal, once the company knows the owner kept it (the day it valued the car: _simulate_rows). Known by the day the
+    renewal was rated (its offer, or its revision that day when that comes before the renewal takes effect, _rerated),
+    the renewal is written without that cover; known after it took effect, but by the valuation date, the renewal is
+    issued with it and adjusted back to its start that day
     (_issued_before_known, which this returns those cars for); not reported by then, the company does not know: the
     car keeps its cover and, a wreck no one drives, has no further losses (as a car lost in a claim not yet reported).
 
     A claim reported only after two renewals (six-month terms) leaves the first one running without the cover, though
     the books still held it: the next renewal, rated before the report too, is issued with the cover the books held
-    (sim.held_cover, put back here) and adjusted back to its start on the report day as well."""
+    (sim.held_cover, put back here) and adjusted back to its start that day as well."""
     v, V_DAY = sim.st.v, sim.ref.cal.valuation_day
     on = np.zeros(len(T.s), dtype=bool)
     on[P] = True
@@ -926,9 +926,12 @@ def _simulate_term(sim: Sim, T: Term, P: np.ndarray, events: pd.DataFrame) -> pd
         arr = ev[ev.kind.to_numpy() == ARRIVAL]
         ap = arr.pol.to_numpy()
         # (in time to be on the renewal offer; or no offer is to be made in the extract: the term is ending for another
-        # reason, or its renewal could only be offered after the valuation date. A term cut at the valuation date still
-        # gets its renewal offer if that falls by then, so a replacement due after it does not keep the policy)
-        early = ((arr.day.to_numpy() < T.e[ap] - C.RENEWAL_OFFER_LEAD_DAYS[1]) | (T.cancel_day[ap] >= 0)
+        # reason before its renewal can be offered, or its renewal could only be offered after the valuation date. A
+        # term cut at the valuation date still gets its renewal offer if that falls by then, so a replacement due after
+        # it does not keep the policy; nor does a cancellation, for non-payment say, that comes after the offer could:
+        # the offer would go out for a policy with no car on it)
+        first_offer = T.e[ap] - C.RENEWAL_OFFER_LEAD_DAYS[1]
+        early = ((arr.day.to_numpy() < first_offer) | ((T.cancel_day[ap] >= 0) & (T.cancel_day[ap] <= first_offer))
                  | (T.e[ap] - C.RENEWAL_OFFER_LEAD_DAYS[0] > sim.ref.cal.valuation_day))
         has_car[ap[early]] = True
         # (unless it went the day after the valuation date, or the company does not yet know: a car written off is
@@ -1035,7 +1038,11 @@ def _simulate_rows(sim: Sim, T: Term, V, a, why, nb, out: list, fresh=None):
     told = (how == 2) & (stop_occ >= 0) & ~claimed
     calls = [pd.Series(stop_day[told] + 1, index=stop_occ[told])]
     if len(deaths):
-        calls.append(pd.Series((deaths.day.to_numpy() + 1 + deaths.death_delay.to_numpy()).astype(np.int64), index=deaths.occ.to_numpy()))
+        # (the day the victim leaves the policy, as _crash_deaths sets it: the day after the death, but no later than
+        # the period's or the term's end, so a death some days after a crash near the term's end is reported by then)
+        dd, dv, dp = deaths.day.to_numpy().astype(np.int64), deaths.vrow.to_numpy().astype(int), deaths.pol.to_numpy().astype(int)
+        leave = np.minimum.reduce([dd + 1 + deaths.death_delay.to_numpy().astype(np.int64), b[dv], T.x_pol[dp] - 1])
+        calls.append(pd.Series(np.maximum(leave, dd + 1), index=deaths.occ.to_numpy()))
     call = pd.concat(calls).groupby(level=0).min()
     if len(occ):
         by = occ.occ.map(call)
@@ -1111,14 +1118,10 @@ def _simulate_rows(sim: Sim, T: Term, V, a, why, nb, out: list, fresh=None):
         # at the loss: a lender is paid off on a total loss, what it is owed that day (claims._schedule)
         occ["ownership"], occ["loan_balance"] = _lender_interest(sim, occ, feat)
         kept = occ.occ.isin(feat.occ[feat.retained.to_numpy().astype(bool)])
-        v["salvage_title"][V[occ.vrow[kept].to_numpy()]] = True      # owner kept a paid total loss
-        v["salvage_day"][V[occ.vrow[kept].to_numpy()]] = occ.day[kept].to_numpy()
-        # (which the company learns of at the claim's first notice: _salvage_at_renewal), revising a pending renewal
-        # then, as a car written off does; one known only after the renewal takes effect adjusts it instead
-        v["salvage_known"][V[occ.vrow[kept].to_numpy()]] = occ.notice[kept].to_numpy()
-        kp, kn = occ.pol[kept].to_numpy(), occ.notice[kept].to_numpy()
-        np.maximum.at(sim.last_change, kp, np.where(kn <= T.e[kp], kn, -10 ** 9))
-        v["ownership"][V[occ.vrow[kept].to_numpy()]] = "Owned"        # the settlement paid off any loan or lease on it
+        kept_car, kept_occ, kp = V[occ.vrow[kept].to_numpy()], occ.occ[kept].to_numpy(), occ.pol[kept].to_numpy()
+        v["salvage_title"][kept_car] = True      # owner kept a paid total loss
+        v["salvage_day"][kept_car] = occ.day[kept].to_numpy()
+        v["ownership"][kept_car] = "Owned"        # the settlement paid off any loan or lease on it
         occ["term"] = T.term_of_pol[occ.pol.to_numpy()]
         occ["row"] = row_ids[occ.pop("vrow").to_numpy()]
         # a loss while the policy stood cancelled for non-payment, before it was reinstated: the claim can be reported
@@ -1127,6 +1130,17 @@ def _simulate_rows(sim: Sim, T: Term, V, a, why, nb, out: list, fresh=None):
         occ["hold"] = np.where((lapse >= 0) & (occ.day.to_numpy() >= lapse) & (occ.day.to_numpy() < back), back, claims.NO_DAY)
         occ = sim.dev.add(occ, feat)
         _note_claims(sim, occ)
+        # the company learns the owner kept the wreck the day it values the car (claims.Development: value_day), when
+        # the settlement is agreed with the salvage value off it, not at the claim's first notice: before then nobody
+        # knows whether the owner will keep it (tables shows owner_retained_salvage from then on). That revises a
+        # pending renewal then, as a car written off does; one known only after the renewal takes effect adjusts it
+        # instead (_salvage_at_renewal)
+        if len(kept_occ):
+            f = sim.dev.feats[-1]
+            valued = f[f.retained.to_numpy().astype(bool)].groupby("occ").value_day.min()
+            kn = pd.Series(kept_occ).map(valued).fillna(claims.NEVER).to_numpy().astype(np.int64)
+            v["salvage_known"][kept_car] = kn
+            np.maximum.at(sim.last_change, kp, np.where(kn <= T.e[kp], kn, -10 ** 9))
 
     none = np.zeros(0, dtype=int)
     if len(old) == 0:
@@ -2505,7 +2519,7 @@ def _new_drivers(sim: Sim, pol, day, role, age, male, licensed, marital) -> np.n
     new = pd.DataFrame(dict(
         pol=pol, role=role, age=age, drv=ids, ord=p["n_drv"][pol], male=male, marital=marital, dob_day=dob,
         licensed_day=licensed, latent=R.gamma(C.LATENT_GAMMA_SHAPE, 1 / C.LATENT_GAMMA_SHAPE, m) * p["household_factor"][pol],
-        good_grades=(role == 3) & (R.random(m) < C.GOOD_STUDENT_GRADES_P),
+        good_grades=R.random(m) < C.GOOD_STUDENT_GRADES_P,
         school_end_day=dob + (population.school_end_age(R, m) * 365.25).astype(int), commute_miles=commute, employed=employed,
         first_name=first, race_group=group, last_name=last, assigned=False, added_day=day,
         removed_day=-1, removal_reason=0, active=True))

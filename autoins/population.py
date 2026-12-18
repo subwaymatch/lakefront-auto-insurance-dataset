@@ -347,8 +347,9 @@ def build(cfg: C.Config, ref: Reference, tag: str = "", channel_w=None, shoppers
     book = np.exp(agencies.quality.to_numpy()[agency_id - 1]) * np.array([C.CHANNEL_FREQ[c] for c in C.CHANNELS])[channel]
     drv["latent"] = r.gamma(C.LATENT_GAMMA_SHAPE, 1 / C.LATENT_GAMMA_SHAPE, nd) * (household * book)[p_]
     pol["household_factor"] = household * book
-    # good grades are a trait; the discount itself depends on the date (truth.good_student)
-    drv["good_grades"] = (drv.role == 3) & (r.random(nd) < C.GOOD_STUDENT_GRADES_P)
+    # good grades are a trait; the discount itself depends on the date (truth.good_student: under 25 and still in
+    # school, so for an adult past school the trait never shows)
+    drv["good_grades"] = r.random(nd) < C.GOOD_STUDENT_GRADES_P
     drv["school_end_day"] = drv.dob_day + (school_end_age(r, nd) * 365.25).astype(int)
     drv["employed"], drv["commute_miles"] = draw_commute(r, age, zr.iloc[p_], in_city[p_])
     # names (see autoins/names.py): a synthetic race and ethnicity group from the ZIP's Census mix, used only for names
@@ -496,7 +497,7 @@ def build(cfg: C.Config, ref: Reference, tag: str = "", channel_w=None, shoppers
     veh["replaces"] = -1               # the vehicle this one replaced
     veh["salvage_title"] = False       # owner kept it after a total loss
     veh["salvage_day"] = -10 ** 9      # the loss after which they kept it
-    veh["salvage_known"] = -1          # the day the company learned of it (the claim's first notice)
+    veh["salvage_known"] = -1          # the day the company learned of it (the day it valued the car)
     veh["removal_known"] = -1          # the day the company learned the car had left
     veh["lost_unknown"] = False        # lost in a claim the company has not heard of by the valuation date
     veh["active"] = True

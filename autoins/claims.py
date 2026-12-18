@@ -566,7 +566,11 @@ def _presentation(f: pd.DataFrame, settled: np.ndarray, cal, R: np.random.Genera
     # (a claimant who will be paid presents before the settlement)
     hi = np.where(f.paid.to_numpy() > 0, settled - 1, NEVER)
     change = cal.business_between(np.minimum(od + lag, hi), od + 1, hi, w)
-    cut = at_fault & nominal & (u < PRECAUTION_FORMULA_P)
+    # (a feature opened at a weekend and paid on the Monday has no business day between: the review would fall on the
+    # Sunday. It goes to the next business day, the payment's, where the payment settles the feature and no review is
+    # held: the claimant who is paid has presented)
+    change = np.where(cal.is_business(change), change, cal.next_business(change))
+    cut =at_fault & nominal & (u < PRECAUTION_FORMULA_P)
     raised = at_fault & ~nominal & first_notice & (u < UNPRESENTED_NOMINAL_P)
 
     # the day the file shows the claim is pursued: the attorney's letter, the suit, or the first payment; the review
