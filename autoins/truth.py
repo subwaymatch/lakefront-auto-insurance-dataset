@@ -21,7 +21,7 @@ import numpy as np
 import pandas as pd
 
 from . import config as C
-from .refdata import Calendar, normal_grid
+from .refdata import Calendar, normal_grid, roadside_service
 
 K = 96
 ZG = normal_grid(K)[None, :]                    # standard normal quantiles
@@ -31,7 +31,7 @@ DRIVING_PERILS = ["AF_MV", "AF_SV", "NAF", "PARKED"]
 COMP_PERILS = ["GLASS", "THEFT_TOTAL", "THEFT_PARTIAL", "VANDALISM", "ANIMAL", "WEATHER", "FLOOD", "FIRE", "OTHER_COMP"]
 PERIL_GROUP = {"AF_MV": "crash", "AF_SV": "crash", "NAF": "crash", "PARKED": "crash", "GLASS": "glass",
                "THEFT_TOTAL": "theft", "THEFT_PARTIAL": "theft", "VANDALISM": "flat", "ANIMAL": "animal",
-               "WEATHER": "weather", "FLOOD": "weather", "FIRE": "flat", "OTHER_COMP": "flat", "ROADSIDE": "flat"}
+               "WEATHER": "weather", "FLOOD": "flood", "FIRE": "flat", "OTHER_COMP": "flat", "ROADSIDE": "roadside"}
 SEGMENTS = ["economy", "mainstream", "luxury", "truck", "sports", "ev", "minivan"]
 MEAN_CLAIMANTS = float(np.dot(np.arange(1, 5), C.BI_CLAIMANTS_P))
 MEAN_SALVAGE = float(np.mean(C.SALVAGE_RANGE))
@@ -110,6 +110,26 @@ def tow_cost(z) -> np.ndarray:
 
 
 TOW_MEAN = float(np.minimum(tow_cost(ZG), C.TOWING_LIMIT).mean())
+
+
+def roadside_cost(service, z) -> np.ndarray:
+    """What a roadside assistance call costs, by what it is for (config.ROADSIDE_SERVICE_COST; a tow costs what
+    tow_cost gives), for standard normal draws z."""
+    service, z = np.asarray(service), np.asarray(z, dtype=float)
+    out = tow_cost(z)
+    for kind, d in C.ROADSIDE_SERVICE_COST.items():
+        m = service == kind
+        out[m] = np.maximum(d["median"] * np.exp(d["sigma"] * z[m]), d["least"])
+    return out
+
+
+# what a roadside call pays on average (up to the towing limit): one for a battery, and one for anything else at the
+# other services' mild-day proportions (the cold changes the battery share only: refdata.roadside_service)
+_RS_PAID = {k: float(np.minimum(roadside_cost(np.full(K, k), ZG[0]), C.TOWING_LIMIT).mean()) for k in C.ROADSIDE_SERVICE_TYPES}
+_RS_P = dict(zip(C.ROADSIDE_SERVICE_TYPES, C.ROADSIDE_SERVICE_P))
+ROADSIDE_PAID_BATTERY = _RS_PAID["Jump-Start"]
+ROADSIDE_PAID_OTHER = (sum(_RS_P[k] * _RS_PAID[k] for k in _RS_P if k != "Jump-Start")
+                       / sum(_RS_P[k] for k in _RS_P if k != "Jump-Start"))
 
 
 # ---------------------------------------------------------------------------- drivers and vehicles
@@ -598,7 +618,9 @@ def set_window(c: dict, cal: Calendar, s: np.ndarray, x: np.ndarray) -> None:
     # exposure is counted inside the extract: the new-customer multiplier is averaged over the same days
     c["nc"] = new_customer_factor(c["t0"], np.clip(s, 0, cal.horizon), np.clip(x, 0, cal.horizon))
     c["expo"] = {k: cal.exposure(PERIL_GROUP[k], s, x) for k in c["rate"]}
-    c["expo"]["THEFT_TOTAL"] = np.where(c["kh"], cal.exposure("theft_kh", s, x), c["expo"]["THEFT_TOTAL"])
+    for k, group in C.KIA_HYUNDAI_PERILS.items():
+        c["expo"][k] = np.where(c["kh"], cal.exposure(group, s, x), c["expo"][k])
+    c["roadside_battery"] = roadside_battery_share(cal, s, x)
     for k in C.NEW_CUSTOMER_PERILS:
         c["expo"][k] = c["expo"][k] * c["nc"]
 
@@ -801,10 +823,19 @@ def expected(c: dict, cal: Calendar) -> dict:
     return E
 
 
+def roadside_battery_share(cal: Calendar, s, x) -> np.ndarray:
+    """The share of the roadside calls expected over the window [s, x) that are for a battery (more in the cold)."""
+    tot = np.asarray(cal.exposure("roadside", s, x), dtype=float)
+    mild = C.ROADSIDE_SERVICE_P[C.ROADSIDE_SERVICE_TYPES.index("Jump-Start")]
+    return np.divide(cal.exposure("roadside_battery", s, x), tot, out=np.full(tot.shape, mild), where=tot > 0)
+
+
 def expected_roadside(c: dict) -> np.ndarray:
     """Expected cost of roadside assistance calls (config.ROADSIDE) for each vehicle over its window: the part of
-    the towing coverage's expected loss that no crash or comprehensive loss brings."""
-    return c["has_tow"] * (1 - C.CWP["TOW"]) * TOW_MEAN * c["rate"]["ROADSIDE"] * c["expo"]["ROADSIDE"]
+    the towing coverage's expected loss that no crash or comprehensive loss brings. A call for a battery pays less
+    than the others on average (config.ROADSIDE_SERVICE_COST), and the window's share of them follows its cold days."""
+    paid = c["roadside_battery"] * ROADSIDE_PAID_BATTERY + (1 - c["roadside_battery"]) * ROADSIDE_PAID_OTHER
+    return c["has_tow"] * (1 - C.CWP["TOW"]) * paid * c["rate"]["ROADSIDE"] * c["expo"]["ROADSIDE"]
 
 
 def salvageable(peril: str, total, u):
@@ -908,17 +939,20 @@ def simulate(c: dict, st: Static, cal: Calendar, rng: np.random.Generator, occ_o
         salvage = np.where(retained, 0.0, np.minimum(total * salvage_value, paid))
         return np.where(retained, paid - salvage_value, paid), salvage, retained
 
-    def new_occurrences(peril, vi, day, driver, at_fault=False, cat=-1, uninsured=None, fault=-1, excl=-1, r=None):
+    def new_occurrences(peril, vi, day, driver, at_fault=False, cat=-1, uninsured=None, fault=-1, excl=-1, r=None,
+                        service=""):
         """fault: the insured's share of fault in percent (fault_share), -1 where there is none to share.
         excl: the excluded household member at the wheel (a row of pop.excl; the claim is denied), -1 for none.
-        r: the stream the occurrence's severity is drawn from (default rng)."""
+        r: the stream the occurrence's severity is drawn from (default rng). service: what a roadside call is for
+        (config.ROADSIDE_SERVICE_TYPES), "" for any other loss."""
         nonlocal n_occ
         ids = np.arange(n_occ, n_occ + len(vi))
         n_occ += len(vi)
         severity.append((rng if r is None else r).standard_normal(len(vi)))
         occs.append(pd.DataFrame(dict(occ=ids, vrow=vi, veh=c["V"][vi], pol=c["pol"][vi], day=day, peril=peril, drv=driver,
                                       at_fault=at_fault, cat=cat,
-                                      other_uninsured=False if uninsured is None else uninsured, fault=fault, excl=excl)))
+                                      other_uninsured=False if uninsured is None else uninsured, fault=fault, excl=excl,
+                                      service=service)))
         return ids
 
     def add(cov, ids, gross, paid, cwp, claimant=1, total=False, salvage=0.0, subro=0.0, retained=False, nominal=False,
@@ -1340,8 +1374,8 @@ def simulate(c: dict, st: Static, cal: Calendar, rng: np.random.Generator, occ_o
         wreck(vi[w], day[w], ids[w])
 
     for peril in COMP_PERILS:
-        if peril == "THEFT_TOTAL":
-            for group, mask in (("theft", ~c["kh"]), ("theft_kh", c["kh"])):
+        if peril in C.KIA_HYUNDAI_PERILS:
+            for group, mask in (("theft", ~c["kh"]), (C.KIA_HYUNDAI_PERILS[peril], c["kh"])):
                 comp_features(peril, *draw(peril, group, mask))
         else:
             comp_features(peril, *draw(peril))
@@ -1357,12 +1391,14 @@ def simulate(c: dict, st: Static, cal: Calendar, rng: np.random.Generator, occ_o
         comp_features(peril, vi, np.full(len(vi), d), cat=i)
 
     # --- roadside assistance (config.ROADSIDE): a car with towing and labor cover that will not go, without a crash.
-    # One towing feature within the towing limit; no driver, no fault, no other coverage
+    # One towing feature within the towing limit; no driver, no fault, no other coverage. What the call is for follows
+    # the day's cold (refdata.roadside_service), and what it costs follows that (config.ROADSIDE_SERVICE_COST)
     lam = c["rate"]["ROADSIDE"] * cal.exposure(PERIL_GROUP["ROADSIDE"], c["s"], c["x"]) * c["has_tow"]
     vi = np.repeat(np.arange(c["n"]), side.poisson(lam))
     day = cal.sample_days(PERIL_GROUP["ROADSIDE"], c["s"][vi], c["x"][vi], side)
-    ids = new_occurrences("ROADSIDE", vi, day, np.full(len(vi), -1), r=side)
-    cost = tow_cost(side.standard_normal(len(vi)))
+    service = roadside_service(cal.date(day), side.random(len(vi)))
+    ids = new_occurrences("ROADSIDE", vi, day, np.full(len(vi), -1), r=side, service=service)
+    cost = roadside_cost(service, side.standard_normal(len(vi)))
     add("TOW", ids, cost, np.minimum(cost, C.TOWING_LIMIT), side.random(len(vi)) < C.CWP["TOW"], cap=C.TOWING_LIMIT)
 
     # --- crashes with an excluded household member at the wheel (config.EXCLUDED): at fault, reported, and denied.

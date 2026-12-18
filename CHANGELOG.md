@@ -160,6 +160,13 @@ v1.1.0. Figures for stages 1 to 4 are for the default run at the time (seed 2025
    decisions scale repair costs by vehicle age, value and peril with a value-dependent threshold; a new 44th
    table `roadside_dispatch` records 24/7 roadside requests and dispatches separately from claims-office intake;
    and four latent multi-seed edge cases are fixed.
+31. **Unreleased, An audit of 4920d6b: the weather.**
+   The generator reads Chicago's daily weather (`reference/weather_daily.csv`: NOAA's record at O'Hare, with
+   Open-Meteo's estimate and forecast for the last weeks of 2026 until NOAA publishes them): roadside calls rise
+   with the cold and more of them are jump-starts; hail, wind and water claims outside the catastrophes fall on
+   stormy and rainy days; crash and theft days after the city's counts end move with the weather; law firms,
+   appraisers and salvage auctions are in the seven counties; and no loss is timed in the hour skipped when the
+   clocks spring forward.
 
 ### Releases
 
@@ -192,6 +199,80 @@ published files; it is given where the changelog recorded it.
 
 Every release is seed 20250101 from 1 January 2022, and the same seed and options always produce
 byte-identical files with the pinned library versions (`requirements.txt`).
+
+## Unreleased: An audit of 4920d6b
+
+An audit of `main` at `4920d6b` ([docs/realism-audit-4920d6b.md](docs/realism-audit-4920d6b.md)) compared the
+book with Chicago's real weather and with where claim vendors work. Until now the generator read no weather:
+only the catastrophes (real storms) and the crash and theft days (the city's daily counts, to 30 September 2026)
+carried real days. Five gaps are fixed, and a weather reference file is added. A case-study readiness review
+of the same release added four findings (roadside pay by service, the good-student finding, the Kia/Hyundai
+wave, the quota share's terms), all fixed, and a README section on what to tell students before an assignment.
+
+Figures are for the default run after these changes (content hash `7f011f7bf5138135`): 30,484 claims (6,738
+roadside calls, 5,886 with a dispatch record), an overall accident-year loss ratio of 70.9%, and 438 validation
+checks, passed by the default and by seeds 101, 7, 11, 23 and 42. `docs/review_response.md` answers each finding
+of both reviews with before and after figures.
+
+- **A daily weather file.** `scripts/build_weather_reference.py` writes `reference/weather_daily.csv`: the high
+  and low, rain, snow, strongest gust, thunder and hail at Chicago O'Hare for each day from 1 December 2020 to
+  31 December 2026, from NOAA's GHCN-Daily (observed to 6 December 2026). The days NOAA has not yet published
+  are Open-Meteo's model estimate (to 18 December) and forecast (to 31 December), marked in `source`; rebuild
+  with `--refresh` once NOAA has them. The download is cached and the generator reads only the committed file,
+  so builds stay offline and reproducible.
+- **Roadside calls follow the cold.** A day's calls rise by its low's degrees below freezing, battery calls
+  far faster than the rest (`ROADSIDE_COLD`, anchored on AAA's cold-snap reports: 2.4 times a mild day's calls,
+  55% for batteries, at -10F). December to February now runs 1.36 times June to August a day (1.00 before),
+  and jump-starts are 47% of dispatched calls on days with a low of 10F or less (18% before), 17% on mild days.
+  The yearly rate is unchanged.
+- **Storm and water claims on stormy and rainy days.** Non-catastrophe `WEATHER` claims weigh days by O'Hare's
+  thunder, hail and gusts, and `FLOOD` claims by rain over half an inch (`WEATHER_DAY`, `FLOOD_DAY`), within each
+  month's level: from April to September 64% of `WEATHER` claims fall on the 22% of days that were stormy (21%
+  before), and 62% of `FLOOD` claims on the 6% of days with half an inch of rain (6% before).
+- **Crash and theft days after 30 September 2026.** The days after the city's file move with the weather by an
+  effect fitted on 2,099 days of its counts (`DAILY_WEATHER_EFFECT`: more crashes in rain and snow, fewer thefts
+  in snow and cold), keeping their average level.
+- **Vendors where the work is.** Law firms, independent appraisers and salvage auctions are placed in the seven
+  counties (most law firms downtown) and picked with a preference for nearby jobs; before, 58% of represented
+  injury features had an out-of-state plaintiff firm, every appraisal fee went to an appraiser outside the area
+  (68% out of state), and 70% of salvage went to an Indianapolis yard. Lenders, other insurers and the rental and
+  medical review companies keep a head-office city.
+- **Clock changes.** No loss time falls in the hour skipped when the clocks spring forward (one did), and
+  roadside request and dispatch lags are elapsed minutes across both clock changes.
+- **Latent multi-seed fixes.** A precautionary injury reserve review that had no business day between a Saturday
+  opening and a Monday payment fell on the Sunday; it now rolls to the next business day (`claims._presentation`).
+  A kept wreck's physical damage cover came off from the claim's report, though the claim shows the owner keeping
+  it only once the car is valued: it now comes off from `total_loss_date` (37 of 174 owner-retained wrecks in the
+  default run lost the cover before then), with a new validator check. A household that lost its last car, with a
+  replacement for an earlier one due only after the renewal could be offered, kept the policy when its term was to
+  end early for another reason, even after the offer, and was offered a renewal with no car; it now cancels.
+  A renewal voided because its policy had ended before it is keyed with the expiring term's cancellation, so the
+  void is on the books by the valuation date (`tables._transactions`). A driver killed in a crash leaves the
+  policy no earlier than the family's call that reports the claim (`simulate`).
+- **A roadside call costs what its service does** (case-study review). The service is drawn with the call, and a
+  jump-start, flat tire, lockout or fuel delivery costs $70 to $85 (`ROADSIDE_SERVICE_COST`, anchored on State
+  Farm's published ranges), while a tow is usually paid the full $100. Before, every service averaged about $96
+  and four in five calls of each kind were paid exactly $100. Payments of exactly $100 fall from 7,162 to 4,832,
+  and the share of claim payments leading with a 1 from 35.2% to 31.9% (Benford: 30.1%). The answer key's
+  expected roadside cost follows the season's share of battery calls.
+- **Good students** (case-study review). Any driver under 25 in full-time school with B grades earns the
+  discount, not only a child on a parent's policy (half of students, `GOOD_STUDENT_GRADES_P`), and the truth's
+  effect is 11% fewer at-fault crashes (`GOOD_STUDENT_FACTOR` 0.89, was 0.80). Good students are 22% of under-25
+  car-years (12% before), and the 10% filed discount is more than the indicated relativity on all six seeds
+  (0.934 to 0.991). Before, seed 101's indicated 0.833 had the planted finding pointing the other way.
+- **The Kia/Hyundai theft wave** (case-study review). The multiplier is anchored on Chicago's figures (41% of
+  2022's thefts from 7% of vehicles, over half of 2023's): 10 in 2022 and 16 in 2023, falling to 2.5 in 2026. It
+  also reaches attempted thefts, at 30% of the wave's excess. The exposed cars, about 3% of comprehensive
+  car-years, take 35% of the default run's whole-vehicle thefts in 2022 and 50% in 2023, with the peak in 2023 on
+  every seed (before: 21% and 15%, single-digit counts).
+- **Quota share terms by year** (case-study review). The cession is 30%, 30%, 25%, 25% and 20% from 2022 to 2026,
+  with a commission of 24.5% to 28% set at each renewal (`reinsurance.QUOTA_SHARE_TERMS`). Before, it was 25%
+  with a 25% commission every year.
+- **Validator checks fixed.** Three checks failed on a correct book, one seed each. A transfer followed by a
+  non-renewal is judged on the driver's whole record known at the review, not only the incident the offer names.
+  A voided renewal may follow a term cancelled back to the day its last car left without a claim. The
+  quarter-end reserve purity bound applies to each year's quarter ends together, since a single quarter's 60 or
+  so features cross it by chance.
 
 ## Unreleased: An audit of f737a00
 

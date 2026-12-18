@@ -10,9 +10,10 @@ bank record around those payments, without changing an amount or a date:
   Casualty and Injury Unit when an injury feature is opened later, or to the Total Loss and Theft Unit when the
   car is found a total loss (routing).
 * Vendors. Body shops, glass, rental and towing companies, medical providers, appraisers, defence and
-  plaintiffs' law firms, salvage auctions, lienholders and other insurers: fictional organisations, the local
-  ones placed in the area's ZIP codes, with a few large ones taking most of the business as in real vendor
-  files.
+  plaintiffs' law firms, salvage auctions, lienholders and other insurers: fictional organisations. The local
+  trades, and the law firms, appraisers and salvage yards that work across the seven counties, are placed in the
+  area's ZIP codes (REACH); lenders, insurers and the rental and bill review companies are known by a head office.
+  A few large ones take most of the business, as in real vendor files.
 * Payment detail. Each payment's payee (the insured, a claimant, a claimant jointly with an attorney, a
   vendor, a lienholder, another insurer), how it was paid (cheque or electronic transfer), a cheque number
   from one unbroken sequence, when it cleared the bank (or that it is still outstanding at the valuation
@@ -65,26 +66,38 @@ WORDS = ["Lakeland", "Prairie", "Midwest", "Heartland", "Great Lakes", "Tri-Stat
          "Premier", "Reliable", "Precision", "Allied", "Central", "Metro", "Suburban", "Lakeshore", "Crosstown", "Heritage",
          "Capitol", "Pioneer", "Sterling", "Guardian", "Frontier", "Compass", "Anchor", "Evergreen", "Meridian", "Union"]
 VENDOR_TYPES = {
-    # type: (how many, local to a ZIP, concentration of business (higher = a few vendors take most), name patterns)
-    "Body Shop": (150, True, 0.9, ["{s}'s Auto Body", "{c} Collision Center", "{w} Auto Rebuilders", "{s} & Sons Collision", "{w} Collision Repair"]),
-    "Glass Vendor": (10, True, 2.0, ["{w} Auto Glass", "{w} Glass & Mirror", "{c} Windshield Repair"]),
-    "Rental Company": (6, False, 2.2, ["{w} Car Rental", "{w} Rent-A-Car", "{w} Car & Truck Rental"]),
-    "Towing Company": (60, True, 0.8, ["{s} Towing", "{c} Towing & Recovery", "{w} Towing Service"]),
-    "Medical Provider": (220, True, 1.1, ["{c} Community Medical Group", "{s} Chiropractic", "{c} Physical Therapy Associates",
+    # type: (how many, where it works (REACH), concentration of business (higher = a few vendors take most), name patterns)
+    "Body Shop": (150, "local", 0.9, ["{s}'s Auto Body", "{c} Collision Center", "{w} Auto Rebuilders", "{s} & Sons Collision", "{w} Collision Repair"]),
+    "Glass Vendor": (10, "local", 2.0, ["{w} Auto Glass", "{w} Glass & Mirror", "{c} Windshield Repair"]),
+    "Rental Company": (6, "national", 2.2, ["{w} Car Rental", "{w} Rent-A-Car", "{w} Car & Truck Rental"]),
+    "Towing Company": (60, "local", 0.8, ["{s} Towing", "{c} Towing & Recovery", "{w} Towing Service"]),
+    "Medical Provider": (220, "local", 1.1, ["{c} Community Medical Group", "{s} Chiropractic", "{c} Physical Therapy Associates",
                                            "{w} Orthopedics", "{w} Health Clinic of {c}", "{w} Imaging Center"]),
-    "Independent Appraiser": (10, False, 1.5, ["{w} Appraisal Service", "{w} Claims Services", "{s} Adjusting Company"]),
-    "Medical Review Service": (6, False, 1.5, ["{w} Medical Review", "{w} Records Retrieval", "{w} Medical Examiners"]),
-    "Defense Law Firm": (14, False, 1.3, ["{s}, {s2} & {s3} LLP", "{s} & {s2} LLC", "{s} {s2} Attorneys at Law"]),
-    "Plaintiff Law Firm": (150, False, 1.4, ["Law Offices of {f} {s}", "{s} & {s2}, P.C.", "{s} Injury Law", "{s} Law Group"]),
-    "Salvage Auction": (3, False, 1.0, ["{w} Auto Auction", "{w} Salvage Pool", "{w} Vehicle Auctions"]),
-    "Lienholder": (30, False, 1.6, ["{w} Federal Credit Union", "{w} Bank & Trust", "{w} Auto Finance", "First {w} Savings Bank"]),
-    "Other Insurer": (25, False, 1.7, ["{w} Mutual Insurance Company", "{w} Casualty Company", "{w} Fire & Casualty", "{w} Indemnity Insurance"]),
+    "Independent Appraiser": (10, "area", 1.5, ["{w} Appraisal Service", "{w} Claims Services", "{s} Adjusting Company"]),
+    "Medical Review Service": (6, "national", 1.5, ["{w} Medical Review", "{w} Records Retrieval", "{w} Medical Examiners"]),
+    "Defense Law Firm": (14, "area", 1.3, ["{s}, {s2} & {s3} LLP", "{s} & {s2} LLC", "{s} {s2} Attorneys at Law"]),
+    "Plaintiff Law Firm": (150, "area", 1.4, ["Law Offices of {f} {s}", "{s} & {s2}, P.C.", "{s} Injury Law", "{s} Law Group"]),
+    "Salvage Auction": (3, "area", 1.0, ["{w} Auto Auction", "{w} Salvage Pool", "{w} Vehicle Auctions"]),
+    "Lienholder": (30, "national", 1.6, ["{w} Federal Credit Union", "{w} Bank & Trust", "{w} Auto Finance", "First {w} Savings Bank"]),
+    "Other Insurer": (25, "national", 1.7, ["{w} Mutual Insurance Company", "{w} Casualty Company", "{w} Fire & Casualty", "{w} Indemnity Insurance"]),
 }
 GOVERNMENT = "Government Agency"          # the State Treasurer, to whom unclaimed cheques are remitted (vendors)
 NETWORK_SHARE = {"Body Shop": 0.35, "Glass Vendor": 0.6}             # vendors in the company's repair network
+# Where a vendor is (REACH). A "local" trade (a body shop, a tow operator, a clinic) is in a ZIP of the area and works
+# within a few miles of it: a claimant uses one this near (LOCAL_REACH_MILES). An "area" firm is in a ZIP of the seven
+# counties and works across them, nearer jobs more often (AREA_REACH_MILES; None: wherever the job is), since the work
+# is done there: a field appraiser inspects the car where it is, a salvage auction's yard takes the wreck, and a law
+# firm acts in the Illinois courts, which only lawyers licensed in Illinois may do (Ill. S. Ct. R. 707 admits an
+# out-of-state lawyer only case by case), most of Chicago's from downtown offices (DOWNTOWN_SHARE, ASSUMED: plaintiffs'
+# firms keep neighborhood and suburban offices more than defense firms do). A "national" organization (a lender, an
+# insurer, the rental and bill review companies) is known by a head office in Illinois or elsewhere in the Midwest
+# (OUT_OF_AREA), as such firms are.
 OUT_OF_AREA = [("Columbus", "OH"), ("Indianapolis", "IN"), ("Milwaukee", "WI"), ("Des Moines", "IA"), ("St. Louis", "MO"),
                ("Springfield", "IL"), ("Chicago", "IL"), ("Chicago", "IL")]
 LOCAL_REACH_MILES = 5.0                                             # a claimant uses a shop or provider this near
+AREA_REACH_MILES = {"Plaintiff Law Firm": 15.0, "Independent Appraiser": 12.0, "Salvage Auction": 25.0, "Defense Law Firm": None}
+DOWNTOWN = ["60601", "60605", "60606", "60607", "60610", "60611", "60654", "60661"]   # the Loop and around it
+DOWNTOWN_SHARE = {"Plaintiff Law Firm": 0.55, "Defense Law Firm": 0.80}
 
 # ------------------------------------------------------------------------------------------- payees
 # share of a coverage's payments made to a vendor rather than to the person (first-party physical damage is
@@ -357,8 +370,15 @@ def vendors(cfg: C.Config, ref) -> pd.DataFrame:
     z = ref.zips
     pz = (z.population / z.population.sum()).to_numpy()
     rows, used = [], set()
-    for vtype, (count, local, conc, patterns) in VENDOR_TYPES.items():
-        zi = R.choice(len(z), count, p=pz) if local else np.full(count, -1)
+    downtown = np.flatnonzero(z.zip.isin(DOWNTOWN).to_numpy())
+    for vtype, (count, reach, conc, patterns) in VENDOR_TYPES.items():
+        if reach == "local":
+            zi = R.choice(len(z), count, p=pz)
+        elif reach == "area":                    # an office in the seven counties, law firms mostly downtown
+            zi = np.where(R.random(count) < DOWNTOWN_SHARE.get(vtype, 0.0), R.choice(downtown, count),
+                          R.choice(len(z), count, p=pz))
+        else:
+            zi = np.full(count, -1)
         _, s1, _ = _people(ref, R, R.choice(len(z), count, p=pz), np.full(count, 1970))
         first, s2, _ = _people(ref, R, R.choice(len(z), count, p=pz), np.full(count, 1970))
         _, s3, _ = _people(ref, R, R.choice(len(z), count, p=pz), np.full(count, 1970))
@@ -367,7 +387,7 @@ def vendors(cfg: C.Config, ref) -> pd.DataFrame:
         # concentrated: an insurer bills most replacement rentals directly through one main rental company
         size = np.exp(R.normal(0, conc if conc <= 1 else 0.6 * conc, count))
         for i in range(count):
-            city = z.city.iloc[zi[i]] if local else R.choice(WORDS)
+            city = z.city.iloc[zi[i]] if zi[i] >= 0 else R.choice(WORDS)
             for attempt in range(50):
                 name = patterns[int(R.integers(len(patterns)))].format(
                     s=str(s1[i]).title(), s2=str(s2[i]).title(), s3=str(s3[i]).title(), f=str(first[i]).title(),
@@ -377,7 +397,7 @@ def vendors(cfg: C.Config, ref) -> pd.DataFrame:
             else:
                 name = f"{name} {i + 1}"
             used.add(name)
-            where = (z.city.iloc[zi[i]], "IL", z.zip.iloc[zi[i]]) if local else (*OUT_OF_AREA[int(R.integers(len(OUT_OF_AREA)))], "")
+            where = (z.city.iloc[zi[i]], "IL", z.zip.iloc[zi[i]]) if zi[i] >= 0 else (*OUT_OF_AREA[int(R.integers(len(OUT_OF_AREA)))], "")
             rows.append(dict(vendor_type=vtype, name=name, zi=int(zi[i]), city=where[0], state=where[1], zip=where[2],
                              size=float(size[i]), network=bool(R.random() < NETWORK_SHARE.get(vtype, 0.0))))
     rows.append(dict(vendor_type=GOVERNMENT, name=TREASURER, zi=-1, city="Springfield", state="IL", zip="", size=1.0, network=False))
@@ -389,14 +409,16 @@ def vendors(cfg: C.Config, ref) -> pd.DataFrame:
 
 
 def _pick_vendor(v: pd.DataFrame, vtype: str, zi: np.ndarray, ref, r: np.random.Generator) -> np.ndarray:
-    """A vendor of the given type for each of len(zi) jobs: by size, and for local trades by distance from zi."""
+    """A vendor of the given type for each of len(zi) jobs: by size, and for local trades and area firms by distance
+    from zi (LOCAL_REACH_MILES, AREA_REACH_MILES)."""
     c = v[v.vendor_type == vtype]
     w = np.tile(c["size"].to_numpy(), (len(zi), 1))
-    if (c.zi >= 0).all() and len(zi):
+    reach = LOCAL_REACH_MILES if VENDOR_TYPES.get(vtype, (0, "national"))[1] == "local" else AREA_REACH_MILES.get(vtype)
+    if reach is not None and (c.zi >= 0).all() and len(zi):
         z = ref.zips
         lat, lon = z.lat.to_numpy(), z.lon.to_numpy()
         dist = 69 * np.hypot(lat[zi, None] - lat[c.zi.to_numpy()][None, :], (lon[zi, None] - lon[c.zi.to_numpy()][None, :]) * 0.745)
-        w = w * np.exp(-dist / LOCAL_REACH_MILES) + 1e-9
+        w = w * np.exp(-dist / reach) + 1e-9
     cum = np.cumsum(w, axis=1)
     k = (r.random(len(zi))[:, None] * cum[:, -1:] > cum).sum(axis=1).clip(0, len(c) - 1)
     return c.vendor.to_numpy()[k]

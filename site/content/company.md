@@ -128,10 +128,10 @@ Each increase made Lakefront dearer than its competitors until they caught up, s
 
 | Year end | 2022 | 2023 | 2024 | 2025 | 2026 |
 |---|---:|---:|---:|---:|---:|
-| Policies in force | 20,715 | 19,702 | 20,333 | 21,653 | 22,881 |
-| Loss ratio, by accident year | 88.7% | 78.8% | 65.3% | 59.0% | 67.5% |
+| Policies in force | 20,708 | 19,541 | 20,130 | 21,518 | 22,802 |
+| Loss ratio, by accident year | 80.2% | 78.5% | 66.6% | 63.8% | 69.6% |
 
-The loss ratio is losses incurred on that year’s accidents, without adjustment expenses, as a share of earned premium, valued at the end of 2026; the 2026 figure is still immature. Over the same years the US industry ran 80.2%, 75.4%, 66.1% and 61.5% (2022 to 2025). Ten catastrophes, all real storms from NOAA’s Storm Events Database (hailstorms, two derechos and flash floods, from 2023 on), add between 1.0 and 5.8 points a year from 2023 (`catastrophe`); the storms are real, the claims on them simulated.
+The loss ratio is losses incurred on that year’s accidents, without adjustment expenses, as a share of earned premium, valued at the end of 2026; the 2026 figure is still immature. Over the same years the US industry ran 80.2%, 75.4%, 66.1% and 61.5% (2022 to 2025). Ten catastrophes, all real storms from NOAA’s Storm Events Database (hailstorms, two derechos and flash floods, from 2023 on), add between 0.9 and 6.3 points a year from 2023 (`catastrophe`); the storms are real, the claims on them simulated.
 
 ## What the books leave out
 

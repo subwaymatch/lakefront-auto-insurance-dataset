@@ -273,23 +273,153 @@ def _midyear_interp(cal: Calendar, table: dict[int, float], days: np.ndarray) ->
     return np.interp(days, anchors, [table[y] for y in yrs])
 
 
+def dst_change(dates) -> np.ndarray:
+    """Chicago's clock changes (US rule since 2007): +1 on the day clocks spring forward (second Sunday of March: at
+    2:00 they read 3:00, so no time from 2:00 to 2:59 exists that day), -1 on the day they fall back (first Sunday of
+    November: at 2:00 they read 1:00 again), 0 on other days."""
+    d = np.asarray(dates).astype("M8[D]")
+    month = d.astype("M8[M]").astype(np.int64) % 12 + 1
+    dom = (d - d.astype("M8[M]").astype("M8[D]")).astype(np.int64) + 1
+    sunday = (d.astype(np.int64) + 3) % 7 == 6
+    return np.where(sunday & (month == 3) & (dom >= 8) & (dom <= 14), 1,
+                    np.where(sunday & (month == 11) & (dom <= 7), -1, 0))
+
+
+def local_clock(dates, minutes) -> np.ndarray:
+    """What Chicago's clocks read `minutes` of elapsed time after midnight starting each of `dates`' days (minutes
+    under a day past one; integer arrays): an hour later from 2:00 on a spring-forward day, an hour earlier from 2:00
+    on a fall-back day (an elapsed time past 2:00 CDT reads 1:00 to 1:59 CST again)."""
+    m = np.asarray(minutes, dtype=np.int64)
+    return m + 60 * dst_change(dates) * (m >= 120)
+
+
+# ------------------------------------------------------------------------------------------- the weather
+_WEATHER: pd.DataFrame | None = None
+WEATHER_COLUMNS = ("tmax_f", "tmin_f", "prcp_in", "snow_in", "gust_mph")
+
+
+def weather() -> pd.DataFrame:
+    """Chicago's daily weather at O'Hare (reference/weather_daily.csv, built by scripts/build_weather_reference.py),
+    indexed by date: observed by NOAA, or Open-Meteo's estimate and forecast for days NOAA has not yet published
+    (column `source`)."""
+    global _WEATHER
+    if _WEATHER is None:
+        _WEATHER = pd.read_csv(C.REFERENCE_DIR / "weather_daily.csv", parse_dates=["date"]).set_index("date")
+    return _WEATHER
+
+
+def _whole_years(w: pd.DataFrame) -> pd.DataFrame:
+    """The rows of the file's whole calendar years (the file opens with the December before the warm-up)."""
+    n = w.groupby(w.index.year).size()
+    full = [y for y, k in n.items() if k == pd.Timestamp(f"{y}-12-31").dayofyear]
+    return w[w.index.year.isin(full)]
+
+
+def weather_on(dates) -> dict[str, np.ndarray]:
+    """The weather on each of the given dates (numpy datetime64), as arrays: WEATHER_COLUMNS and the thunder and hail
+    flags. A date the file does not cover takes its calendar month's average over the file, with no thunder or hail."""
+    w = weather()
+    d = np.asarray(dates).astype("M8[D]")
+    got = w.reindex(pd.DatetimeIndex(d))
+    miss = got.tmax_f.isna().to_numpy()
+    month = d.astype("M8[M]").astype(np.int64) % 12 + 1
+    clim = w[list(WEATHER_COLUMNS)].groupby(w.index.month).mean()
+    out = {}
+    for col in WEATHER_COLUMNS:
+        v = got[col].to_numpy(dtype=float)
+        out[col] = np.where(miss, clim[col].reindex(month).to_numpy(), v)
+    for col in ("thunder", "hail"):
+        out[col] = (got[col] == "Y").to_numpy()
+    return out
+
+
+def roadside_calls(tmin_f) -> tuple[np.ndarray, np.ndarray]:
+    """A day's roadside calls for a battery and for anything else, relative to a mild day's total (config.ROADSIDE_COLD):
+    each kind's mild-day share times (1 + its per-degree rise x degrees F of the day's low below freezing)."""
+    rc = C.ROADSIDE_COLD
+    cold = np.maximum(0.0, rc["freezing_f"] - np.asarray(tmin_f, dtype=float))
+    p_battery = C.ROADSIDE_SERVICE_P[C.ROADSIDE_SERVICE_TYPES.index("Jump-Start")]
+    return p_battery * (1 + rc["battery_per_degree"] * cold), (1 - p_battery) * (1 + rc["other_per_degree"] * cold)
+
+
+def _roadside_intensity(dates: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """Roadside calls for a battery and for anything else on each day, relative to the average day's calls of the
+    weather file's whole years (roadside_calls): their sum is the day's calls."""
+    base = _whole_years(weather())
+    norm = float(np.add(*roadside_calls(base.tmin_f.to_numpy())).mean())
+    battery, other = roadside_calls(weather_on(dates)["tmin_f"])
+    return battery / norm, other / norm
+
+
+def roadside_service(dates, u) -> np.ndarray:
+    """What each roadside call on the given dates is for (config.ROADSIDE_SERVICE_TYPES), from uniform draws u: a
+    battery more often the colder the day at O'Hare (config.ROADSIDE_COLD); the other services keep their mild-day
+    proportions among themselves (config.ROADSIDE_SERVICE_P)."""
+    battery, other = roadside_calls(weather_on(dates)["tmin_f"])
+    p_battery = battery / (battery + other)
+    types = np.array(C.ROADSIDE_SERVICE_TYPES)
+    jump = C.ROADSIDE_SERVICE_TYPES.index("Jump-Start")
+    rest = np.delete(np.arange(len(types)), jump)
+    cum_rest = np.cumsum(np.array(C.ROADSIDE_SERVICE_P)[rest])
+    u = np.asarray(u, dtype=float)
+    pick = rest[np.minimum(np.searchsorted(cum_rest / cum_rest[-1], (u - p_battery) / (1 - p_battery), side="right"),
+                           len(rest) - 1)]
+    return types[np.where(u < p_battery, jump, pick)]
+
+
+def _storm_weight(wx: dict) -> np.ndarray:
+    """How much of its month's hail, wind and falling-object damage a day draws (config.WEATHER_DAY)."""
+    p = C.WEATHER_DAY
+    return (p["base"] + p["thunder"] * wx["thunder"] + p["hail"] * wx["hail"]
+            + p["per_10mph"] * np.maximum(0.0, wx["gust_mph"] - p["gust_from"]) / 10.0)
+
+
+def _rain_weight(wx: dict) -> np.ndarray:
+    """How much of its month's water damage a day draws (config.FLOOD_DAY)."""
+    p = C.FLOOD_DAY
+    return p["base"] + p["per_inch"] * np.clip(wx["prcp_in"] - p["from_in"], 0.0, p["cap_in"])
+
+
+def _month_normalized(weight, dates: np.ndarray) -> np.ndarray:
+    """A daily weight (a function of weather_on's arrays) on the given dates, divided by its average over the days of
+    the same calendar month in the weather file's whole years: each month keeps its long-run level, a stormy one more."""
+    base = _whole_years(weather())
+    wb = weight(weather_on(base.index.to_numpy()))
+    norm = pd.Series(wb).groupby(base.index.month.to_numpy()).mean()
+    month = np.asarray(dates).astype("M8[M]").astype(np.int64) % 12 + 1
+    return weight(weather_on(dates)) / norm.reindex(month).to_numpy()
+
+
+def _weather_effect(kind: str, dates: np.ndarray) -> np.ndarray:
+    """exp(the fitted weather terms) for crashes or thefts on the given dates (config.DAILY_WEATHER_EFFECT)."""
+    wx, caps, b = weather_on(dates), C.DAILY_WEATHER_CAPS, C.DAILY_WEATHER_EFFECT[kind]
+    snow = wx["snow_in"]
+    x = (b["snow_in"] * np.minimum(snow, caps["snow_in"]) + b["snow_day"] * (snow >= 0.1)
+         + b["rain_in"] * np.minimum(np.where(snow >= 0.1, 0.0, wx["prcp_in"]), caps["rain_in"])
+         + b["cold_10f"] * np.maximum(0.0, 20.0 - wx["tmin_f"]) / 10.0)
+    return np.exp(x)
+
+
 def _daily_index(cal: Calendar, dates: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     """Each simulated day's crash and vehicle-theft intensity relative to the average day of its month, from
     Chicago's daily counts (reference/daily_index.csv, built by scripts/build_calendar_reference.py): weekdays,
     holidays and bad-weather days as they really fell. A day the file does not cover takes the file's average
-    for its weekday, scaled down on a holiday as the file's holidays are."""
+    for its weekday, scaled down on a holiday as the file's holidays are, and up or down for that day's weather at
+    O'Hare by the effects fitted on the days the file covers (config.DAILY_WEATHER_EFFECT, divided by their average
+    there, so the uncovered days are as high on average as the weekday's)."""
     idx = pd.read_csv(C.REFERENCE_DIR / "daily_index.csv", parse_dates=["date"]).set_index("date")
     wd_file = idx.index.dayofweek.to_numpy()
     hol_file = np.isin(idx.index.to_numpy().astype("M8[D]"), HOLIDAYS)
     wd = (dates.astype("M8[D]").astype(np.int64) + 3) % 7
     hol = np.isin(dates.astype("M8[D]"), HOLIDAYS)
     out = []
-    for col in ("crash_index", "theft_index"):
+    for col, kind in (("crash_index", "crash"), ("theft_index", "theft")):
         x = idx[col].to_numpy()
         by_wd = np.array([x[(wd_file == k) & ~hol_file].mean() for k in range(7)])
         holiday = x[hol_file].mean() / by_wd[wd_file[hol_file]].mean()
         known = idx[col].reindex(pd.DatetimeIndex(dates)).to_numpy()
-        out.append(np.where(np.isnan(known), by_wd[wd] * np.where(hol, holiday, 1.0), known))
+        wx = _weather_effect(kind, dates) / _weather_effect(kind, idx.index.to_numpy()).mean()
+        out.append(np.where(np.isnan(known), by_wd[wd] * np.where(hol, holiday, 1.0) * wx, known))
     return out[0], out[1]
 
 
@@ -398,12 +528,20 @@ def load(cfg: C.Config) -> Reference:
     crash = season.crash_seasonality.to_numpy()[mi] * C.year_series(C.FREQ_TREND_CRASH, cal.year) * day_crash
     theft = season.theft_seasonality.to_numpy()[mi] * C.year_series(theft_year, cal.year) * day_theft
     cal.hours = _hour_profiles()
+    rs_battery, rs_other = _roadside_intensity(dates)
     daily = {
         "crash": crash,
         "theft": theft,
         "theft_kh": theft * C.year_series(C.KIA_HYUNDAI_THEFT, cal.year),
+        "theft_kh_attempt": theft * (1 + C.KIA_HYUNDAI_ATTEMPT_SHARE * (C.year_series(C.KIA_HYUNDAI_THEFT, cal.year) - 1)),
         "animal": np.array(C.ANIMAL_SEASONALITY)[mi],
-        "weather": np.array(C.WEATHER_SEASONALITY)[mi],
+        # hail, wind and water damage outside the catastrophes on the days storms and heavy rain came through, at the
+        # month's level; roadside calls with the cold (config.WEATHER_DAY, FLOOD_DAY, ROADSIDE_COLD)
+        "weather": np.array(C.WEATHER_SEASONALITY)[mi] * _month_normalized(_storm_weight, dates),
+        "flood": np.array(C.WEATHER_SEASONALITY)[mi] * _month_normalized(_rain_weight, dates),
+        "roadside": rs_battery + rs_other,
+        # the same calls' share for a battery (what a call costs depends on what it is for: truth.expected_roadside)
+        "roadside_battery": rs_battery,
         "glass": np.array(C.GLASS_SEASONALITY)[mi],
         "flat": np.ones(cal.horizon),
     }
