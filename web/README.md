@@ -1,8 +1,8 @@
 # Lakefront web app
 
 The Lakefront website as a React app on Cloudflare Workers, with a SQL viewer at `/query/` that runs read-only
-queries on the full dataset in Cloudflare D1. The data is reloaded automatically whenever the generator changes on
-`main` (see [Loading the data](#loading-the-data)).
+queries on the full dataset in Cloudflare D1. The data is loaded only when the Web app data workflow is run by hand
+(see [Loading the data](#loading-the-data)).
 
 The site's content is in [`../site/`](../site/): the pages in Markdown, the data dictionary (whose descriptions also
 go into each release's `data_dictionary.csv`), the territory map, icons, the stylesheet and fonts. This app renders
@@ -137,11 +137,23 @@ To deploy by hand instead: `npm run deploy`. If that deploy creates the database
 
 ## Loading the data
 
-Every push to `main` that changes the generator makes the [Release dataset](../.github/workflows/release.yml)
-workflow rebuild the rolling `latest` release. When that succeeds, the
-[Web app data workflow](../.github/workflows/web-data.yml) downloads the release's student SQLite zip, checks it
-against the release's `SHA256SUMS.txt`, writes the SQL file with `build_d1_sql.py`, and runs
-`scripts/load_d1.py --remote`. Nothing else needs doing; the Worker is not redeployed.
+The data is loaded only when someone runs the [Web app data workflow](../.github/workflows/web-data.yml) from the
+Actions tab ("Run workflow"), with a release tag: `latest` for the current build of `main`, or a version such as
+`v1.2.0`. It never runs on its own after a push, a tag or a release. Every push to `main` that changes the generator
+still makes the [Release dataset](../.github/workflows/release.yml) workflow rebuild the rolling `latest` release,
+but the SQL viewer keeps serving the data it has until the workflow is run; wait for that release to finish first,
+or the workflow finds the site already serves the release it replaced and stops.
+
+The workflow downloads the release's student SQLite zip, checks it against the release's `SHA256SUMS.txt`, writes
+the SQL file with `build_d1_sql.py`, and runs `scripts/load_d1.py --remote`. Nothing else needs doing; the Worker is
+not redeployed.
+
+Each load writes the whole dataset again: about 17 million rows written in D1, 4.2 million table rows and an entry
+in each of their indexes, which D1 counts as rows too. The Workers Paid plan includes 50 million rows written in
+each billing month (it resets on the plan's renewal date) and bills $1.00 a million beyond that, for all the
+account's databases together. So two loads in a billing month are free, a third costs about $2, and each one after
+that about $17. That is why the load is not started by every change to the generator, as it once was. Check the
+account's D1 usage (Workers & Pages, D1, Metrics, over the last 30 days) before loading a third time.
 
 Wrangler warns that a database "will be unavailable to serve queries" while a file loads into it, and the file starts
 by dropping every table. So the site never reads the database being loaded:
@@ -159,12 +171,12 @@ by dropping every table. So the site never reads the database being loaded:
   statement boundaries into chunks of table data of about 50 MB, then chunks of ten `CREATE INDEX` statements, then
   the `lakefront_load_info` row, about 20 imports in all. A chunk that fails is tried once more, and the load stops
   if it fails again; the next load starts over from the first chunk.
-- If the site already serves the same data (a push that changed only the dictionary, say), it stops there. If the
-  other database already holds it (going back to an earlier release), it only marks that one as loaded now.
+- If the site already serves the same data (a release that changed only the dictionary, say), it stops there,
+  writing nothing. If the other database already holds it (going back to an earlier release), it only marks that
+  one as loaded now.
 
-To load a versioned release instead, run the workflow from the Actions tab with its tag, such as `v1.2.0`; the
-next change to the generator loads `latest` again. Tick "force" to load even when the site already serves the same
-data. To load from your own computer, with `npx wrangler login` first and the SQL file built as in
+Tick "force" to load even when the site already serves the same data; that is a full load, with its 17 million
+rows written. To load from your own computer, with `npx wrangler login` first and the SQL file built as in
 [Run it locally](#run-it-locally): `python3 scripts/load_d1.py --remote`.
 
 ## The SQL viewer
