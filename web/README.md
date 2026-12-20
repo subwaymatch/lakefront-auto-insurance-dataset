@@ -1,8 +1,8 @@
 # Lakefront web app
 
 The Lakefront website as a React app on Cloudflare Workers, with a SQL viewer at `/query/` that runs read-only
-queries on the full dataset in Cloudflare D1. The data is loaded only when the Web app data workflow is run by hand
-(see [Loading the data](#loading-the-data)).
+queries on the full dataset in Cloudflare D1. The data is loaded only when the "Load data into the SQL viewer"
+workflow is run by hand (see [Loading the data](#loading-the-data)).
 
 The site's content is in [`../site/`](../site/): the pages in Markdown, the data dictionary (whose descriptions also
 go into each release's `data_dictionary.csv`), the territory map, icons, the stylesheet and fonts. This app renders
@@ -90,7 +90,8 @@ npm run typecheck
 Cloudflare Workers Builds deploys the app. The Worker is connected to this repository in the Cloudflare dashboard: it
 builds each push that changes the app or its content, deploys `main`, and uploads a preview version of other
 branches. The [Web app workflow](../.github/workflows/web.yml) only checks (typecheck, tests and a build) and does
-not deploy. The data is loaded by a third, the [Web app data workflow](../.github/workflows/web-data.yml).
+not deploy. The data is loaded by a third, the
+["Load data into the SQL viewer" workflow](../.github/workflows/web-data.yml).
 
 ### One-time setup
 
@@ -119,8 +120,8 @@ There is no database to create by hand, and no id to commit.
 3. Let GitHub load the data. Create an API token with the permission Account, D1, Edit (My Profile, API Tokens,
    Create Token, Custom token), and add two repository secrets on GitHub (Settings, Secrets and variables, Actions):
    `CLOUDFLARE_API_TOKEN`, that token, and `CLOUDFLARE_ACCOUNT_ID`, the account's id (on the Workers & Pages
-   overview). Then run the Web app data workflow once from the Actions tab, with the tag `latest`. It loads the
-   data in several minutes. Until then the site works and the SQL viewer shows no tables.
+   overview). Then run the "Load data into the SQL viewer" workflow once from the Actions tab, with the tag
+   `latest`. It loads the data in several minutes. Until then the site works and the SQL viewer shows no tables.
 
 Workers Builds installs the npm packages from `package-lock.json` before the build command runs. The build command
 installs Markdown (`requirements.txt`) because `npm run build` starts with `scripts/export_content.py`, which renders
@@ -137,12 +138,13 @@ To deploy by hand instead: `npm run deploy`. If that deploy creates the database
 
 ## Loading the data
 
-The data is loaded only when someone runs the [Web app data workflow](../.github/workflows/web-data.yml) from the
-Actions tab ("Run workflow"), with a release tag: `latest` for the current build of `main`, or a version such as
-`v1.2.0`. It never runs on its own after a push, a tag or a release. Every push to `main` that changes the generator
-still makes the [Release dataset](../.github/workflows/release.yml) workflow rebuild the rolling `latest` release,
-but the SQL viewer keeps serving the data it has until the workflow is run; wait for that release to finish first,
-or the workflow finds the site already serves the release it replaced and stops.
+The data is loaded only when someone runs the
+["Load data into the SQL viewer" workflow](../.github/workflows/web-data.yml) from the Actions tab ("Run workflow"),
+with a release tag: `latest` for the current build of `main`, or a version such as `v1.2.0`. It never runs on its
+own after a push, a tag or a release. Every push to `main` that changes the generator still makes the
+[Release dataset](../.github/workflows/release.yml) workflow rebuild the rolling `latest` release, but the SQL viewer
+keeps serving the data it has until the workflow is run; wait for that release to finish first, or the workflow
+finds the site already serves the release it replaced and stops.
 
 The workflow downloads the release's student SQLite zip, checks it against the release's `SHA256SUMS.txt`, writes
 the SQL file with `build_d1_sql.py`, and runs `scripts/load_d1.py --remote`. Nothing else needs doing; the Worker is

@@ -1,4 +1,4 @@
-name: Web app data
+name: Load data into the SQL viewer
 
 # Loads the dataset into the D1 databases behind the web app's SQL viewer (web/), so the viewer serves the data of a
 # release.
