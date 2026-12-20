@@ -1,12 +1,15 @@
-name: Web app data
+name: Load data into the SQL viewer
 
-# Loads the dataset into the D1 databases behind the web app's SQL viewer (web/), so the viewer serves the same data
-# as the latest release.
+# Loads the dataset into the D1 databases behind the web app's SQL viewer (web/), so the viewer serves the data of a
+# release.
 #
-#   * Runs after "Release dataset" succeeds for a push to main, that is, whenever the generator changes, and loads the
-#     rolling "latest" release it just published. When the data is unchanged (a push that only touched the
-#     dictionary, say), it finds the site already serves it and stops.
-#   * Or run it from the Actions tab ("Run workflow"): to load for the first time, or to load a versioned release.
+# It runs only when started by hand, from the Actions tab ("Run workflow"), with a release tag: latest for the current
+# build of main, or a version such as v1.2.0. It never runs on its own after a push, a tag or a release. Each load
+# writes the whole dataset again, about 17 million rows in D1 (4.2 million table rows and an entry in each of their
+# indexes), and D1 bills rows written beyond 50 million a month, so reloading after every change to the generator
+# soon costs money. After a change, wait for "Release dataset" to finish, then run this when the site should show it.
+# When the data is unchanged (a release that only touched the dictionary, say), it finds the site already serves it
+# and stops, writing nothing.
 #
 # Only the student tables are loaded: it downloads the release's student SQLite zip, never the answer key's.
 # web/scripts/load_d1.py loads it into whichever of the two databases the site is not serving, and the site
@@ -16,10 +19,6 @@ name: Web app data
 # Until both are set, the workflow skips the load and says so.
 
 on:
-  workflow_run:
-    workflows: ["Release dataset"]
-    types: [completed]
-    branches: [main]
   workflow_dispatch:
     inputs:
       tag:
@@ -46,14 +45,10 @@ defaults:
 
 jobs:
   load:
-    # After a release of main only: not after a versioned release, which has the same data as main had.
-    if: >-
-      github.event_name == 'workflow_dispatch' ||
-      (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
     runs-on: ubuntu-latest
     timeout-minutes: 60
     env:
-      TAG: ${{ inputs.tag || 'latest' }}
+      TAG: ${{ inputs.tag }}
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
     steps:

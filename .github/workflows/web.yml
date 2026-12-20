@@ -5,7 +5,8 @@ name: Web app
 #
 # Deploying is not done here. Cloudflare Workers Builds, the Worker's Git integration set up in the Cloudflare
 # dashboard, builds and deploys main and uploads a preview version of other branches (see web/README.md). The data
-# in D1 is loaded by the Web app data workflow (web-data.yml).
+# in D1 is loaded by the "Load data into the SQL viewer" workflow (web-data.yml), which runs only when started by
+# hand.
 #
 # site/ holds the site's content (pages, data dictionary, map, icons, stylesheet and fonts); web/ renders it.
 
