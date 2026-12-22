@@ -11,6 +11,11 @@ import pandas as pd
 from . import config as C
 
 
+# Driver groups by sex and age band, the columns of the reference files on who drives what and when they crash
+DRIVER_SEXES, DRIVER_BANDS = "MF", ("16_20", "21_24", "25_34", "35_44", "45_54", "55_64", "65_74", "75_plus")
+ANY_DRIVER = -1                                      # all drivers together
+
+
 def stream(seed: int, name: str) -> np.random.Generator:
     """An independent, named random stream. The same (seed, name) always gives the same numbers,
     so changing one part of the generator does not reshuffle the others."""
@@ -138,6 +143,7 @@ class Calendar:
     rate_level: np.ndarray = field(repr=False, default=None)
     market_level: np.ndarray = field(repr=False, default=None)   # the market's rate level, same indexing
     hours: dict = field(repr=False, default_factory=dict)      # group -> [weekday, hour] share of losses
+    driver_hours: dict = field(repr=False, default_factory=dict)   # kind of crash -> [driver group, hour] tilt
 
     def date(self, day) -> np.ndarray:
         return self.start + np.asarray(day).astype("timedelta64[D]")
@@ -217,19 +223,27 @@ class Calendar:
         hold = np.where((wd == 6) | hol, p_weekend[1], np.where(wd == 5, p_weekend[0], 0.0))
         return np.where(u < hold, self._offset(day, (u < hold * p_second).astype(int)), day)
 
-    def weighted_lead(self, day, lo: int, hi: int, weight, u) -> np.ndarray:
+    def weighted_lead(self, day, lo: int, hi: int, weight, u, decay: float = np.inf) -> np.ndarray:
         """A lead time in [lo, hi] days before `day`, drawn with probability proportional to weight(candidate
-        day) (a function of day numbers). u is uniform. If every candidate has zero weight the lead is lo."""
+        day) (a function of day numbers), and falling with the lead as exp(-lead / decay). u is uniform. If every
+        candidate has zero weight the lead is lo."""
         day = np.asarray(day)
         leads = np.arange(lo, hi + 1)
-        w = weight(day[:, None] - leads[None, :])
+        w = weight(day[:, None] - leads[None, :]) * np.exp(-(leads - lo) / decay)
         cum = np.cumsum(w, axis=1)
         pick = (np.asarray(u)[:, None] * cum[:, -1:] > cum).sum(axis=1).clip(0, len(leads) - 1)
         return leads[np.where(cum[:, -1] > 0, pick, 0)]
 
-    def loss_hour(self, group: str, day, u) -> np.ndarray:
-        """Hour of day (0-23) of losses on the given days, from the group's hour profile for that weekday."""
-        cum = np.cumsum(self.hours[group], axis=1)[self.weekday(day)]
+    def loss_hour(self, group: str, day, u, driver=ANY_DRIVER, drunk=False) -> np.ndarray:
+        """Hour of day (0-23) of losses on the given days, from the group's hour profile for that weekday; a crash's
+        also goes with who was driving (`driver`: driver_group, or ANY_DRIVER), and with whether they were convicted of
+        driving under the influence (`drunk`: likelier at night, config.DUI_NIGHT_FACTOR)."""
+        share = self.hours[group][self.weekday(day)]
+        if group in self.driver_hours:
+            share = share * self.driver_hours[group][np.broadcast_to(driver, len(share))]
+        hour = np.arange(24)
+        late = np.where((hour >= 21) | (hour < 5), C.DUI_NIGHT_FACTOR, 1.0)
+        cum = np.cumsum(np.where(np.broadcast_to(drunk, len(share))[:, None], share * late, share), axis=1)
         return (np.asarray(u)[:, None] * cum[:, -1:] > cum).sum(axis=1).clip(0, 23)
 
     def day_of(self, months, dom) -> np.ndarray:
@@ -431,7 +445,6 @@ def _bumps(*peaks) -> np.ndarray:
 
 
 HOUR_SHAPES = {
-    "parked": _bumps((13, 4.0, 1.0), (22, 3.0, 0.5)),       # found on returning to the car: daytime, and overnight
     "glass": _bumps((9, 3.0, 0.8), (16, 3.5, 1.0)),          # driving hours
     "animal": _bumps((6, 1.8, 0.8), (19, 2.5, 1.0)),         # dawn and dusk
     "weather": _bumps((17, 4.0, 1.0)),                       # afternoon and evening storms
@@ -441,7 +454,7 @@ HOUR_SHAPES = {
 
 
 def _hour_profiles() -> dict:
-    """Share of losses by hour for each weekday: crashes and vehicle thefts from Chicago's records
+    """Share of losses by hour for each weekday: crashes, by kind, and vehicle thefts from Chicago's records
     (reference/hour_of_day.csv), the rest from HOUR_SHAPES."""
     h = pd.read_csv(C.REFERENCE_DIR / "hour_of_day.csv")
     out = {g: d.pivot(index="weekday", columns="hour", values="share").reindex(index=range(7), columns=range(24)).fillna(0).to_numpy()
@@ -450,36 +463,85 @@ def _hour_profiles() -> dict:
     return out
 
 
+def _hour_by_driver() -> dict:
+    """Kind of crash -> (driver group, hour) -> how much more or less often the group crashes in that hour than all
+    drivers do (reference/crash_hour_by_driver.csv), with a last row of ones for ANY_DRIVER."""
+    t = pd.read_csv(C.REFERENCE_DIR / "crash_hour_by_driver.csv")
+    cols = [f"{s}_{b}" for s in DRIVER_SEXES for b in DRIVER_BANDS]
+    return {g: np.vstack([d.assign(cell=d.sex + "_" + d.age_band).pivot(index="cell", columns="hour", values="lift").loc[cols].to_numpy(),
+                          np.ones(24)]) for g, d in t.groupby("group")}
+
+
+def driver_group(male, age) -> np.ndarray:
+    """The column of reference/driver_vehicle_affinity.csv (sex and age band) each driver belongs to, 0 to 15."""
+    first = [int(b.split("_")[0]) for b in DRIVER_BANDS]
+    band = np.searchsorted(first, np.asarray(age, dtype=float), side="right") - 1
+    return np.where(np.asarray(male, dtype=bool), 0, len(first)) + np.maximum(band, 0)
+
+
 @dataclass
 class VehicleSampler:
-    """Draws catalogue rows (make, model and model year) for vehicles of given model years. Rows are grouped by
-    model year and segment; a vehicle first picks a segment (popularity of its model year's segments, tilted
-    by household income and density), then a model within it in proportion to popularity."""
+    """Draws catalogue rows (make, model and model year) for vehicles of given model years: among the models sold that
+    year in proportion to their popularity, times how much more or less often the car's driver, a woman or a man of
+    their age, drives that model than drivers do on average (reference/driver_vehicle_affinity.csv), times the
+    household's tilt towards each segment."""
     first_year: int
     last_year: int
-    seg_total: np.ndarray        # (model year, segment) -> total popularity
-    order: np.ndarray            # catalogue rows sorted by model year, then segment
-    cum: np.ndarray              # cumulative popularity along `order`
-    group_offset: np.ndarray     # cumulative popularity before each (model year, segment) group
-    group_total: np.ndarray
-    group_start: np.ndarray      # position in `order` of each group's first row
-    group_end: np.ndarray        # position in `order` after each group's last row
+    seg_total: np.ndarray        # (model year, segment) -> total popularity, all drivers
+    order: np.ndarray            # catalogue rows sorted by model year
+    start: np.ndarray            # position in `order` of each model year's first row (and the end of the last)
+    weight: np.ndarray           # (driver group, position in `order`) -> weight; the last row is all drivers' (ANY_DRIVER)
+    segment: np.ndarray          # each position's segment
+    traits: dict                 # each position's make, body type and whether it is electric, as codes
+    car_age: np.ndarray          # how old each driver group's cars are, relative to all drivers' (ANY_DRIVER: 1)
 
     @classmethod
-    def build(cls, models: pd.DataFrame, segments: list[str]) -> "VehicleSampler":
+    def build(cls, models: pd.DataFrame, segments: list[str], fit: np.ndarray, car_age: np.ndarray) -> "VehicleSampler":
         y0, y1 = int(models.model_year.min()), int(models.model_year.max())
         seg = models.segment.map({s: i for i, s in enumerate(segments)}).to_numpy()
         assert not np.isnan(seg.astype(float)).any(), "catalogue has a segment the simulation does not know"
-        g = (models.model_year.to_numpy() - y0) * len(segments) + seg
-        order = np.lexsort((np.arange(len(models)), g))
-        w = models.popularity.to_numpy()[order]
-        cum = np.cumsum(w)
-        ng = (y1 - y0 + 1) * len(segments)
-        total = np.bincount(g, weights=models.popularity.to_numpy(), minlength=ng)
-        count = np.bincount(g, minlength=ng)
-        end = np.cumsum(count)
-        offset = np.concatenate([[0.0], np.cumsum(total)[:-1]])
-        return cls(y0, y1, total.reshape(-1, len(segments)), order, cum, offset, total, end - count, end)
+        year, pop = models.model_year.to_numpy() - y0, models.popularity.to_numpy()
+        order = np.argsort(year, kind="stable")
+        total = np.bincount(year * len(segments) + seg, weights=pop, minlength=(y1 - y0 + 1) * len(segments))
+        weight = np.vstack([(pop[:, None] * fit).T, pop])[:, order]
+        return cls(y0, y1, total.reshape(-1, len(segments)), order, np.searchsorted(year[order], np.arange(y1 - y0 + 2)), weight,
+                   seg[order], {k: v[order] for k, v in vehicle_traits(models).items()}, np.append(car_age, 1.0))
+
+    def draw(self, year_index, group, tilt, u, keep: dict = None) -> np.ndarray:
+        """A catalogue row for each car, for uniform draws u: `year_index` its model year (from first_year), `group`
+        its driver's (driver_group), `tilt` (car, segment) its household's. `keep` limits a car to rows sharing a
+        trait: {trait: code wanted, or -1 for any}, each dropped if no model of that year has it with those before."""
+        year_index, group, u = np.asarray(year_index), np.asarray(group), np.asarray(u)
+        out = np.empty(len(year_index), dtype=np.int64)
+        for y in np.unique(year_index):
+            at = np.flatnonzero(year_index == y)
+            here = slice(self.start[y], self.start[y + 1])
+            w = self.weight[group[at], here] * tilt[at][:, self.segment[here]]
+            for trait, want in (keep or {}).items():
+                kept = w * (self.traits[trait][here][None, :] == np.asarray(want)[at][:, None])
+                w = np.where((kept.sum(axis=1) > 0)[:, None], kept, w)
+            cum = np.cumsum(w, axis=1)
+            out[at] = self.order[self.start[y] + np.minimum((u[at][:, None] * cum[:, -1:] >= cum).sum(axis=1), w.shape[1] - 1)]
+        return out
+
+
+def vehicle_traits(models: pd.DataFrame) -> dict:
+    """What a household returning to the market may keep of its last car (config.REPLACEMENT_LOYALTY), as codes by
+    catalogue row: whether it is electric (1, else 0), its make and its body type."""
+    return dict(electric=models.segment.eq("ev").to_numpy().astype(int), make=pd.factorize(models.make, sort=True)[0],
+                body=pd.factorize(models.body_type, sort=True)[0])
+
+
+def _driver_fit(models: pd.DataFrame) -> tuple[np.ndarray, np.ndarray]:
+    """(catalogue row, driver group) -> how much more or less often the group drives the model than all drivers do, and
+    how old each group's cars are relative to all drivers' (both by scripts/build_driver_vehicle_reference.py)."""
+    cols = [f"{s}_{b}" for s in DRIVER_SEXES for b in DRIVER_BANDS]
+    aff = pd.read_csv(C.REFERENCE_DIR / "driver_vehicle_affinity.csv").set_index(["make", "model"])[cols]
+    fit = aff.reindex(pd.MultiIndex.from_frame(models[["make", "model"]])).to_numpy(dtype=float)
+    assert not np.isnan(fit).any(), "driver_vehicle_affinity.csv lacks a catalogue model (rebuild it)"
+    age = pd.read_csv(C.REFERENCE_DIR / "driver_car_age.csv")
+    assert list(age.sex + "_" + age.age_band) == cols
+    return fit, age.relative_age.to_numpy(dtype=float) * np.tile(C.CAR_AGE_BAND_ADJUST, len(DRIVER_SEXES))
 
 
 @dataclass
@@ -527,7 +589,7 @@ def load(cfg: C.Config) -> Reference:
     day_crash, day_theft = _daily_index(cal, dates)
     crash = season.crash_seasonality.to_numpy()[mi] * C.year_series(C.FREQ_TREND_CRASH, cal.year) * day_crash
     theft = season.theft_seasonality.to_numpy()[mi] * C.year_series(theft_year, cal.year) * day_theft
-    cal.hours = _hour_profiles()
+    cal.hours, cal.driver_hours = _hour_profiles(), _hour_by_driver()
     rs_battery, rs_other = _roadside_intensity(dates)
     daily = {
         "crash": crash,
@@ -566,4 +628,4 @@ def load(cfg: C.Config) -> Reference:
     from .names import NameSampler
     from .truth import SEGMENTS
     return Reference(zips=zips, models=models, cal=cal, names=NameSampler.load(),
-                     vehicle_sampler=VehicleSampler.build(models, SEGMENTS))
+                     vehicle_sampler=VehicleSampler.build(models, SEGMENTS, *_driver_fit(models)))

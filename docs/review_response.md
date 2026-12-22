@@ -7,12 +7,40 @@ v1.1.9 on 25 November 2026, audits of v1.1.10 and v1.1.11 the same day, an audit
 one of v1.1.13 on 29 November, one of v1.1.14 on 30 November, one of v1.1.15 on 1 December, those of v1.1.16
 and v1.1.17 on 2 December, one of v1.1.18 on 4 December, one of v1.1.19 on 5 December, one of `main` at
 `a43648e` (after the fixes for that audit) the same day, one of `main` at `cdb508f` on 6 December, one of
-`main` at `f737a00` on 13 December, and one of `main` at `4920d6b` on 18 December, with a case-study readiness
-review of the same release that day. The newest two are answered first, the case-study review and then the audit,
-then the earlier ones in reverse order: the audits of `f737a00`, `cdb508f`, `a43648e`, v1.1.19, v1.1.18, v1.1.17, v1.1.16, v1.1.15, v1.1.14, v1.1.13, v1.1.12, v1.1.11, v1.1.10, v1.1.9, v1.1.8 and v1.1.7, the follow-up checks, the two
+`main` at `f737a00` on 13 December, one of `main` at `4920d6b` on 18 December, with a case-study readiness
+review of the same release that day, and one of `main` at `b189d01` on 22 December. The newest is answered first, then
+the case-study review and the audit of `4920d6b`, then the earlier ones in reverse order: the audits of `f737a00`, `cdb508f`, `a43648e`, v1.1.19, v1.1.18, v1.1.17, v1.1.16, v1.1.15, v1.1.14, v1.1.13, v1.1.12, v1.1.11, v1.1.10, v1.1.9, v1.1.8 and v1.1.7, the follow-up checks, the two
 audits, the 20 November audit at commit `03c2634` and the third review at `9fe6062`; the first two follow. Each
 finding is answered: **confirmed and fixed**, **already addressed**, **not adopted** (a suggestion outside this
 dataset's scope, now listed in [limitations.md](limitations.md)), or **agreed, already documented**.
+
+## Audit of b189d01 (22 December 2026)
+
+An audit of `main` at `b189d01` (after PR #41; report in [realism-audit-b189d01.md](realism-audit-b189d01.md)) rebuilt
+the default run, verified its hash, and compared the people in the data with Chicago's crash records (drivers' sex,
+age and cars, crash hours, how far apart the two drivers live), Census tables, and published surveys of couples, car
+buyers and bill payers. It reported seven findings, all **confirmed and fixed**. Rebuilding the seeds turned up two
+latent generator faults and two validator checks that sound books fail by chance (8 to 11), fixed too.
+
+"After" figures are from the default run after these changes (content hash `f35a5d08733316f0`) and seed 101
+(`599f3059884b50d7`). Both, and seeds 7, 23 and 42, pass all 454 checks with zero warnings. Seed 11 misses one
+calibration band by 0.01: comprehensive severity is 1.16 times national, where the band ends at 1.15. That is chance (the
+six seeds average 1.07, as before this audit), so the band stays. `tests/test_audit_b189d01.py` tests every fix, with
+negative controls for the validator's new checks.
+
+| # | Finding | What it changes | Before (default; seed 101) | After (default; seed 101) |
+|---|---|---|---|---|
+| 1 | A car ignores who drives it | Every car is drawn for its main driver's sex and age, from 590,000 drivers in the city's crash records | Correlation of models' men-to-women ratio with the city's -0.04 / 0.05; pickups 7.6% of men's and women's cars | 0.96 / 0.96; pickups 11.9% / 11.9% of men's cars, 2.3% / 2.2% of women's |
+| 2 | A replacement forgets the car it replaced | Buyers may insist on the make, the body style or an electric car | Same make 7.3% / 7.3%, same body style 34.9% / 35.1% | 26.0% / 25.9% and 60.4% / 60.2% |
+| 3 | All crashes keep the same hours | Hours by kind of crash and by driver | Single-car crashes at night 17.1% / 17.3%, between cars 17.7% / 18.4% | 28.3% / 26.1% and 11.9% / 12.1% |
+| 4 | No crash brings a ticket; leaving the scene needs no crash | Police-reported at-fault crashes can bring a conviction that day | 0% of them; 0 of 177 / 185 with a crash | 13.4% / 13.8%; all 47 / 35 with a crash |
+| 5 | Household facts | Couples' ages and sexes, widowhood, siblings, license days, surnames | Age gap 0.0 years; 270 / 278 impossible sibling pairs; 14% of licenses on a Sunday | 2.2 / 2.2 years; none; under 0.1% |
+| 6 | Habits ignore age, offices are open every day, quotes ignore the start | Checks and paper by age; agency payments on business days; lead times fall off | Checks 17% at any age; 31% / 31% of agency payments on closed days; 23% of quotes within 3 days of the start | 9% under 45 and 30% from 65; none; 44% |
+| 7 | The other driver lives with the insured; never a third car | Homes at the distances the city's records show; a second damaged car | 90.6% / 90.6% in the same ZIP code; 0 | 13.3% / 12.7%; 6.4% / 6.6% of accidents |
+| 8 | An underinsured reserve knows the tender (latent) | The estimate firms up only after it | One row of an interim build | None |
+| 9 | Luck prices the whole book (latent) | Base rates balanced to the target loss ratio | An interim default build 3 points above the industry path | Expected loss over premium 67.5% to 68.5% on the six seeds |
+| 10 | A check fails on a sound book | The floor on the 2023 to 2025 improvement is 4 points, not 8 | Sound builds ran 6.3 to 15.8 | Passes on all six |
+| 11 | Another check fails on a coincidence | One underinsured reserve may land on the net limit before the tender, in a book with 50 or more rows there | Seed 42: 1 row of 91, on a claim that later settled for another amount | Passes on all six |
 
 ## Case-study readiness review of 4920d6b (18 December 2026)
 

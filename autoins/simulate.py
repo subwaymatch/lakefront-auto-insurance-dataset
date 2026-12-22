@@ -207,6 +207,8 @@ class Sim:
     R_car: np.random.Generator = None       # the value, loan and gap cover of cars added during the simulation
     R_lease: np.random.Generator = None     # how each lease ends when it matures (_lease_ends)
     R_buy: np.random.Generator = None       # whether a car bought is new or used, and its model year (_purchases)
+    R_loyal: np.random.Generator = None     # what a replacement keeps of the car it replaces (population.loyal_traits)
+    R_ticket: np.random.Generator = None    # who is cited at a crash, and for what (population.crash_tickets)
     # Effective-dated histories, so a decision dated in the past sees the household as it stood then:
     assign: History = field(default_factory=History)    # car -> (rated driver, garaging ZIP), from the exposure rows
     marital: History = field(default_factory=History)   # driver -> married (1) or not
@@ -369,6 +371,8 @@ def run(cfg: C.Config, ref, pop) -> Result:
     sim.R_review = stream(cfg.seed, "account")
     sim.R_review_day = stream(cfg.seed, "pre-renewal review day")
     sim.R_buy = stream(cfg.seed, "new or used purchases")
+    sim.R_loyal = stream(cfg.seed, "replacement loyalty")
+    sim.R_ticket = stream(cfg.seed, "crash tickets")
     p["score_level"] = p["score_z"].copy()               # the household's own level, which its score moves around
     _record_account(sim, np.arange(n), OPENING)
     R = sim.R
@@ -398,7 +402,8 @@ def run(cfg: C.Config, ref, pop) -> Result:
         u_lead = R.random(n)
         lead = np.where(term_no > 1,
                         cal.weighted_lead(s_all, *C.RENEWAL_OFFER_LEAD_DAYS, lambda d: cal.is_business(d).astype(float), u_lead),
-                        cal.weighted_lead(s_all, *C.NEW_BUSINESS_QUOTE_LEAD_DAYS, lambda d: day_weight(cal, d, quote_w[:, None, :]), u_lead))
+                        cal.weighted_lead(s_all, *C.NEW_BUSINESS_QUOTE_LEAD_DAYS, lambda d: day_weight(cal, d, quote_w[:, None, :]), u_lead,
+                                          C.QUOTE_LEAD_DECAY_DAYS))
         rate_day = s_all - lead               # the offer day: underwriting, the offer and telematics scoring happen on it
         if k == 0 and "quote_day" in p:       # a new customer is quoted on the day its company was chosen
             rate_day = np.where(term_no == 1, p["quote_day"], rate_day)
@@ -1425,8 +1430,8 @@ def _first_notices(sim: Sim, cal, occ: pd.DataFrame) -> np.ndarray:
 
 def _note_claims(sim: Sim, occ: pd.DataFrame) -> None:
     """What the company's later decisions take from a batch of developed claims: every claim, and the at-fault ones
-    again, with the day each was reported, for the customer's renewal decision (evaluate_offers); and the at-fault
-    ones on the driver's record from the day they become chargeable. A roadside assistance call is not a claim for
+    again, with the day each was reported, for the customer's renewal decision (evaluate_offers); the at-fault ones on
+    the driver's record from the day they become chargeable; and the convictions some of them brought. A roadside assistance call is not a claim for
     the renewal decision (config.NOT_A_CLAIM_AT_RENEWAL), and, having no fault, reaches no record. A crash with an
     excluded driver at the wheel counts for the customer (it was denied), and reaches no record: nothing is paid on
     it, and the driver is rated nowhere."""
@@ -1438,6 +1443,14 @@ def _note_claims(sim: Sim, occ: pd.DataFrame) -> None:
     sim.af_report.append(occ.report_day.to_numpy()[af])
     ch = occ[occ.chargeable_day > claims.NO_DAY]
     sim.recs.add(ch.drv, ch.day, np.full(len(ch), KIND["accident"]), ch.chargeable_day)
+    # the police cite some of the drivers whose at-fault crash they write up (config.CRASH_TICKET), whatever the claim
+    # comes to; no one is cited for a crash that killed one of the household
+    if getattr(sim, "R_ticket", None) is not None:
+        fatal = occ.fatal_crash.fillna(False).to_numpy().astype(bool) if "fatal_crash" in occ else np.zeros(len(occ), dtype=bool)
+        cited = occ[af & (occ.drv.to_numpy() >= 0) & (occ.excl.fillna(-1).to_numpy() < 0) & ~fatal]
+        tickets = population.crash_tickets(sim.R_ticket, cited.drv, cited.day, cited.peril == "AF_SV", cited.police_report, sim.ref.cal)
+        if len(tickets):
+            _add_incidents(sim, tickets, sim.R_ticket)
 
 
 def _missed_installment(sim: Sim, P: np.ndarray, month0: np.ndarray, new_business: np.ndarray, u: np.ndarray):
@@ -2148,7 +2161,8 @@ def _schedule_events(sim: Sim, P: np.ndarray, s_all: np.ndarray, x_pol: np.ndarr
     h_leave = np.where(role == 3, np.interp(age, C.CHILD_LEAVE_AGE_KNOTS, C.CHILD_LEAVE_RATE) * (age >= 18),
                        np.where(role == 2, C.OTHER_ADULT_LEAVE_RATE, 0.0))
     h_div = np.where((role == 1) & ni_married, C.DIVORCE_RATE, 0.0)
-    h_death = np.where(age >= C.MORTALITY_AGE_KNOTS[0], np.interp(age, C.MORTALITY_AGE_KNOTS, C.MORTALITY_RATE), 0.0)
+    h_death = np.where(age >= C.MORTALITY_AGE_KNOTS[0], np.interp(age, C.MORTALITY_AGE_KNOTS, C.MORTALITY_RATE), 0.0) \
+        * np.where(drv.male.to_numpy()[D], C.MORTALITY_BY_SEX["M"], C.MORTALITY_BY_SEX["F"])
     h = h_leave + h_div + h_death
     u = R.random(len(D)) * h
     code = np.where(u < h_leave, np.where(role == 3, 1, 2), np.where(u < h_leave + h_div, 3, 4))
@@ -2353,7 +2367,8 @@ def _apply_events(sim: Sim, T: Term, due: pd.DataFrame) -> dict:
             ages, probs = zip(*C.TEEN_LICENCE_AGE_P.items())
             age = R.choice(ages, len(e), p=probs) + R.random(len(e)) * 0.95
             # each parent on the policy was at least 18 when the child was born
-            age = np.minimum(age, (day - _youngest_parent_dob(sim, pol)) / 365.25 - 18)
+            oldest = (day - _youngest_parent_dob(sim, pol)) / 365.25 - 18
+            age = _clear_of_household(sim, pol, day, np.minimum(age, oldest), np.minimum(oldest, max(ages) + 0.95))
             ok = age >= 16
             if ok.any():
                 kids = _new_drivers(sim, pol[ok], day[ok], role=3, age=age[ok], male=R.random(ok.sum()) < 0.5,
@@ -2462,6 +2477,19 @@ def _driver_for_car(sim: Sim, pol: int, assigned: np.ndarray, day: int = None) -
     return who, extra
 
 
+def _clear_of_household(sim: Sim, pol, day, age, oldest) -> np.ndarray:
+    """The ages on `day` of newly licensed children, clear of every child who is or has been on their policy, excluded
+    ones included (population.clear_of_siblings). One too young to have a licence (under 16) is left as it is."""
+    drv, ex = sim.pop.drv, getattr(sim.pop, "excl", None)
+    kids = [d[["pol", "dob_day"]][d.role.to_numpy() == 3] for d in (drv, ex) if d is not None and len(d)]
+    kids = pd.concat(kids, ignore_index=True)
+    who = pd.DataFrame(dict(at=np.arange(len(pol)), pol=pol, day=day, old=np.asarray(age) >= 16)).merge(kids, on="pol")
+    who = who[who.old]
+    who["age"] = (who.day - who.dob_day - 0.5) / 365.25        # (mid-day, so a twin's birth date comes out the same)
+    who = who[(who.age >= 16) & (who.age <= oldest[who["at"].to_numpy()] + 10)]
+    return population.clear_of_siblings(sim.R, age, oldest, who["at"].to_numpy(), who.age.to_numpy())
+
+
 def _youngest_parent_dob(sim: Sim, pol) -> np.ndarray:
     """The later birth day of each policy's named insured and spouse on the policy (if any)."""
     drv = sim.pop.drv
@@ -2477,6 +2505,7 @@ def _new_drivers(sim: Sim, pol, day, role, age, male, licensed, marital) -> np.n
     drv = sim.pop.drv
     m = len(pol)
     dob = np.floor(day - age * 365.25).astype(int)
+    licensed = population.licence_office_day(cal, licensed, dob + int(16 * 365.25) + 1)
     zr = ref.zips.iloc[p["zi"][pol]]
     in_city = (zr.region == "City of Chicago").to_numpy()
     employed, commute = population.draw_commute(R, age, zr, in_city)
@@ -2538,12 +2567,18 @@ def _new_drivers(sim: Sim, pol, day, role, age, male, licensed, marital) -> np.n
     if role != 3:      # an adult joining arrives with accidents from a previous insurer
         hazard = sim.pop.zip_truth.true_crash_hazard.to_numpy()[p["zi"][pol]]
         inc.append(population.prior_accidents(R, new.assign(assigned=True), t0, day, day, hazard, cal))
-    inc = pd.concat(inc, ignore_index=True)
+        inc.append(population.prior_tickets(sim.R_ticket, inc[-1], cal))
+    _add_incidents(sim, pd.concat(inc, ignore_index=True), sim.R_conv)
+    return ids
+
+
+def _add_incidents(sim: Sim, inc: pd.DataFrame, r_conv: np.random.Generator) -> None:
+    """Add incidents (drv, day, kind, description, known_day) to the drivers' records, each violation with its court
+    date (population.conviction_days, drawn from `r_conv`)."""
     inc["pol"] = sim.pop.drv.pol.to_numpy()[inc.drv.to_numpy()]
-    inc["conviction_day"] = population.conviction_days(sim.R_conv, cal, inc)
+    inc["conviction_day"] = population.conviction_days(r_conv, sim.ref.cal, inc)
     sim.pop.incidents = pd.concat([sim.pop.incidents, inc[sim.pop.incidents.columns]], ignore_index=True)
     sim.recs.add(inc.drv, inc.day, inc.kind.map(KIND), inc.known_day, offense(inc), inc.conviction_day)
-    return ids
 
 
 def _household_surname(drv: pd.DataFrame, pol: np.ndarray, ni: np.ndarray) -> np.ndarray:
@@ -2562,8 +2597,7 @@ def _marry(sim: Sim, pol, day) -> None:
     p, R, drv = sim.st.p, sim.R, sim.pop.drv
     ni = p["ni_drv"][pol]
     ni_age = (day - drv.dob_day.to_numpy()[ni]) / 365.25
-    age = np.clip(ni_age + R.normal(0, 3.5, len(pol)), 18, 90)
-    male = ~drv.male.to_numpy()[ni] ^ (R.random(len(pol)) < 0.03)
+    male, age = population.draw_spouse(R, drv.male.to_numpy()[ni], ni_age, 90)
     # (first licensed at an age drawn as the opening population's is: population.licence_age)
     u_lic = -np.expm1(-R.exponential(0.8, len(pol)) / 0.8)
     transit = sim.ref.zips.pct_commute_transit.to_numpy()[sim.st.p["zi"][pol]]
@@ -2600,7 +2634,7 @@ def _add_vehicles(sim: Sim, pol, day, primary) -> None:
     bought_new, u_year, _ = _purchases(sim, pol, np.zeros(len(pol), dtype=bool))
     new = population.draw_vehicles(ref, R, pol, cal.year_frac(day), p["inc_rel"][pol], density,
                                    age_scale=C.FLEET_AGE["scale"], age_shape=C.FLEET_AGE["shape"],
-                                   bought_new=bought_new, day=day, u_year=u_year)
+                                   bought_new=bought_new, day=day, u_year=u_year, driver=_driver_group(sim, primary, day))
     new["true_miles"], new["reported_miles"], new["use"] = population.draw_mileage(
         R, drv.commute_miles.to_numpy()[primary], (day - dob[primary]) / 365.25, drv.employed.to_numpy()[primary], extra, in_city)
     new["parking"] = population.draw_parking(R, density, p["homeowner"][pol].astype(bool))
@@ -3032,32 +3066,40 @@ def _purchases(sim: Sim, pol: np.ndarray, lessee: np.ndarray) -> tuple[np.ndarra
     return new, U[:, 1], lessee & new & (U[:, 2] < LR["lease"])
 
 
+def _driver_group(sim: Sim, who: np.ndarray, day: np.ndarray) -> np.ndarray:
+    """The sex and age group (refdata.driver_group) of drivers `who` on `day`: whose taste in cars theirs is."""
+    drv = sim.pop.drv
+    return refdata.driver_group(drv.male.to_numpy()[who], (day - drv.dob_day.to_numpy()[who]) / 365.25)
+
+
 def _draw_replacements(sim: Sim, old: np.ndarray, day: np.ndarray) -> pd.DataFrame:
     """New vehicles replacing `old`, insured from `day`. They keep the old vehicle's driver, use and deductibles,
     unless that driver has left: then the car goes to another driver and its mileage and use are theirs. Each is
     bought new or used (_purchases): a household whose old car was on a lease (handed back, or written off) usually
-    takes a new car, leased again or financed (config.LEASE_RETURN_REPLACEMENT)."""
+    takes a new car, leased again or financed (config.LEASE_RETURN_REPLACEMENT). What it buys goes with its driver, and
+    many keep to the old car's make, body type or electric drive (population.loyal_traits)."""
     st, ref, R = sim.st, sim.ref, sim.R
     cal, v, p = ref.cal, st.v, st.p
     pol = v["pol"][old]
     lessee = v["ownership"][old] == "Leased"
     bought_new, u_year, lease_again = _purchases(sim, pol, lessee)
     density = ref.zips.population_density_sqmi.to_numpy()[p["zi"][pol]]
-    new = population.draw_vehicles(ref, R, pol, cal.year_frac(day), p["inc_rel"][pol], density,
-                                   age_scale=C.REPLACEMENT_AGE["scale"], age_shape=C.REPLACEMENT_AGE["shape"],
-                                   bought_new=bought_new, day=day, u_year=u_year)
-    for c in ("rank", "primary_drv", "extra_vehicle", "true_miles", "reported_miles", "use", "parking",
-              "coll_ded_opt", "comp_ded_opt"):
-        new[c] = v[c][old]
     # the old car's driver may have left the policy since it was written off
     drv = sim.pop.drv
-    left = np.flatnonzero(~drv.active.to_numpy()[new.primary_drv.to_numpy()])
+    primary, extra = v["primary_drv"][old].copy(), v["extra_vehicle"][old].copy()
+    left = np.flatnonzero(~drv.active.to_numpy()[primary])
     if len(left):
         assigned = drv.assigned.to_numpy().copy()
-        primary, extra = new.primary_drv.to_numpy().copy(), new.extra_vehicle.to_numpy().copy()
         for i in left:
             primary[i], extra[i] = _driver_for_car(sim, pol[i], assigned, day[i])
-        new["primary_drv"], new["extra_vehicle"] = primary, extra
+    keep = population.loyal_traits(ref, R if getattr(sim, "R_loyal", None) is None else sim.R_loyal, v["model_idx"][old], bought_new)
+    new = population.draw_vehicles(ref, R, pol, cal.year_frac(day), p["inc_rel"][pol], density,
+                                   age_scale=C.REPLACEMENT_AGE["scale"], age_shape=C.REPLACEMENT_AGE["shape"],
+                                   bought_new=bought_new, day=day, u_year=u_year, driver=_driver_group(sim, primary, day), keep=keep)
+    for c in ("rank", "true_miles", "reported_miles", "use", "parking", "coll_ded_opt", "comp_ded_opt"):
+        new[c] = v[c][old]
+    new["primary_drv"], new["extra_vehicle"] = primary, extra
+    if len(left):
         zi = p["zi"][pol[left]]
         miles, reported, use = population.draw_mileage(
             R, drv.commute_miles.to_numpy()[primary[left]], (day[left] - drv.dob_day.to_numpy()[primary[left]]) / 365.25,

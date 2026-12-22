@@ -71,7 +71,7 @@ class BillingReplayTest(unittest.TestCase):
         n = 60
         plan = np.arange(n) % 3                                         # paid in full, monthly bank draft, monthly bill
         self.pol = pd.DataFrame(dict(pay_plan=plan, term_months=6, dom=12, channel=1 + (np.arange(n) // 3) % 2,
-                                     stab=np.where(np.arange(n) % 2 == 0, -3.0, 0.5)))
+                                     stab=np.where(np.arange(n) % 2 == 0, -3.0, 0.5), ni_age=50.0))
         self.terms = pd.DataFrame(dict(term=np.arange(n), pol=np.arange(n), s=self.S, e=self.E, offer_day=self.S - 35,
                                        new_business=False, month0=12, missed_installment=-1, cancel_reason=""))
         renew = pd.DataFrame(dict(term=np.arange(n), kind="Renewal", day=self.S, processed=self.S, amount=600.0))

@@ -141,7 +141,7 @@ class CommunicationsTest(unittest.TestCase):
         notices = notices if notices is not None else pd.DataFrame({"term": [], "day": [], "purpose": []})
         cfg = C.Config(seed=CommunicationsTest.seed(paperless))
         D = lambda d: pd.Series(CAL.date(np.asarray(d))).astype(str).to_numpy()
-        out = tables._communications(cfg, CAL, pd.DataFrame({"pol": [0]}), terms, rows, empty, cg, None, offers, notices,
+        out = tables._communications(cfg, CAL, pd.DataFrame({"pol": [0], "ni_age": [50.0]}), terms, rows, empty, cg, None, offers, notices,
                                      D, lambda p: np.asarray(p) + 1)
         return out.assign(day=[int((np.datetime64(d) - CAL.start).astype(int)) for d in out.contact_date])
 
@@ -149,7 +149,7 @@ class CommunicationsTest(unittest.TestCase):
     def seed(paperless: bool) -> int:
         """A seed whose one household takes its mail on paper (or by email)."""
         from autoins.refdata import keyed
-        return next(k for k in range(1, 100) if (keyed(k, "communications:paperless", 0) < 0.62) == paperless)
+        return next(k for k in range(1, 100) if (keyed(k, "communications:paperless", 0) < 0.60) == paperless)
 
     def weekday(self, want: int, after: int) -> int:
         d = after

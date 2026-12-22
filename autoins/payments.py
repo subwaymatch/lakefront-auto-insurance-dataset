@@ -440,12 +440,13 @@ def claimant_person(claim_id: np.ndarray, cvg: np.ndarray, claimant: np.ndarray)
     injury claimant is one person by their number within the claim (truth.number_claimants: the insured car's people
     first, so a driver's medical payments and uninsured motorist claims share one, and bodily injury claimants after
     them); the owner of the other property, paid under property damage liability, is the claim's first bodily injury
-    claimant when there is one (the other driver), else a person of their own. People outside the car (bodily injury,
-    property damage) are never one of the car's own."""
+    claimant when there is one (the other driver), else a person of their own, and the owner of a second damaged car
+    (property damage claimant 2) always is. People outside the car (bodily injury, property damage) are never one of
+    the car's own."""
     num = np.asarray(claimant).astype(np.int64)
     bi, pd_ = cvg == "BI", cvg == "PD"
     first_bi = pd.Series(num[bi]).groupby(np.asarray(claim_id)[bi]).min()
-    num = np.where(pd_, first_bi.reindex(claim_id).fillna(0).to_numpy().astype(np.int64), num)
+    num = np.where(pd_, np.where(num > 1, -num, first_bi.reindex(claim_id).fillna(0).to_numpy().astype(np.int64)), num)
     side = np.isin(cvg, ["BI", "PD"]).astype(np.int64)
     return pd.MultiIndex.from_arrays([np.asarray(claim_id), side, num]).factorize()[0]
 
@@ -456,6 +457,27 @@ def claimant_person(claim_id: np.ndarray, cvg: np.ndarray, claimant: np.ndarray)
 # year, so the claimants do not age as the extract goes on.
 CLAIMANT_AGE_BANDS = {(16, 21): 0.09, (21, 25): 0.09, (25, 35): 0.21, (35, 45): 0.17, (45, 55): 0.15, (55, 65): 0.14,
                       (65, 75): 0.10, (75, 90): 0.05}
+
+
+def claimant_homes(ref, zi, u) -> np.ndarray:
+    """The home ZIP index of the driver of the other car in crashes of insureds living in ZIP `zi`, for uniform draws u
+    (n by 2): the same ZIP code now and then, else one about as far away as the homes of two drivers who crash are
+    (config.CLAIMANT_HOME_MILES), likelier the more people live there."""
+    zi, u = np.asarray(zi, dtype=np.int64), np.asarray(u, dtype=float)
+    if len(zi) == 0:
+        return zi
+    lat, lon, people = (ref.zips[k].to_numpy(dtype=float) for k in ("lat", "lon", "population"))
+    miles = 69 * np.hypot(lat[:, None] - lat[None, :], (lon[:, None] - lon[None, :]) * 0.745)
+    near = np.argsort(miles, axis=1, kind="stable")
+    within = np.cumsum(people[near], axis=1)
+    R = C.CLAIMANT_HOME_RADIUS
+    radius = np.array([np.interp(R["people"], within[i], miles[i, near[i]]) for i in range(len(lat))])
+    far = np.interp(u[:, 0], C.CLAIMANT_HOME_SHARE, C.CLAIMANT_HOME_MILES) * (radius[zi] / R["city_miles"]) ** R["power"]
+    w = people[None, :] * np.exp(-np.abs(miles[zi] - far[:, None]) / (0.5 + 0.15 * far[:, None])) + 1e-9
+    w[np.arange(len(zi)), zi] = 0.0
+    cw = np.cumsum(w, axis=1)
+    pick = (u[:, 1:2] * cw[:, -1:] >= cw).sum(axis=1).clip(0, len(lat) - 1)
+    return np.where(u[:, 0] < C.CLAIMANT_HOME_SHARE[0], zi, pick)
 
 
 def claimant_age(u) -> np.ndarray:
@@ -580,6 +602,20 @@ def details(cfg: C.Config, cal, ref, pays: pd.DataFrame, feats: pd.DataFrame, cl
     n_who = who.max() + 1 if nF else 0
     first_zi = np.zeros(n_who, dtype=np.int64)
     first_zi[who] = zi
+    # the people in the other cars live somewhere else: the other driver wherever claimant_homes puts them, and the
+    # others hurt mostly with them. (The insured car's own occupants, and the owners of a fence or a wall the car ran
+    # into, live near the insured.)
+    other = np.zeros(n_who, dtype=bool)
+    other[who[np.isin(cvg, ["BI", "PD"]) & (peril != "AF_SV")]] = True
+    on_claim = np.zeros(n_who, dtype=np.int64)
+    on_claim[who] = f.claim_id.to_numpy()
+    o = np.flatnonzero(other)
+    u = stream(cfg.seed, "claimant homes").random((n_who, 3))[o]
+    home = claimant_homes(ref, first_zi[o], u[:, :2])
+    lead = pd.Series(home).groupby(on_claim[o]).transform("first").to_numpy() if len(o) else home
+    alone = np.zeros(n_who, dtype=bool)
+    alone[who[(cvg == "PD") & (f.claimant.to_numpy() > 1)]] = True          # (a second other car has its own driver)
+    first_zi[o] = np.where(~alone[o] & (u[:, 2] < C.CLAIMANT_SAME_HOME_P), lead, home)
     # born so many years before their first loss here (CLAIMANT_AGE_BANDS), so the claimants are as old in every year
     # of the extract. (The draw that used to give a fixed range of birth years is still made, so the draws after it
     # are the same.)

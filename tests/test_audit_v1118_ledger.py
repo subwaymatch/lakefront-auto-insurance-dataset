@@ -236,10 +236,11 @@ class GeneratedBookTest(unittest.TestCase):
         staff = "the claims department's salaries and benefits are an adjusting expense each month"
         capital = "Lakefront Mutual pays capital into a company it owns when a quarter end finds it"
         carried = "Lakefront Mutual carries the companies it owns at their surplus at every month end"
+        owned = int(self.contributions(gl)["company_id"].iloc[0])        # a company paid capital in this book
         for got, label in ((self.lean_fails(gl_journal=off("Claims staff expenses", 1, 5120, 1000, 10.0)), staff),
                            (self.lean_fails(employee=emp.drop(emp.index[3])), staff),
                            (self.lean_fails(employee=emp.assign(job_title=emp["job_title"].replace("Claims Adjuster", "Claims Manager"))), staff),
-                           (self.lean_fails(gl_journal=off("Capital contribution", 3, 1000, 3010, 100_000.0)), capital),
+                           (self.lean_fails(gl_journal=off("Capital contribution", owned, 1000, 3010, 100_000.0)), capital),
                            (self.lean_fails(gl_journal=off("Change in carrying value of affiliates", 2, 1400, 3020, 10.0)), carried)):
             self.assertTrue(any(f.startswith(label) for f in got), (label, got))
         # a contribution paid a month late

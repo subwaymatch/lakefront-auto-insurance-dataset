@@ -1,18 +1,28 @@
 #!/usr/bin/env python3
-"""Build the calendar reference files from City of Chicago daily crash and vehicle-theft counts.
+"""Build the calendar reference files from City of Chicago crash records and vehicle-theft counts.
 
     python scripts/fetch_public_data.py --only calendar
+    python scripts/fetch_public_data.py --only drivers
     python scripts/build_calendar_reference.py
 
-Writes two small files the generator reads, so the simulated calendar has real days in it:
+Writes three small files the generator reads, so the simulated calendar has real days and hours in it:
 
   reference/daily_index.csv   one row per day: that day's count of crashes, and of vehicle thefts, relative to
                               the average day of its month. Weekends, holidays, snow days and quiet days are
                               all in it. Monthly seasonality and the year-to-year trend stay where they were
                               (reference/month_seasonality.csv, reference/year_indices.csv): dividing by the
                               month's average takes them out of this file.
-  reference/hour_of_day.csv   share of crashes, and of vehicle thefts, by hour for each day of the week
-                              (0 = Monday), used for the time of day of a loss.
+  reference/hour_of_day.csv   share by hour, for each day of the week (0 = Monday), of vehicle thefts and of four
+                              kinds of crash, used for the time of day of a loss: `crash`, between moving cars;
+                              `crash_at_fault`, those from the side of the driver who caused one, which adds the
+                              parked cars drivers hit; `crash_single`, one car into a fixed object or overturned;
+                              and `crash_parked`, from the side of the parked car's owner.
+  reference/crash_hour_by_driver.csv
+                              for the first three kinds, how much more or less often a driver of each sex and age
+                              band crashes in each hour than all drivers do: the young crash late at night, above
+                              all on their own, and the old in the middle of the day.
+
+The hours of a driver's crash are those of drivers whose sex and age the police recorded, who stayed or were found.
 
 The last days of each download are dropped: reports for them are still arriving.
 """
@@ -21,9 +31,17 @@ from __future__ import annotations
 import argparse
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 
+from build_driver_vehicle_reference import AGE_FROM, AGE_TO, YEARS, cells
+
 INCOMPLETE_DAYS = 21          # police reports are filed for some weeks after the event
+SINGLE = ["FIXED OBJECT", "OVERTURNED", "OTHER NONCOLLISION", "OTHER OBJECT"]
+MULTI = ["REAR END", "SIDESWIPE SAME DIRECTION", "SIDESWIPE OPPOSITE DIRECTION", "TURNING", "ANGLE", "HEAD ON", "REAR TO FRONT",
+         "REAR TO SIDE", "REAR TO REAR"]
+PARKED = "PARKED MOTOR VEHICLE"
+SHRINK = 25                   # drivers' worth of all drivers' pattern each driver group's hour starts with
 
 
 def daily(path: Path) -> pd.Series:
@@ -36,12 +54,54 @@ def daily(path: Path) -> pd.Series:
     return (s / s.groupby(s.index.to_period("M")).transform("mean")).round(4)
 
 
-def hourly(path: Path, day_col: str, sunday: int) -> pd.DataFrame:
-    """Share by hour within each weekday. `sunday` is the source's code for Sunday (the next six follow)."""
-    d = pd.read_csv(path).rename(columns={day_col: "d", "crash_hour": "hour"})
-    d["weekday"] = (d["d"] - sunday + 6) % 7                 # 0 = Monday
-    d["share"] = (d["n"] / d.groupby("weekday")["n"].transform("sum")).round(5)
+def hourly(d: pd.DataFrame) -> pd.DataFrame:
+    """Share by hour within each weekday, from counts `n` by weekday and hour."""
+    d = d.assign(share=(d["n"] / d.groupby("weekday")["n"].transform("sum")).round(5))
     return d[["weekday", "hour", "share"]].sort_values(["weekday", "hour"])
+
+
+def theft_hours(path: Path) -> pd.DataFrame:
+    d = pd.read_csv(path)
+    return hourly(d.assign(weekday=(d["dow"] + 6) % 7))      # the source's 0 is Sunday
+
+
+def crash_drivers(cache: Path) -> pd.DataFrame:
+    """Drivers in crashes of each kind (a crash can be of two), with the crash's weekday and hour, the driver's group
+    (their column in the driver files) and a weight: a crash between moving cars has one driver at fault, so each of
+    its drivers counts for their share of one among the at-fault. `crash_parked` has one row for each parked car hit,
+    whether or not the driver was found."""
+    out, parked = [], []
+    for y in YEARS:
+        c = pd.read_csv(cache / f"chi_crashes_{y}.csv", parse_dates=["crash_date"])
+        v = pd.read_csv(cache / f"chi_crash_cars_{y}.csv", usecols=["crash_record_id"])
+        p = pd.read_csv(cache / f"chi_crash_drivers_{y}.csv", usecols=["crash_record_id", "sex", "age"], dtype={"sex": str})
+        cars = v.groupby("crash_record_id").size().reindex(c.crash_record_id).fillna(0).to_numpy()
+        c["kind"] = np.select([c.first_crash_type.isin(SINGLE) & (cars <= 1), c.first_crash_type.isin(MULTI), c.first_crash_type == PARKED],
+                              ["crash_single", "crash", "crash_parked"], "")
+        p = p[p.sex.isin(["M", "F"]) & p.age.between(AGE_FROM[0], AGE_TO)]
+        out.append(p.merge(c[c.kind != ""], on="crash_record_id"))
+        parked.append(c[c.kind == "crash_parked"])
+    d, parked = pd.concat(out, ignore_index=True), pd.concat(parked, ignore_index=True)
+    for x in (d, parked):
+        x["weekday"], x["hour"] = x.crash_date.dt.dayofweek, x.crash_date.dt.hour
+    d["cell"] = np.where(d.sex == "M", 0, len(AGE_FROM)) + np.searchsorted(AGE_FROM, d.age.to_numpy(), side="right") - 1
+    d["n"] = 1.0
+    fault = d[d.kind.isin(["crash", "crash_parked"])].copy()
+    fault["n"] = 1 / fault.groupby("crash_record_id").n.transform("sum")
+    return pd.concat([d[d.kind != "crash_parked"], fault.assign(kind="crash_at_fault"), parked.assign(cell=-1, n=1.0)],
+                     ignore_index=True)[["kind", "weekday", "hour", "cell", "n"]]
+
+
+def hour_by_driver(d: pd.DataFrame) -> pd.DataFrame:
+    """For each kind of crash, driver group and hour: the group's share of its crashes in that hour over all drivers'."""
+    rows = []
+    for kind, g in d[d.kind != "crash_parked"].groupby("kind"):
+        t = g.pivot_table(index="cell", columns="hour", values="n", aggfunc="sum", fill_value=0).reindex(index=range(len(cells())), columns=range(24), fill_value=0)
+        share = t.sum(axis=0) / t.to_numpy().sum()
+        expected = np.outer(t.sum(axis=1), share)
+        lift = (t + SHRINK * share) / (expected + SHRINK * share.to_numpy()[None, :])
+        rows += [dict(group=kind, sex=cells()[i][0], age_band=cells()[i][2:], hour=h, lift=round(lift.at[i, h], 3)) for i in t.index for h in range(24)]
+    return pd.DataFrame(rows)
 
 
 def main() -> None:
@@ -53,9 +113,14 @@ def main() -> None:
                         "theft_index": daily(a.cache / "chi_theft_by_day.csv")}).dropna()
     idx.index.name = "date"
     idx.to_csv(a.out / "daily_index.csv", lineterminator="\n", date_format="%Y-%m-%d")
-    hours = pd.concat([hourly(a.cache / "chi_crashes_by_weekday_hour.csv", "crash_day_of_week", 1).assign(group="crash"),
-                       hourly(a.cache / "chi_theft_by_weekday_hour.csv", "dow", 0).assign(group="theft")])
+    drivers = crash_drivers(a.cache)
+    kinds = [hourly(g.groupby(["weekday", "hour"]).n.sum().reset_index()).assign(group=k) for k, g in drivers.groupby("kind")]
+    hours = pd.concat([*kinds, theft_hours(a.cache / "chi_theft_by_weekday_hour.csv").assign(group="theft")])
     hours[["group", "weekday", "hour", "share"]].to_csv(a.out / "hour_of_day.csv", index=False, lineterminator="\n")
+    hour_by_driver(drivers).to_csv(a.out / "crash_hour_by_driver.csv", index=False, lineterminator="\n")
+    night = drivers.assign(night=(drivers.hour >= 21) | (drivers.hour < 5))
+    print("crashes from 9 PM to 5 AM, by kind: " + ", ".join(
+        f"{k} {np.average(g.night, weights=g.n):.1%} of {g.n.sum():,.0f}" for k, g in night.groupby("kind")))
     wd = idx.groupby(idx.index.dayofweek).mean().round(3)
     print(f"daily_index.csv: {len(idx):,} days, {idx.index.min().date()} to {idx.index.max().date()}")
     print("average index by weekday (0 = Monday):\n" + wd.to_string())

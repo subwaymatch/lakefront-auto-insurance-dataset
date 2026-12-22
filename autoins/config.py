@@ -141,6 +141,27 @@ NEW_PURCHASE = dict(p=0.22, income=0.6, low=0.05, high=0.70, launch_share=0.35, 
 # loan or lease are those of any car bought new (population.new_model_year, equip_cars).
 NEW_BUSINESS_NEW_CAR = dict(p=0.05, income=0.6, low=0.01, high=0.15)
 REPLACEMENT_AGE = dict(shape=2.5, scale=3.8)   # age of a used vehicle bought as a replacement (gamma, years)
+# Who drives which car. A car's make, model and age go with its main driver's sex and age: each model's weight is
+# multiplied by how much more or less often drivers of that sex and age band drive it, and the car's age by how old
+# their cars are, relative to all drivers of cars of the same model years (ANCHORED: 590,000 drivers of privately used
+# cars in Chicago's 2021-2025 crash records, scripts/build_driver_vehicle_reference.py; reference/
+# driver_vehicle_affinity.csv and driver_car_age.csv). Men drive most of the pickups, muscle cars and full-size SUVs,
+# women most of the small and midsize crossovers; the young drive compact sedans, the old Buicks and Lexuses.
+# A household's income already makes the cars of the young and the old older (population.draw_vehicles), and new-business
+# households are younger and drive older cars, so the age tilt is adjusted by age band to leave each band's cars as old,
+# against the book's, as the reference has them (CAR_AGE_BAND_ADJUST, TUNED; by refdata.DRIVER_BANDS).
+CAR_AGE_BAND_ADJUST = (1.12, 0.94, 0.90, 0.97, 1.03, 1.04, 1.03, 1.06)
+#
+# What a household buying a replacement keeps of the car it replaces (population.loyal_traits): the chance it looks
+# only at electric cars (if the old one was), only at its make, only at its body type, by whether the new car is bought
+# new or used; otherwise it chooses as anyone like it would, so some return to the make or the body type by chance and
+# the shares seen are higher. TUNED to these shares: of replaced cars, about 20% of used buyers and 40% of new buyers
+# take the same make again (Cox Automotive: 18% of used and 34% of new buyers bought the make they replaced; CarMax:
+# one in five trade-ins, steady since 2017; S&P Global Mobility: 51.6% of households back in the market for a new car
+# in 2024 bought a make they already had in the garage, which counts more than the car replaced); two-thirds of
+# electric owners who buy new stay electric (S&P Global Mobility, 2024: 68%); and body type at least as often as the
+# make (S&P: about three in four SUV households and half of pickup households; CarMax: 47.5% of sedan trade-ins).
+REPLACEMENT_LOYALTY = {"electric": dict(new=0.65, used=0.35), "make": dict(new=0.36, used=0.13), "body": dict(new=0.40, used=0.35)}
 # A household handing a leased car back (at the lease's end or before, as a trade) or losing it in a total loss
 # usually takes another new car, and leases again about half the time, financing it otherwise. S&P Global Mobility
 # found nearly half of lease returnees leased again in 2019, falling to 28% in 2022 when lease deals were scarce;
@@ -218,6 +239,33 @@ TAKES_CAR_P = {"child": 0.55, "other": 0.70, "divorce": 0.80, "death": 0.0}   # 
 # Annual mortality, 2024: 1.77% at 65-74, 4.26% at 75-84, 13.8% at 85+ (CDC NCHS Data Brief 548)
 MORTALITY_AGE_KNOTS = [65, 70, 80, 90, 95]
 MORTALITY_RATE = [0.012, 0.0177, 0.0426, 0.138, 0.22]
+# ... times this by sex, which gives life expectancies at 65 of 18.3 years for men and 20.9 for women (ANCHORED: 18.4 and
+# 20.8 in 2024, the same data brief): most of those widowed are women
+MORTALITY_BY_SEX = {"M": 1.15, "F": 0.85}
+# Couples. A husband is 2.2 years older than his wife on average, and most couples are close in age with a long tail of
+# wider gaps: (weight, mean, standard deviation) of the husband's age less the wife's, in two groups (ANCHORED: Pew
+# Research Center on 2022 American Community Survey data: 2.2 years apart on average, 51% within two years, 40% with the
+# husband three or more years older, 10% with the wife three or more years older).
+COUPLE_AGE_GAP = ((0.70, 1.0, 2.4), (0.30, 5.0, 6.5))
+SAME_SEX_COUPLES = 0.013              # of married couples (ANCHORED: 1.3% in 2023, Pew Research Center on Census data)
+# The marital status of an unmarried adult by sex and age: the shares divorced ("D") and widowed ("W"), the rest never
+# married ("S"). ANCHORED: American Community Survey 2020-2024, table B12002, the seven counties together.
+UNMARRIED_STATUS_AGE = (22, 27.5, 32.5, 37.5, 42.5, 47.5, 52.5, 57.5, 62.5, 70, 80, 89)
+UNMARRIED_STATUS = {
+    "M": dict(D=(0.002, 0.013, 0.048, 0.125, 0.211, 0.310, 0.385, 0.417, 0.427, 0.420, 0.305, 0.126),
+              W=(0.000, 0.002, 0.001, 0.003, 0.009, 0.013, 0.031, 0.058, 0.083, 0.198, 0.452, 0.739)),
+    "F": dict(D=(0.003, 0.018, 0.077, 0.176, 0.260, 0.386, 0.429, 0.449, 0.437, 0.396, 0.257, 0.128),
+              W=(0.000, 0.002, 0.005, 0.011, 0.023, 0.046, 0.069, 0.134, 0.197, 0.358, 0.619, 0.795))}
+# An unmarried named insured is a man this often, by age: about half until the mid-fifties, then fewer, as women outlive
+# their husbands (ANCHORED to the same table's men among the unmarried, 47% at 55, 37% at 70, 28% at 80, 23% past 85,
+# raised a little because older women are less often drivers: ASSUMED).
+UNMARRIED_MALE_AGE, UNMARRIED_MALE = (50, 60, 70, 80, 90), (0.50, 0.46, 0.40, 0.34, 0.31)
+# Children of one household are born at least this many years apart, or are twins (ASSUMED: about ten months at the
+# least; twins are 3.0% to 3.1% of US births, CDC NCHS FastStats for 2023 and 2024, and more than that of the pairs who
+# are both of driving age at home)
+SIBLING_MIN_GAP, TWIN_P = 0.85, 0.04
+OTHER_ADULT_FAMILY_P = 0.30           # another adult on an unmarried person's policy is family and shares the surname
+                                      # (ASSUMED; the others are partners and housemates)
 # Age at which a newly licensed teenager joins: 26% of 16-year-olds, 44% of 17s and 60% of 18s hold a
 # licence (FHWA Highway Statistics 2024, table DL-20), so many teenagers license after 16.
 TEEN_LICENCE_AGE_P = {16: 0.35, 17: 0.24, 18: 0.21, 19: 0.11, 20: 0.09}
@@ -376,6 +424,10 @@ DAY_WEIGHTS = {
 }
 FIRST_OF_MONTH_WEIGHT = 3.0          # policies are more often written to start on the 1st
 ENDORSEMENT_SAME_DAY_P = 0.60        # changes keyed the day they take effect (else a few days later: backdated)
+# The share of households taking their notices by email, by the named insured's age, in the middle of the period, and
+# how much it rises each year as more sign up (ASSUMED: no public figure for auto insurers; about six in ten overall)
+PAPERLESS_AGE_KNOTS, PAPERLESS_BY_AGE = [25, 40, 50, 60, 70, 80], [0.80, 0.74, 0.67, 0.58, 0.45, 0.32]
+PAPERLESS_YEAR, PAPERLESS_PER_YEAR = 2023.5, 0.02
 LOSS_MINUTE_HEAPING = {0: 0.22, 30: 0.14, 15: 0.06, 45: 0.06}   # reported loss times bunch on round minutes
 
 # When information reaches the insurer (ASSUMED). Every rating, underwriting and renewal decision uses
@@ -384,6 +436,9 @@ RENEWAL_OFFER_LEAD_DAYS = (30, 45)   # renewal offers are rated and mailed this 
 OPENING_CAR_HELD_YEARS = 4.0         # cars on policies renewing at the start: mean years on the policy before the
                                      # first rating in the extract, cut at the policy's inception (ASSUMED)
 NEW_BUSINESS_QUOTE_LEAD_DAYS = (0, 14)
+# Most shoppers want cover soon: a quote (or an earlier version of one, before the version that replaced it) is this
+# much rarer with each day of lead: exp(-days / this), on top of the days the channel is open (ASSUMED)
+QUOTE_LEAD_DECAY_DAYS = 7.0
 MVR_POSTING_LAG = dict(min_days=14, shape=2.0, scale=25.0)   # violation date to conviction on the driving record (mean ~64)
 PRIOR_CARRIER_REPORT_LAG = dict(min_days=7, mean=30.0)        # accident date to appearing on the claims-history report
 
@@ -782,6 +837,18 @@ SETTLEMENT_EXACT_P = 0.125
 # Claim propensities (ASSUMED unless noted)
 P_PD_GIVEN_AF_MV = 0.96
 P_PD_GIVEN_AF_SV = 0.15
+# Some crashes take in a second other car (ANCHORED: 6.5% of Chicago's crashes between moving cars in 2021-2025 have three
+# or more: City of Chicago Traffic Crashes): its owner claims under the same property damage limit, for a lighter hit (its
+# damage against the first car's, ASSUMED). More cars than that are not modeled.
+THIRD_CAR_P, THIRD_CAR_DAMAGE = 0.065, 0.75
+# Where the people in the other cars live: miles between the homes of the two drivers of a crash, by cumulative share
+# (ANCHORED: drivers living in the city and the drivers they crashed with, Chicago 2023-2024; the first point is the share
+# living in the same ZIP code). Farther where people live farther apart: times the square root of the radius that holds
+# 250,000 people, against the city's 2.6 miles (ASSUMED).
+CLAIMANT_HOME_SHARE = (0.147, 0.25, 0.50, 0.75, 0.90, 0.95, 1.0)
+CLAIMANT_HOME_MILES = (0.8, 2.4, 4.6, 9.2, 16.8, 23.2, 40.0)
+CLAIMANT_HOME_RADIUS = dict(people=250_000, city_miles=2.6, power=0.5)
+CLAIMANT_SAME_HOME_P = 0.70           # another person hurt in the crash rode with the first, and lives in their ZIP code (ASSUMED)
 P_BI_GIVEN_AF_MV = 0.26            # TUNED; scaled by ZIP below
 P_BI_GIVEN_AF_SV = 0.03
 BI_TERRITORY_EXPONENT = 0.6         # injury claims are more common per crash in high-hazard ZIPs
@@ -871,8 +938,8 @@ CHARGEABLE_POSTING_DAYS = 1         # the claim goes on the driver's record this
 # --------------------------------------------------------------------------
 # Driver record (ASSUMED rates; tuned so ~84% of drivers have no violation in 3 years)
 # --------------------------------------------------------------------------
-VIOLATION_RATE = 0.064              # minor moving violations per driver-year for a reference driver
-MAJOR_VIOLATION_RATE = 0.0035
+VIOLATION_RATE = 0.060              # minor moving violations per driver-year for a reference driver
+MAJOR_VIOLATION_RATE = 0.0029
 VIOLATION_LATENT_EXPONENT = 0.8     # how strongly violations follow the latent risk
 MINOR_VIOLATIONS = ["Speeding 1-14 mph over", "Speeding 15-25 mph over", "Disobeyed traffic signal",
                     "Disobeyed stop sign", "Improper lane usage", "Following too closely",
@@ -880,7 +947,29 @@ MINOR_VIOLATIONS = ["Speeding 1-14 mph over", "Speeding 15-25 mph over", "Disobe
 MINOR_VIOLATION_P = [0.34, 0.16, 0.12, 0.10, 0.09, 0.05, 0.08, 0.06]
 MAJOR_VIOLATIONS = ["DUI", "Reckless driving", "Driving while suspended", "Speeding 26+ mph over",
                     "Leaving the scene"]
-MAJOR_VIOLATION_P = [0.40, 0.18, 0.17, 0.17, 0.08]
+# (no one is convicted of leaving the scene without a crash: those come only from CRASH_TICKET_MAJOR_MIX)
+MAJOR_VIOLATION_P = [0.43, 0.20, 0.185, 0.185, 0.0]
+# Tickets at crashes. When the police write up a crash, they cite about a third of the drivers whose driving caused it
+# (ANCHORED: 32.2% of crash-involved drivers with a contributing driver action were cited for a moving violation, New
+# Jersey 2010-2011: Curry et al. 2014), and about half of those end as a conviction on the driving record an insurer
+# sees (ASSUMED: in Illinois a driver without a recent ticket usually gets court supervision, which is no conviction). So
+# an at-fault claim with a police report brings a conviction this often, dated the day of the crash, whether or not the
+# claim is ever chargeable; `reported` is the chance a crash insured elsewhere had a report. The rest of a driver's
+# convictions (the rates above, lowered to make room: TUNED to the same total) come from stops with no crash.
+CRASH_TICKET = dict(cited=0.32, convicted=0.50, reported=0.65)
+# Which conviction, by kind of crash. Minor ones follow the driver actions Chicago's police record in crashes between
+# cars and in single-car ones (ANCHORED: City of Chicago Traffic Crashes - People, 2023-2024: failing to yield 32%,
+# following too closely 18%, improper lane changes, passing and turns 27% between cars; too fast for conditions 27% in
+# single-car ones, over-correcting and turning 23%). How many are major, and which, is ASSUMED: drinking behind a good
+# part of single-car crashes, a driver who fled behind some of the others.
+CRASH_TICKET_MAJOR_P = {"AF_MV": 0.10, "AF_SV": 0.35}
+CRASH_TICKET_MINOR_MIX = {"AF_MV": [0.04, 0.02, 0.05, 0.03, 0.28, 0.20, 0.02, 0.36],         # as MINOR_VIOLATIONS
+                          "AF_SV": [0.25, 0.20, 0.03, 0.02, 0.43, 0.00, 0.05, 0.02]}
+CRASH_TICKET_MAJOR_MIX = {"AF_MV": [0.30, 0.20, 0.15, 0.05, 0.30], "AF_SV": [0.55, 0.20, 0.07, 0.08, 0.10]}   # MAJOR_VIOLATIONS
+# A crash that ends in a DUI is this many times likelier in the hours from 9 PM to 5 AM than the driver's others
+# (ANCHORED: NHTSA's Traffic Safety Facts find drivers in fatal crashes about three times as often alcohol-impaired at
+# night, 6 PM to 6 AM, as by day: 2.8 times in 2021, 3.1 in 2020, 3.5 in 2015; its night is longer than this one)
+DUI_NIGHT_FACTOR = 3.0
 LOOKBACK_DAYS = 3 * 365
 
 # --------------------------------------------------------------------------
@@ -902,8 +991,8 @@ COMP_CAT_LOAD = 1.16                # catastrophe provision in comprehensive rat
 # FULL_CREDIBILITY_CLAIMS (the count within 5% of its expected value 90% of the time) times 1 + CV^2 for pure
 # premium (Mahler and Dean, "Credibility", Foundations of Casualty Actuarial Science, 2001). The rest, 1 - Z,
 # comes from the complement: a bureau relativity, here the relativity the true costs indicate off by a random
-# BUREAU_ERROR (lognormal sigma), since an industry book is not this book. The overall rate level is set from
-# the whole book's experience.
+# BUREAU_ERROR (lognormal sigma), since an industry book is not this book. Each coverage's rate level is set from
+# the whole book's experience, and all of them are then balanced so that the plan as a whole meets TARGET_LOSS_RATIO.
 EXPERIENCE_YEARS = 3
 EXPERIENCE_SEVERITY = {"BI": (25_000, 1.5), "PD": (6_500, 1.0), "UM": (25_000, 1.5), "MED": (4_000, 1.3),
                        "COLL": (6_300, 1.0), "COMP": (2_800, 1.5), "RENT": (800, 0.6), "TOW": (120, 0.5),

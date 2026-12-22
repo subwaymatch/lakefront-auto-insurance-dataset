@@ -11,7 +11,7 @@ import numpy as np
 import pandas as pd
 
 from . import config as C
-from . import names, truth
+from . import names, refdata, truth
 from . import market
 from .refdata import Reference, day_weight, stream
 
@@ -291,7 +291,10 @@ def build(cfg: C.Config, ref: Reference, tag: str = "", channel_w=None, shoppers
     parts = []
     parts.append(pd.DataFrame(dict(pol=np.arange(n), role=0, age=ni_age)))
     s_idx = np.flatnonzero(spouse)
-    sp_age = np.clip(ni_age[s_idx] + r.normal(0, 3.5, len(s_idx)), 18, 92)
+    # the named insured of a couple is the husband six times in ten; an unmarried one a man half the time, less when old
+    rs = stream(cfg.seed, "couples" + tag)
+    ni_male = r.random(n) < np.where(married, 0.60, np.interp(ni_age, C.UNMARRIED_MALE_AGE, C.UNMARRIED_MALE))
+    sp_male, sp_age = draw_spouse(rs, ni_male[s_idx], ni_age[s_idx], 92)
     parts.append(pd.DataFrame(dict(pol=s_idx, role=1, age=sp_age)))
     o_idx = np.flatnonzero(other_adult)
     parts.append(pd.DataFrame(dict(pol=o_idx, role=2, age=np.clip(ni_age[o_idx] + r.normal(0, 10, len(o_idx)), 18, 90))))
@@ -300,6 +303,7 @@ def build(cfg: C.Config, ref: Reference, tag: str = "", channel_w=None, shoppers
     younger = np.asarray(ni_age, dtype=float).copy()
     younger[s_idx] = np.minimum(younger[s_idx], sp_age)
     kid_age = np.minimum(kid_age, younger[k_idx] - 18)            # each parent was at least 18 at the birth
+    kid_age = space_siblings(stream(cfg.seed, "siblings" + tag), k_idx, kid_age, np.minimum(25.0, younger[k_idx] - 18))
     parts.append(pd.DataFrame(dict(pol=k_idx, role=3, age=kid_age))[kid_age >= 16])
     drv = pd.concat(parts, ignore_index=True)
     drv["neg_age"] = -drv.age
@@ -308,15 +312,13 @@ def build(cfg: C.Config, ref: Reference, tag: str = "", channel_w=None, shoppers
     drv["drv"] = np.arange(nd)
     drv["ord"] = drv.groupby("pol").cumcount()
     p_ = drv.pol.to_numpy()
-    ni_male = r.random(n) < np.where(married, 0.60, 0.50)
-    male = np.where(drv.role == 0, ni_male[p_], np.where(drv.role == 1, ni_male[p_] ^ (r.random(nd) < 0.97), r.random(nd) < 0.5))
+    spouse_male = np.zeros(n, dtype=bool)
+    spouse_male[s_idx] = sp_male
+    male = np.where(drv.role == 0, ni_male[p_], np.where(drv.role == 1, spouse_male[p_], r.random(nd) < 0.5))
     drv["male"] = male
     age = drv.age.to_numpy()
     u = r.random(nd)
-    p_div = np.interp(age, [18, 30, 45, 60, 80], [0.0, 0.08, 0.25, 0.28, 0.15])
-    p_wid = np.interp(age, [18, 55, 70, 85], [0.0, 0.02, 0.15, 0.45])
-    single_status = np.where(u < p_wid, "W", np.where(u < p_wid + p_div, "D", "S"))
-    drv["marital"] = np.where((drv.role <= 1) & married[p_], "M", np.where(drv.role == 3, "S", single_status))
+    drv["marital"] = np.where((drv.role <= 1) & married[p_], "M", np.where(drv.role == 3, "S", unmarried_status(u, age, male)))
     drv["dob_day"] = np.floor(pol.first_day.to_numpy()[p_] - age * 365.25).astype(int)
     transit = zr.pct_commute_transit.to_numpy()[p_]
     scale = np.where(drv.role == 3, 0.6, 0.8 + 5.0 * transit)
@@ -339,7 +341,7 @@ def build(cfg: C.Config, ref: Reference, tag: str = "", channel_w=None, shoppers
     lic = drv.licensed_day.to_numpy().copy()
     renewing = tenure[ni_pol] > 0
     lic[ni_row[renewing]] = np.minimum(lic[ni_row[renewing]], pol.inception_day.to_numpy()[ni_pol[renewing]])
-    drv["licensed_day"] = lic
+    drv["licensed_day"] = licence_office_day(cal, lic, drv.dob_day.to_numpy() + int(16 * 365.25) + 1)
     # frailty: each driver's own, times what the household shares (a random part and its stability), times the
     # book it came through (its channel and the quality of its agency)
     household = np.exp(r.normal(-C.HOUSEHOLD_SIGMA ** 2 / 2, C.HOUSEHOLD_SIGMA, n)) \
@@ -362,7 +364,8 @@ def build(cfg: C.Config, ref: Reference, tag: str = "", channel_w=None, shoppers
     drv["race_group"] = group
     drv["first_name"] = ns.first_name(nr, group, male, np.floor(cal.year_frac(drv.dob_day.to_numpy())).astype(int))
     # everyone has a surname of their own group; a couple shares the husband's unless the wife kept hers, and the
-    # children carry the couple's (names.KEPT_OWN_SURNAME). Other adults keep their own
+    # children carry the couple's (names.KEPT_OWN_SURNAME). Other adults have their own, unless they are family
+    # (config.OTHER_ADULT_FAMILY_P)
     own = ns.surname(nr, group)
     keep = nr.random(nd) < names.KEPT_OWN_SURNAME[group]
     ni_of, sp_of = np.full(n, -1), np.full(n, -1)
@@ -373,7 +376,8 @@ def build(cfg: C.Config, ref: Reference, tag: str = "", channel_w=None, shoppers
     shared = own[husband]
     partner_male = np.where(role == 0, sp_male[p_], male[ni_of[p_]])
     may_keep = ((role == 0) & has_sp[p_] & ~male & partner_male) | ((role == 1) & ~(male & ~partner_male))
-    drv["last_name"] = np.where((role == 2) | (may_keep & keep), own, shared[p_])
+    housemate = (role == 2) & (stream(cfg.seed, "other adults" + tag).random(nd) >= C.OTHER_ADULT_FAMILY_P)
+    drv["last_name"] = np.where(housemate | (may_keep & keep), own, shared[p_])
     # no two people in a household share a full name: a clash is named again
     born = np.floor(cal.year_frac(drv.dob_day.to_numpy())).astype(int)
     for _ in range(20):
@@ -397,18 +401,25 @@ def build(cfg: C.Config, ref: Reference, tag: str = "", channel_w=None, shoppers
     first_car = np.r_[True, vp[1:] != vp[:-1]] if nv else np.zeros(0, dtype=bool)
     written = (pol.tenure_terms.to_numpy() == 0) & (pol.first_day.to_numpy() >= 0)
     fresh = first_car & (written & purchase_new(u_new, inc_rel, C.NEW_BUSINESS_NEW_CAR))[vp]
+    # whose car each is: one for each driver in turn (the named insured first), and any beyond that are extra cars of the
+    # named insured's. The model and age of a car go with its driver's sex and age (draw_vehicles)
+    first_drv = drv.groupby("pol").drv.first().to_numpy()
+    slot = np.arange(nv) - np.r_[0, np.cumsum(n_veh)[:-1]][vp]
+    whose = np.where(slot < n_drv[vp], slot, 0)
     veh = draw_vehicles(ref, r, vp, cal.year_frac(pol.first_day.to_numpy()[vp]), inc_rel[vp],
                         zr.population_density_sqmi.to_numpy()[vp], age_scale=C.FLEET_AGE["scale"], age_shape=C.FLEET_AGE["shape"],
-                        bought_new=fresh, day=pol.first_day.to_numpy()[vp], u_year=u_year)
-    veh["fresh"], veh["u_own"], veh["u_term"] = fresh, u_own, u_term
+                        bought_new=fresh, day=pol.first_day.to_numpy()[vp], u_year=u_year,
+                        driver=refdata.driver_group(drv.male.to_numpy(), age)[first_drv[vp] + whose])
+    veh["fresh"], veh["u_own"], veh["u_term"], veh["whose"] = fresh, u_own, u_term, whose
     model_year = veh.model_year.to_numpy()
-    # rank vehicles within the policy by value (most valuable first) and assign primary drivers
+    # of the named insured's cars the most valuable is the main one, and the others are the household's extra cars,
+    # ranked after everyone's main car by value
     veh["neg_value"] = -truth.actual_cash_value(veh.msrp.to_numpy(), model_year, pol.first_day.to_numpy()[vp], cal)
-    veh = veh.sort_values(["pol", "neg_value"], kind="stable").drop(columns="neg_value").reset_index(drop=True)
+    veh = veh.sort_values(["pol", "whose", "neg_value"], kind="stable").reset_index(drop=True)
+    kth = veh.groupby(["pol", "whose"]).cumcount().to_numpy()
+    veh["rank"] = np.where(kth == 0, veh.whose, n_drv[vp] + kth - 1)
+    veh = veh.sort_values(["pol", "rank"], kind="stable").drop(columns=["neg_value", "whose"]).reset_index(drop=True)
     veh["veh"] = np.arange(nv)
-    veh["rank"] = veh.groupby("pol").cumcount()
-    vp = veh.pol.to_numpy()
-    first_drv = drv.groupby("pol").drv.first().to_numpy()
     primary_ord = np.where(veh["rank"] < n_drv[vp], veh["rank"], 0)
     veh["primary_drv"] = first_drv[vp] + primary_ord
     veh["extra_vehicle"] = veh["rank"] >= n_drv[vp]
@@ -454,7 +465,8 @@ def build(cfg: C.Config, ref: Reference, tag: str = "", channel_w=None, shoppers
     qr = stream(cfg.seed, "quote day" + tag)
     quote_w = np.array([C.DAY_WEIGHTS["quote"][c] for c in C.CHANNELS])[pol.channel.to_numpy()]
     first = pol.first_day.to_numpy()
-    lead = cal.weighted_lead(first, *C.NEW_BUSINESS_QUOTE_LEAD_DAYS, lambda d: day_weight(cal, d, quote_w[:, None, :]), qr.random(n))
+    lead = cal.weighted_lead(first, *C.NEW_BUSINESS_QUOTE_LEAD_DAYS, lambda d: day_weight(cal, d, quote_w[:, None, :]), qr.random(n),
+                             C.QUOTE_LEAD_DECAY_DAYS)
     pol["quote_day"] = np.where(pol.tenure_terms.to_numpy() > 0, first - C.RENEWAL_OFFER_LEAD_DAYS[1], first - lead)
     fd = pol.quote_day.to_numpy()[incidents.pol.to_numpy()]
     recent = (incidents.day <= fd) & (incidents.day > fd - C.LOOKBACK_DAYS) & (incidents.known_day <= fd)
@@ -561,6 +573,12 @@ def excluded_members(cfg, ref, pol: pd.DataFrame, drv: pd.DataFrame, zt: pd.Data
     sp_age = pd.Series(sp.age.to_numpy(), index=sp.pol.to_numpy()).reindex(idx).to_numpy()
     younger = np.where(np.isnan(sp_age), ni_age, np.minimum(ni_age, np.nan_to_num(sp_age)))
     kid_age = np.minimum(16 + r.random(m) * 9, younger - 18)
+    # (a child is born well apart from the household's rated children, as they are from each other: the ages are as of
+    # the policy's first day, as the drivers' are)
+    kids = drv[drv.role.to_numpy() == 3]
+    at = pd.Series(np.arange(m), index=idx).reindex(kids.pol.to_numpy()).to_numpy()
+    kid_age = clear_of_siblings(stream(cfg.seed, "excluded siblings" + tag), kid_age, np.minimum(25.0, younger - 18),
+                                at[~np.isnan(at)].astype(np.int64), kids.age.to_numpy()[~np.isnan(at)])
     # an exclusion is written with the policy: on a policy already renewing when the extract opens, with the term in
     # force that day, so a teenager excluded on it was licensed before that term was rated (`rated_by`)
     renewing = pol.tenure_terms.to_numpy()[idx] > 0
@@ -573,9 +591,7 @@ def excluded_members(cfg, ref, pol: pd.DataFrame, drv: pd.DataFrame, zt: pd.Data
     role = np.where(young, 3, 2)
     male = r.random(m) < 0.6                                   # (ASSUMED: more often men)
     u = r.random(m)
-    p_div = np.interp(age, [18, 30, 45, 60, 80], [0.0, 0.08, 0.25, 0.28, 0.15])
-    p_wid = np.interp(age, [18, 55, 70, 85], [0.0, 0.02, 0.15, 0.45])
-    marital = np.where(young, "S", np.where(u < p_wid, "W", np.where(u < p_wid + p_div, "D", "S")))
+    marital = np.where(young, "S", unmarried_status(u, age, male))
     dob = np.floor(first - age * 365.25).astype(int)
     transit = zr.pct_commute_transit.to_numpy()
     licensed = dob + (licence_age(r.random(m), age, transit) * 365.25).astype(int)
@@ -585,6 +601,7 @@ def excluded_members(cfg, ref, pol: pd.DataFrame, drv: pd.DataFrame, zt: pd.Data
     sixteen = dob + int(16 * 365.25)
     licensed = np.where(young, np.where(renewing, np.minimum(licensed, np.maximum(rated_by, sixteen)), licensed),
                         np.minimum(licensed, np.maximum(quote - 2 * 365, sixteen)))
+    licensed = licence_office_day(cal, licensed, sixteen + 1)
     latent = r.gamma(C.LATENT_GAMMA_SHAPE, 1 / C.LATENT_GAMMA_SHAPE, m) * pol.household_factor.to_numpy()[idx] * E["latent"]
     school_end = dob + (school_end_age(r, m) * 365.25).astype(int)
     employed, commute = draw_commute(r, age, zr, (zr.region == "City of Chicago").to_numpy())
@@ -623,6 +640,7 @@ def excluded_members(cfg, ref, pol: pd.DataFrame, drv: pd.DataFrame, zt: pd.Data
     # (an accident reached the record from another insurer's report, before the member was listed here)
     inc = [violations(ex, t0, quote, r, cal),
            prior_accidents(r, ex.assign(assigned=True), t0, np.minimum(quote, added), first, hazard, cal)]
+    inc.append(prior_tickets(stream(cfg.seed, "excluded crash tickets" + tag), inc[-1], cal))
     bad = np.flatnonzero(~young)
     for kind, mean, least, labels, probs in (("major", E["majors"], 1, C.MAJOR_VIOLATIONS, C.MAJOR_VIOLATION_P),
                                               ("minor", E["minors"], 0, C.MINOR_VIOLATIONS, C.MINOR_VIOLATION_P)):
@@ -928,6 +946,71 @@ def shopper_day_weights(cal, max_day: int) -> np.ndarray:
     return out
 
 
+def draw_spouse(r: np.random.Generator, male, age, oldest: float) -> tuple[np.ndarray, np.ndarray]:
+    """The sex and age of the spouses of people of the given sex and age: a husband is a little older than his wife
+    (config.COUPLE_AGE_GAP), and a few couples are of one sex (config.SAME_SEX_COUPLES; either may be the older)."""
+    male, age = np.asarray(male, dtype=bool), np.asarray(age, dtype=float)
+    u, z = r.random((len(age), 3)), r.standard_normal(len(age))
+    same = u[:, 0] < C.SAME_SEX_COUPLES
+    w, mean, sd = np.array(C.COUPLE_AGE_GAP).T
+    k = np.searchsorted(np.cumsum(w), u[:, 1], side="right").clip(0, len(w) - 1)
+    gap = mean[k] + sd[k] * z                                     # the husband's age less the wife's
+    older = np.where(same, u[:, 2] < 0.5, male)
+    return np.where(same, male, ~male), np.clip(age - np.where(older, gap, -gap), 18, oldest)
+
+
+def unmarried_status(u, age, male) -> np.ndarray:
+    """The marital status of unmarried adults, for uniform draws u: widowed "W", divorced "D" or never married "S", by
+    sex and age (config.UNMARRIED_STATUS)."""
+    male = np.asarray(male, dtype=bool)
+    share = {k: np.where(male, *(np.interp(age, C.UNMARRIED_STATUS_AGE, C.UNMARRIED_STATUS[s][k]) for s in "MF")) for k in "WD"}
+    return np.where(u < share["W"], "W", np.where(u < share["W"] + share["D"], "D", "S"))
+
+
+def clear_of_siblings(r: np.random.Generator, age, oldest, at, sibling_age) -> np.ndarray:
+    """Ages of children, one a household, no one born within config.SIBLING_MIN_GAP years of a brother or sister on the
+    policy (`sibling_age`, of household `at`) unless they are twins (config.TWIN_P of those whose sibling is no older
+    than `oldest`). A child too close is given another age from 16 up to `oldest`; if none is found, the nearest
+    sibling is their twin. One under 16 (too young to drive, so not on the policy) is left alone."""
+    age, oldest = np.asarray(age, dtype=float).copy(), np.asarray(oldest, dtype=float)
+    pairs = pd.DataFrame(dict(at=np.asarray(at, dtype=np.int64), sib=np.asarray(sibling_age, dtype=float)))
+    pairs = pairs[age[pairs["at"].to_numpy()] >= 16].reset_index(drop=True)
+    u = r.random(len(age))
+    twin = pairs[pairs.sib.to_numpy() <= oldest[pairs["at"].to_numpy()]].groupby("at").sib.first()
+    twin = twin[u[twin.index.to_numpy()] < C.TWIN_P]
+    age[twin.index.to_numpy()] = twin.to_numpy()
+    pairs = pairs[~pairs["at"].isin(twin.index)]
+    for last in range(41):
+        gap = np.abs(age[pairs["at"].to_numpy()] - pairs.sib.to_numpy())
+        close = pairs.assign(gap=gap)[gap < C.SIBLING_MIN_GAP].sort_values(["at", "gap"], kind="stable").drop_duplicates("at")
+        if len(close) == 0:
+            break
+        k = close["at"].to_numpy()
+        age[k] = close.sib.to_numpy() if last == 40 else 16 + r.random(len(k)) * np.maximum(oldest[k] - 16, 0)
+    return age
+
+
+def space_siblings(r: np.random.Generator, pol, age, oldest) -> np.ndarray:
+    """The ages of the children of the opening households (at most two each, one after the other in `pol`), the second
+    set clear of the first (clear_of_siblings)."""
+    age = np.asarray(age, dtype=float).copy()
+    second = np.flatnonzero(np.r_[False, pol[1:] == pol[:-1]]) if len(pol) else np.zeros(0, dtype=np.int64)
+    age[second] = clear_of_siblings(r, age[second], np.asarray(oldest)[second], np.arange(len(second)), age[second - 1])
+    return age
+
+
+def licence_office_day(cal, day, sixteen) -> np.ndarray:
+    """The day a licence was issued for one due on `day`: the state's offices are closed on Sundays and holidays, so one
+    due then was issued on some open day of the week before (or that day after all, if the week before is before the
+    16th birthday, `sixteen`)."""
+    day = np.asarray(day, dtype=np.int64)
+    closed = lambda d: (cal.weekday(d) == 6) | cal.is_holiday(d)
+    out = np.where(closed(day), day - 1 - (day // 7) % 6, day)
+    for _ in range(5):
+        out = np.where(closed(out), out - 1, out)
+    return np.where(out >= np.asarray(sixteen), out, day)
+
+
 def licence_age(u, age, transit) -> np.ndarray:
     """The age each driver was first licensed, for uniform draws u: from the share of people licensed by each age
     (config.LICENSED_BY_AGE, later where more commute by transit), given that the driver is licensed by their age
@@ -1055,18 +1138,36 @@ def new_model_year(cal, day, u) -> np.ndarray:
     return np.where(np.asarray(u) < share, newest, newest - 1)
 
 
+def loyal_traits(ref: Reference, r: np.random.Generator, old_model, bought_new) -> dict:
+    """What of its last car (catalog rows `old_model`) each household buying a replacement keeps to: an electric car's
+    owner to electric cars, its make, its body type, each by its own draw (config.REPLACEMENT_LOYALTY, for a car bought
+    new or used). Codes for refdata.VehicleSampler.draw, -1 where the household is open."""
+    u, new = r.random((len(old_model), 3)), np.asarray(bought_new, dtype=bool)
+    traits = refdata.vehicle_traits(ref.models)
+    out = {}
+    for i, (trait, p) in enumerate(C.REPLACEMENT_LOYALTY.items()):
+        was = traits[trait][old_model]
+        keeps = u[:, i] < np.where(new, p["new"], p["used"])
+        out[trait] = np.where(keeps & ((trait != "electric") | (was == 1)), was, -1)
+    return out
+
+
 def draw_vehicles(ref: Reference, r: np.random.Generator, pol_idx, year_frac, inc_rel, density, age_scale, age_shape,
-                  bought_new=None, day=None, u_year=None) -> pd.DataFrame:
+                  bought_new=None, day=None, u_year=None, driver=None, keep=None) -> pd.DataFrame:
     """Pick a make, model and model year (a row of reference/vehicle_catalogue.csv) for each vehicle. Used for
     the starting fleet, added cars and replacements. The model year comes from the vehicle's age; the model is
-    drawn among those sold that year, by popularity, tilted by income (luxury and electric models for richer
-    households, economy models for poorer ones) and by density (pickups where it is less dense).
+    drawn among those sold that year, by popularity, as the car's main driver would choose (`driver`, their group by
+    sex and age: refdata.driver_group; by default as all drivers together do), tilted by income (luxury and electric
+    models for richer households, economy models for poorer ones) and by density (pickups where it is less dense).
+    The driver's group also sets how old the car is against other households' (a man's or a young driver's is older).
+    A replacement can keep to the old car's make, body type or electric drive (`keep`: loyal_traits).
     A car bought during the simulation can be bought new (`bought_new`, with the purchase `day` and a uniform draw
     `u_year` each): its model year is the one sold new that day (new_model_year), up to the catalog's last; the age
     drawn for it is not used. The draws from `r` are the same whether a car is new or used."""
     mdl, s = ref.models, ref.vehicle_sampler
     nv = len(pol_idx)
-    scale = age_scale * np.clip(inc_rel, 0.3, 4) ** -0.35
+    driver = np.full(nv, refdata.ANY_DRIVER) if driver is None else np.asarray(driver)
+    scale = age_scale * np.clip(inc_rel, 0.3, 4) ** -0.35 * s.car_age[driver]
     vage = r.gamma(age_shape, scale)
     # Old cars are scrapped faster than the gamma's tail allows: a car past SCRAP_FROM years is kept with a chance
     # falling exponentially with its extra years, else drawn again (config.FLEET_AGE). And the ages are truncated
@@ -1086,11 +1187,7 @@ def draw_vehicles(ref: Reference, r: np.random.Generator, pol_idx, year_frac, in
     ir = np.clip(inc_rel, 0.25, 5)[:, None]
     aff = np.where(segs == "luxury", ir ** 1.3, np.where(segs == "economy", ir ** -0.5, np.where(segs == "ev", ir / C.EV_INCOME_NORM, 1.0)))
     geo = np.where(segs == "truck", np.clip(np.asarray(density) / C.VEHICLE_DENSITY_REF, 0.1, 5)[:, None] ** -0.45, 1.0)
-    seg = row_choice(s.seg_total[yi] * aff * geo, r)
-    g = yi * len(segs) + seg
-    target = s.group_offset[g] + r.random(nv) * s.group_total[g]
-    pos = np.clip(np.searchsorted(s.cum, target, side="right"), s.group_start[g], s.group_end[g] - 1)
-    mi_ = s.order[pos]
+    mi_ = s.draw(yi, driver, np.broadcast_to(aff * geo, (nv, len(segs))), r.random(nv), keep)
     veh = pd.DataFrame(dict(pol=pol_idx, model_idx=mi_, model_year=model_year))
     veh["msrp"] = mdl.msrp.to_numpy()[mi_].astype(float)
     veh["segment"] = mdl.segment.to_numpy()[mi_]
@@ -1201,6 +1298,33 @@ def violations(drv: pd.DataFrame, t0: np.ndarray, t1: np.ndarray, r: np.random.G
     return pd.concat(out, ignore_index=True)
 
 
+def crash_tickets(r: np.random.Generator, drv, day, single, reported, cal) -> pd.DataFrame:
+    """The convictions at-fault crashes bring (config.CRASH_TICKET): for drivers `drv` who caused a crash on `day`
+    (`single`: with no other car in it), the chance `reported` that the police wrote it up. Dated the day of the crash,
+    as a violation is, and on the driving record once the conviction posts."""
+    drv, day, single = np.asarray(drv, dtype=np.int64), np.asarray(day, dtype=np.int64), np.asarray(single, dtype=bool)
+    u = r.random((len(drv), 5))
+    CT = C.CRASH_TICKET
+    hit = np.flatnonzero(u[:, 0] < CT["cited"] * CT["convicted"] * np.asarray(reported, dtype=float))
+    kind = np.where(single, "AF_SV", "AF_MV")[hit]
+    major = u[hit, 1] < pd.Series(C.CRASH_TICKET_MAJOR_P).reindex(kind).to_numpy()
+    what = np.empty(len(hit), dtype=object)
+    for k in C.CRASH_TICKET_MAJOR_P:
+        for big, labels, mix in ((True, C.MAJOR_VIOLATIONS, C.CRASH_TICKET_MAJOR_MIX), (False, C.MINOR_VIOLATIONS, C.CRASH_TICKET_MINOR_MIX)):
+            m = (kind == k) & (major == big)
+            at = np.searchsorted(np.cumsum(mix[k]), u[hit[m], 2], side="right").clip(0, len(labels) - 1)
+            what[m] = np.array(labels, dtype=object)[at]
+    known = cal.spread_business(day[hit] + draw_lag(r, len(hit), **C.MVR_POSTING_LAG), r.random(len(hit)))
+    return pd.DataFrame(dict(drv=drv[hit], day=day[hit], kind=np.where(major, "major", "minor"), description=what, known_day=known))
+
+
+def prior_tickets(r: np.random.Generator, accidents: pd.DataFrame, cal) -> pd.DataFrame:
+    """The convictions of drivers' accidents before this company's own claims (prior_accidents): how many of them were
+    single-car crashes and how many had a police report are taken from the rates of the company's own."""
+    single = r.random(len(accidents)) < C.BASE_RATE["AF_SV"] / (C.BASE_RATE["AF_MV"] + C.BASE_RATE["AF_SV"])
+    return crash_tickets(r, accidents.drv, accidents.day, single, C.CRASH_TICKET["reported"], cal)
+
+
 def prior_accidents(r: np.random.Generator, drv: pd.DataFrame, t0, t1, joined, crash_hazard, cal) -> pd.DataFrame:
     """At-fault accidents between days t0 and t1 for drivers joining on day `joined` (before this company's
     own claims are simulated), with the day each reaches a claims-history report."""
@@ -1214,8 +1338,8 @@ def prior_accidents(r: np.random.Generator, drv: pd.DataFrame, t0, t1, joined, c
 
 
 def _driver_records(cfg, ref, pol, drv, zt, r) -> pd.DataFrame:
-    """Violation timelines for the whole period, and at-fault accidents in the three years before
-    the first term in the data. For new business those were with a prior carrier; for the book
+    """Violation timelines for the whole period, and at-fault accidents, with the tickets they brought, in the three
+    years before the first term in the data. For new business those were with a prior carrier; for the book
     already in force some happened while insured here, before the extract starts (tables.py labels them)."""
     cal = ref.cal
     nd = len(drv)
@@ -1227,6 +1351,7 @@ def _driver_records(cfg, ref, pol, drv, zt, r) -> pd.DataFrame:
     # the start of the in-force book's current term when the warm-up reaches back to it: config.warm_up_days)
     t1 = np.where(pol.is_initial.to_numpy()[p_], np.maximum(first_day, -C.warm_up_days(cfg)), first_day)
     out.append(prior_accidents(r, drv, t0, t1, first_day, zt.true_crash_hazard.to_numpy()[pol.zi.to_numpy()[p_]], cal))
+    out.append(prior_tickets(stream(cfg.seed, "crash tickets, earlier accidents"), out[-1], cal))
     inc = pd.concat(out, ignore_index=True)
     inc["pol"] = p_[inc.drv.to_numpy()]
     inc["conviction_day"] = conviction_days(stream(cfg.seed, "convictions"), cal, inc)

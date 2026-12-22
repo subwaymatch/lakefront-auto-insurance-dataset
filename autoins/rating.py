@@ -320,6 +320,7 @@ def fit(cfg: C.Config, ref, st: truth.Static, points0: np.ndarray, accidents0: n
     added = {"TOW": (truth.expected_roadside(ctx), refdata.stream(cfg.seed, "rating experience roadside"))}
     seen, claims = experience(y, R_all, own, added)
     lim = limit_factors(st, V)
+    true_level = priced_level = 0.0
     for cov in FITTED_COVERAGES:
         R = own.get(cov, R_all)
         m = lim[cov] > 0
@@ -360,7 +361,13 @@ def fit(cfg: C.Config, ref, st: truth.Static, points0: np.ndarray, accidents0: n
         if cov in C.BUREAU_RATED:                     # too thin to set its own level: the bureau's, credibility-weighted
             level = bureau_level(level, claims[cov][m].sum(), y[cov][m].sum(), C.EXPERIENCE_SEVERITY[cov][1],
                                  C.BUREAU_ERROR * R.standard_normal())
-        plan.base[cov] = float(round(level / C.TARGET_LOSS_RATIO * load / rel.sum(), 2)) if rel.sum() > 0 else 0.0
+        plan.base[cov] = float(level / C.TARGET_LOSS_RATIO * load / rel.sum()) if rel.sum() > 0 else 0.0
+        true_level, priced_level = true_level + y[cov][m].sum() * load, priced_level + level * load
+    # the coverages are priced against each other on the experience, and all together at the target (config.
+    # TARGET_LOSS_RATIO): otherwise the luck of three years' claims would hold the whole book 2 to 3 points above or
+    # below the industry's loss ratios, which the target is tuned to, in every year of the extract
+    balance = true_level / priced_level if priced_level > 0 else 1.0
+    plan.base = {cov: float(round(base * balance, 2)) for cov, base in plan.base.items()}
     return plan
 
 

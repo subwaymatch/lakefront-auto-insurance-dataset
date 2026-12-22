@@ -753,7 +753,9 @@ def expected(c: dict, cal: Calendar) -> dict:
     shared = lambda paid_at, whole: sum(w * (whole if f >= 1 else paid_at(f)) for f, w in zip(*FAULT_POINTS))
     pd_at = lambda f: pd_paid(ZG, col(c["pd_lim"]), col(c["pd_factor"]) * f, t["PD"]).mean(1)
     e_pd = pd_at(1.0)
-    E["PD"] = (n["AF_MV"] * C.P_PD_GIVEN_AF_MV * shared(pd_at, e_pd) + n["AF_SV"] * C.P_PD_GIVEN_AF_SV * e_pd) * (1 - C.CWP["PD"])
+    # (a second other car's owner now and then; the limit the two share binds too seldom to matter here)
+    third = lambda f: pd_at(f) + C.THIRD_CAR_P * pd_at(f * C.THIRD_CAR_DAMAGE)
+    E["PD"] = (n["AF_MV"] * C.P_PD_GIVEN_AF_MV * shared(third, third(1.0)) + n["AF_SV"] * C.P_PD_GIVEN_AF_SV * e_pd) * (1 - C.CWP["PD"])
     tb = t["BI"][:, 0]
     bi_at = lambda f: injury_paid(ZG, col(c["bi_pp"]), col(c["bi_factor"]) * f, t["BI"], C.BI_SEV).mean(1) \
         * aggregate_share("BI", c["bi_opt"], c["bi_factor"] * tb * f)
@@ -855,7 +857,7 @@ def number_claimants(feat: pd.DataFrame) -> pd.DataFrame:
     claims already number them alike: the driver 1, the household's listed drivers riding along 2 and up, then the
     car's other occupants. Bodily injury claimants, people outside the car, are numbered after the last of them on the
     claim, so the insured driver's medical payments claim and a third party's bodily injury claim never share a
-    number. Other coverages keep claimant 1."""
+    number. Other coverages keep claimant 1, but for the owner of a second damaged car: property damage claimant 2."""
     if len(feat) == 0:
         return feat
     occ, cvg, k = feat.occ.to_numpy(), feat.cvg.to_numpy(), feat.claimant.to_numpy().astype(np.int64)
@@ -1287,7 +1289,16 @@ def simulate(c: dict, st: Static, cal: Calendar, rng: np.random.Generator, occ_o
     g = pd_paid(sev(ids[m], "PD"), np.inf, c["pd_factor"][vi[m]], _trend(cal, "PD", day[m]))
     # (the share never takes a settlement under the least a claim pays, config.MIN_CLAIM_PAYMENT, unless the damage is)
     settled = np.maximum(g * owed[m], np.minimum(g, C.MIN_CLAIM_PAYMENT))
-    add("PD", ids[m], g, np.minimum(settled, c["pd_lim"][vi[m]]), rng.random(m.sum()) < C.CWP["PD"], cap=c["pd_lim"][vi[m]])
+    lim, shut = c["pd_lim"][vi[m]], rng.random(m.sum()) < C.CWP["PD"]
+    first = np.where(shut, 0.0, np.minimum(settled, lim))
+    two = rng.random(m.sum()) < C.THIRD_CAR_P                 # a second other car, under the same limit for the accident
+    room = np.where(two, lim, np.inf)
+    add("PD", ids[m], g, first, shut, cap=lim, room=room)
+    g = pd_paid(sev(ids[m][two], "PD"), np.inf, c["pd_factor"][vi[m][two]] * C.THIRD_CAR_DAMAGE, _trend(cal, "PD", day[m][two]))
+    settled = np.maximum(g * owed[m][two], np.minimum(g, C.MIN_CLAIM_PAYMENT))
+    left = np.minimum(settled, (lim - first)[two])
+    shut = (rng.random(two.sum()) < C.CWP["PD"]) | (left < C.MIN_CLAIM_PAYMENT)       # (nothing worth paying left of it)
+    add("PD", ids[m][two], g, left, shut, claimant=2, cap=lim[two], room=lim[two])
     m = happens(ids, "INJURY", c["p_bi"][vi])
     injury_features("BI", ids[m], vi[m], day[m], C.BI_SEV, c["bi_pp"][vi[m]], c["bi_pa"][vi[m]], c["bi_factor"][vi[m]],
                     c["p_bi"][vi[m]], owed=owed[m])

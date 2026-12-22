@@ -59,6 +59,13 @@ MAX_DAYS_LATE = 16                         # a customer who is going to pay does
 LATE_MEAN_DAYS = 5.0                       # ASSUMED: a late payment's days late beyond the first, exponential (mean)
 METHODS = ["Credit Card", "Online Bank Payment", "Check", "Agency"]
 METHOD_P = {"agent": [0.42, 0.28, 0.20, 0.10], "direct": [0.55, 0.33, 0.12, 0.0]}
+# How much likelier than average a named insured of each age is to pay by check. Older people write most of the checks
+# (ANCHORED shape: 0.4 checks a month at 35 to 44, 2.5 at 65 to 74 and 4.1 from 75, Federal Reserve Bank of Atlanta's
+# Survey and Diary of Consumer Payment Choice), but a bill is where the young still write one, so the slope is about
+# half as steep (TUNED: the book's share of checks stays as METHOD_P has it).
+CHECK_AGE_KNOTS, CHECK_BY_AGE = [25, 40, 50, 60, 70, 80], [0.40, 0.55, 0.85, 1.25, 1.90, 2.60]
+BANKED = ["Check", "Agency"]               # posted on a business day: a check is banked then, and a payment at the
+                                           # agency's counter needs the agency open
 FINAL_BALANCE_DUE_DAYS = 15
 COLLECT_P = {"Non-Payment": 0.30, "other": 0.88}   # a balance billed after cancellation that is paid
 WRITE_OFF_DAYS = 120
@@ -267,8 +274,10 @@ def build(cfg: C.Config, cal, pol: pd.DataFrame, terms: pd.DataFrame, tx: pd.Dat
     ip, idue, iissue = plan[it], inv.due.to_numpy(), inv.issue.to_numpy()
     first = inv.inst.to_numpy() == 1
     u_own = key("method", np.arange(len(pol)))
-    pick = lambda p_: np.minimum(np.searchsorted(np.cumsum(p_) / np.sum(p_), u_own, side="right"), len(METHODS) - 1)
-    own = np.where(pol.channel.to_numpy() == 2, pick(METHOD_P["direct"]), pick(METHOD_P["agent"]))     # each household's habit
+    habit = np.where(pol.channel.to_numpy()[:, None] == 2, METHOD_P["direct"], METHOD_P["agent"])
+    habit[:, METHODS.index("Check")] *= np.interp(pol.ni_age.to_numpy(), CHECK_AGE_KNOTS, CHECK_BY_AGE)
+    habit = np.cumsum(habit, axis=1)
+    own = (u_own[:, None] * habit[:, -1:] >= habit).sum(axis=1).clip(0, len(METHODS) - 1)      # each household's habit
     method = np.where((ip == 1) & ~(first & t.new_business.to_numpy()[it]), "EFT", np.array(METHODS)[own[tp[it]]])
     bill_id = (it, inv.inst.to_numpy(), inv.src.to_numpy())
     u, v = key("late", *bill_id), key("early", *bill_id)
@@ -290,7 +299,7 @@ def build(cfg: C.Config, cal, pol: pd.DataFrame, terms: pd.DataFrame, tx: pd.Dat
     paid = np.where(bind, np.minimum(paid, s[it]), paid)
     late &= ~bind
     eft = method == "EFT"
-    paid = np.where(eft, cal.next_business(idue), np.where(method == "Check", cal.next_business(paid), paid))
+    paid = np.where(eft, cal.next_business(idue), np.where(np.isin(method, BANKED), cal.next_business(paid), paid))
     returned = eft & (key("returned", *bill_id) < np.clip(rp["base"] * np.exp(rp["stability"] * stab[it]), rp["low"], rp["high"]))
     bounce = cal._offset(paid, 2 + np.floor(3 * key("bounce", *bill_id)).astype(np.int64))      # the bank returns the draft
     redraft = cal.next_business(bounce + 3 + np.floor(5 * key("redraft", *bill_id)).astype(np.int64))
@@ -370,7 +379,7 @@ def build(cfg: C.Config, cal, pol: pd.DataFrame, terms: pd.DataFrame, tx: pd.Dat
     collect = key("collect", c) < np.where(reason[c] == "Non-Payment", COLLECT_P["Non-Payment"], COLLECT_P["other"])
     fb_paid = fb_issue + 3 + np.floor(-12.0 * np.log1p(-key("final-paid", c))).astype(np.int64)
     fb_method = np.array(METHODS)[own[tp[c]]]
-    fb_paid = np.where(fb_method == "Check", cal.next_business(fb_paid), fb_paid)     # as for any bill: a cheque is banked on a business day
+    fb_paid = np.where(np.isin(fb_method, BANKED), cal.next_business(fb_paid), fb_paid)     # as for any bill
     fb = pd.DataFrame(dict(term=c[bal], inst=0, kind="Final Balance", issue=fb_issue[bal], due=fb_issue[bal] + FINAL_BALANCE_DUE_DAYS,
                            prem=owed[bal], fee=0, src=NO_DAY, late_fee=0, total=owed[bal], paid_day=np.where(collect[bal], fb_paid[bal], NO_DAY),
                            status=np.where(collect[bal], "Paid", "Written Off"),

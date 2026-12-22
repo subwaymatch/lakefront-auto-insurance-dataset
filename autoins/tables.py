@@ -436,7 +436,7 @@ def build(cfg: C.Config, ref, pop, res, dev) -> tuple[dict, dict]:
     cd_ = claims.drv.to_numpy()
     next_day_death = crash & (cd_ >= 0) & (died[np.maximum(cd_, 0)] == claims.day.to_numpy() + 1)
     police = claims.police_report.to_numpy().astype(bool) | next_day_death
-    loss_times = _loss_times(cfg, cal, claims)
+    loss_times = _loss_times(cfg, cal, claims, drv, inc[inc.description == "DUI"])
     T["claim"] = pd.DataFrame({
         "claim_id": claims.claim_id, "policy_id": polno(claims.pol), "policy_term_id": claims.term + 1,
         "exposure_id": claims.row + 1, "involved_driver_id": claimant, "insured_vehicle_id": claims.veh + 1,
@@ -587,7 +587,7 @@ def _odometer_reading(cfg, miles: np.ndarray) -> np.ndarray:
     return (np.round(miles / step) * step).astype(np.int64)
 
 
-HOUR_GROUP = {"AF_MV": "crash", "AF_SV": "crash", "NAF": "crash", "PARKED": "parked", "GLASS": "glass",
+HOUR_GROUP = {"AF_MV": "crash_at_fault", "AF_SV": "crash_single", "NAF": "crash", "PARKED": "crash_parked", "GLASS": "glass",
               "THEFT_TOTAL": "theft", "THEFT_PARTIAL": "theft", "VANDALISM": "night", "FIRE": "night", "ANIMAL": "animal",
               "WEATHER": "weather", "FLOOD": "weather", "HAIL_CAT": "weather", "WIND_CAT": "weather", "FLOOD_CAT": "weather",
               "OTHER_COMP": "day", "ROADSIDE": "day"}
@@ -608,18 +608,25 @@ def with_excluded(pop) -> tuple[pd.DataFrame, pd.DataFrame, np.ndarray]:
     return both, pd.concat([inc, xi[inc.columns]], ignore_index=True), np.arange(len(both)) >= n
 
 
-def _loss_times(cfg, cal, claims: pd.DataFrame) -> np.ndarray:
+def _loss_times(cfg, cal, claims: pd.DataFrame, drv: pd.DataFrame, dui: pd.DataFrame) -> np.ndarray:
     """Time of day of each loss as the insured reported it (HH:MM). The hour follows the peril's profile for
-    that weekday (crashes and thefts from Chicago's records, refdata._hour_profiles); the minute bunches on the
+    that weekday (crashes and thefts from Chicago's records, refdata._hour_profiles) and, for a crash, the sex and age
+    of the driver (the young crash late at night more, the old less: Calendar.loss_hour) and whether it ended in a DUI
+    (`dui`: the drivers' DUI convictions, dated the day of the offense); the minute bunches on the
     hour and the half hour, as reported times do. A catastrophe claim's falls in its storm's hours. A descriptive
     attribute: nothing else depends on it."""
     R = stream(cfg.seed, "loss time")
     day, n = claims.day.to_numpy(), len(claims)
     group = claims.peril.map(HOUR_GROUP).to_numpy()
     hour, u = np.zeros(n, dtype=int), R.random(n)
+    who = claims.drv.to_numpy()
+    driver = np.where(who >= 0, refdata.driver_group(drv.male.to_numpy()[who.clip(0)], (day - drv.dob_day.to_numpy()[who.clip(0)]) / 365.25),
+                      refdata.ANY_DRIVER)
+    drunk = claims.at_fault.to_numpy().astype(bool) & (who >= 0) \
+        & pd.MultiIndex.from_arrays([who, day]).isin(pd.MultiIndex.from_arrays([dui.drv, dui.day]))
     for g in np.unique(group):
         m = group == g
-        hour[m] = cal.loss_hour(g, day[m], u[m])
+        hour[m] = cal.loss_hour(g, day[m], u[m], driver[m], drunk[m])
     heaps = list(C.LOSS_MINUTE_HEAPING)
     p = np.array(list(C.LOSS_MINUTE_HEAPING.values()))
     k = R.choice(len(heaps) + 1, n, p=np.r_[p, 1 - p.sum()])
@@ -972,14 +979,17 @@ def _communications(cfg, cal, pol, terms, rows, claims, cg, veh, offers, notices
     # added later (a notice for a later bill, say) leaves how the others were made as it was
     key = lambda name, *k: refdata.keyed(cfg.seed, "communications:" + name, *k)
     V = cal.valuation_day
-    paperless = key("paperless", np.arange(len(pol))) < 0.62
+    u_paperless = key("paperless", np.arange(len(pol)))
+    young = np.interp(pol.ni_age.to_numpy(), C.PAPERLESS_AGE_KNOTS, C.PAPERLESS_BY_AGE)
+    # (a household that signs up stays signed up: the share only rises)
+    paperless = lambda p, day: u_paperless[p] < young[p] + C.PAPERLESS_PER_YEAR * (cal.year_frac(day) - C.PAPERLESS_YEAR)
     parts = []
 
     def add(p, day, purpose, digital_ok=True, phone=0.0, by=None):
         """`by`: the day by which the contact must reach the customer (a revised renewal offer: the renewal date)."""
         p, day = np.asarray(p), np.asarray(day)
         u = key(purpose, p, day)
-        kind = np.where(u < phone, "Phone Call", np.where(paperless[p] & digital_ok, "Email", "Written Letter"))
+        kind = np.where(u < phone, "Phone Call", np.where(paperless(p, day) & digital_ok, "Email", "Written Letter"))
         parts.append(pd.DataFrame(dict(pol=p, day=day, kind=kind, purpose=purpose,
                                        by=np.full(len(p), np.inf) if by is None else np.asarray(by, dtype=float))))
 

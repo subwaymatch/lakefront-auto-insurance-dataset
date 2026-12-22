@@ -401,21 +401,24 @@ class GeneratorTest(unittest.TestCase):
         self.assertTrue(set(accidents.source) <= {"Company Claim", "Company Claim (Before Extract)", "Prior Carrier Report"})
 
     def test_uninsured_and_underinsured_motorist_are_told_apart(self) -> None:
-        feat = self.read("claim_feature")
-        um = feat[feat["coverage_code"] == "UM"]
-        self.assertTrue(set(um["um_uim_type"]) <= {"Uninsured", "Underinsured"})
-        self.assertTrue(feat.loc[feat["coverage_code"] != "UM", "um_uim_type"].isna().all())
-        uim = feat["um_uim_type"] == "Underinsured"
-        self.assertTrue(feat.loc[~uim, "other_insurer_payment"].isna().all())
-        # an underinsured feature shows what the other insurer paid once it has tendered; until then (a feature still
-        # open at the valuation date) both fields are blank and the company has paid no loss on it
-        pending = feat[uim & feat["other_insurer_payment"].isna()]
-        self.assertTrue(pending["other_insurer_payment_date"].isna().all())
-        self.assertTrue((pending["feature_status"] != "Closed").all())
-        pay = self.read("claim_payment")
-        loss = pay[pay["payment_type"] == "Loss"]
-        self.assertFalse(loss["claim_feature_id"].isin(pending["claim_feature_id"]).any())
-        self.assertGreater(uim.sum(), len(pending))
+        settled = 0
+        # (runs "a" and "c": a book this small holds only one or two underinsured features)
+        for run in "ac":
+            feat, pay = (pd.read_csv(self.root / run / f"{name}.csv", low_memory=False) for name in ("claim_feature", "claim_payment"))
+            um = feat[feat["coverage_code"] == "UM"]
+            self.assertTrue(set(um["um_uim_type"]) <= {"Uninsured", "Underinsured"})
+            self.assertTrue(feat.loc[feat["coverage_code"] != "UM", "um_uim_type"].isna().all())
+            uim = feat["um_uim_type"] == "Underinsured"
+            self.assertTrue(feat.loc[~uim, "other_insurer_payment"].isna().all())
+            # an underinsured feature shows what the other insurer paid once it has tendered; until then (a feature still
+            # open at the valuation date) both fields are blank and the company has paid no loss on it
+            pending = feat[uim & feat["other_insurer_payment"].isna()]
+            self.assertTrue(pending["other_insurer_payment_date"].isna().all())
+            self.assertTrue((pending["feature_status"] != "Closed").all())
+            loss = pay[pay["payment_type"] == "Loss"]
+            self.assertFalse(loss["claim_feature_id"].isin(pending["claim_feature_id"]).any())
+            settled += int(uim.sum()) - len(pending)
+        self.assertGreater(settled, 0)
 
     def test_total_losses_end_the_vehicle(self) -> None:
         clm, feat, veh, risk = self.read("claim"), self.read("claim_feature"), self.read("insured_vehicle"), self.read("exposure")
@@ -1762,7 +1765,7 @@ class PairedRenewalTest(unittest.TestCase):
 
     # the books: for each fixture, the first of these seeds whose 3,000 policies hold one (each is rare, so a change to
     # the generator's draws can leave a given seed without one)
-    SEEDS = (8, 16, 9, 6, 11, 12, 13, 14, 15, 17, 18, 19, 20, 21, 22, 23)
+    SEEDS = (33, 47, 8, 16, 9, 6, 11, 12, 13, 14, 15, 17, 18, 19, 20, 21, 22, 23)
 
     @classmethod
     def book(cls, notice=None, force=None, seed=None):
@@ -1775,7 +1778,7 @@ class PairedRenewalTest(unittest.TestCase):
         return res, T, ref.cal
 
     @staticmethod
-    def fixtures(res):
+    def fixtures(res, cal):
         """(the retained wreck, the last-car cancellation lost before the offer, the one in the telematics program lost
         after it), each None if the book lacks one."""
         occ, feat, off, terms = res.occ, res.feat, res.offers, res.terms
@@ -1784,11 +1787,13 @@ class PairedRenewalTest(unittest.TestCase):
         # the retained wreck
         kept = feat.retained.astype(bool) & feat.total.astype(bool) & feat.cvg.isin(["COLL", "COMP"])
         w = occ[occ.occ.isin(feat.occ[kept])].merge(off, left_on=["pol", "term"], right_on=["pol", "exp_term"])
-        # (paid in full on the renewal itself: the plan the household chose for that term, not its latest)
-        plan_of = terms.set_index(["pol", "s"]).pay_plan
-        renewal_plan = plan_of.reindex(pd.MultiIndex.from_arrays([w.pol, w.eff])).to_numpy()
+        # (paid in full on the renewal itself: the plan the household chose for that term, not its latest;
+        # and taken as offered: a renewal the customer changed is rated on the renewal date, not on the offer or revision)
+        taken = terms.set_index(["pol", "s"])[["pay_plan", "rate_day"]].reindex(pd.MultiIndex.from_arrays([w.pol, w.eff]))
         w = w[(w.day < w.offer_day) & (w.report_day < w.offer_day) & (w.outcome == "Renewed")
-              & (n_veh.reindex(w.pol).to_numpy() == 1) & (renewal_plan == 0)]
+              & (n_veh.reindex(w.pol).to_numpy() == 1) & (taken.pay_plan.to_numpy() == 0)
+              & (taken.rate_day.to_numpy() < w.eff.to_numpy())
+              & (w.eff + 80 <= cal.valuation_day)]                       # (room to report it 40 days after the renewal)
         # last-car cancellations reported between the offer and the renewal date: one lost before the offer, and one in
         # the telematics program lost after it
         c = terms[(terms.cancel_reason == "Insured Request") & (terms.cancel_known > terms.cancel_day)].drop(columns="offer_day")
@@ -1807,7 +1812,7 @@ class PairedRenewalTest(unittest.TestCase):
         found = {}          # fixture: (seed, its row, the book's tables, its vehicles)
         for seed in cls.SEEDS:
             res, T, cal = cls.book(seed=seed)
-            for k, x in zip("wcd", cls.fixtures(res)):
+            for k, x in zip("wcd", cls.fixtures(res, cal)):
                 if k not in found and x is not None:
                     found[k] = (seed, x, T, res.sim.st.v["pol"].copy())
             if len(found) == 3:

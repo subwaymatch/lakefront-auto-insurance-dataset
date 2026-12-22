@@ -130,9 +130,9 @@ class NoticeTest(unittest.TestCase):
         cg = pd.DataFrame({"open": pd.Series([], dtype=bool), "close_day": pd.Series([], dtype=int)})
         rows = pd.DataFrame({"term": [0], "s": [eff - 365], "pol": [0]})
         notices = pd.DataFrame({"term": [0], "day": [eff - 200], "purpose": ["Past Due Notice"]})
-        seed = next(k for k in range(1, 100) if (keyed(k, "communications:paperless", 0) < 0.62) == paperless)
+        seed = next(k for k in range(1, 100) if (keyed(k, "communications:paperless", 0) < 0.60) == paperless)
         D = lambda d: pd.Series(CAL.date(np.asarray(d))).astype(str).to_numpy()
-        out = tables._communications(C.Config(seed=seed), CAL, pd.DataFrame({"pol": [0]}), terms, rows, empty, cg, None,
+        out = tables._communications(C.Config(seed=seed), CAL, pd.DataFrame({"pol": [0], "ni_age": [50.0]}), terms, rows, empty, cg, None,
                                      offers, notices, D, lambda p: np.asarray(p) + 1, transfers=transfers)
         return out.assign(day=[int((np.datetime64(d) - CAL.start).astype(int)) for d in out.contact_date])
 
