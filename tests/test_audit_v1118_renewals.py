@@ -494,7 +494,7 @@ class BookTest(unittest.TestCase):
         how = rec[rec["receipt_type"] == "Payment"].drop_duplicates("invoice_id").set_index("invoice_id")["payment_method"]
         pif = inv[(inv["invoice_type"] == "Paid in Full") & inv["paid_date"].notna()]
         late = (pd.to_datetime(pif["paid_date"]) - pd.to_datetime(pif["due_date"])).dt.days
-        card = pif["invoice_id"].map(how).isin(["Credit Card", "Online Bank Payment", "Agency"])
+        card = pif["invoice_id"].map(how).isin(["Credit Card", "Online Bank Payment"])
         self.assertGreater(int(((late > 0) & card).sum()), 100)
         self.assertFalse(self.has(self.failed(t), self.U4_LIMIT))
         # the old cap: every payment due to come later than the sixth day comes on it (here: from the third day on)

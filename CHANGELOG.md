@@ -200,6 +200,45 @@ published files; it is given where the changelog recorded it.
 Every release is seed 20250101 from 1 January 2022, and the same seed and options always produce
 byte-identical files with the pinned library versions (`requirements.txt`).
 
+## Unreleased: An audit of b189d01
+
+An audit of `main` at `b189d01` ([docs/realism-audit-b189d01.md](docs/realism-audit-b189d01.md)) asked whether the
+people in the data behave like people. Its main finding: a car had nothing to do with who drove it. Men and women,
+young and old, drove the same makes, models and body styles. Seven findings are fixed, with two latent generator
+faults and two validator checks that a sound book can fail. No table or column changed.
+
+Figures are for the default run after these changes (content hash `f35a5d08733316f0`): 30,288 claims (6,784 roadside
+calls, 5,955 with a dispatch record), an overall accident-year loss ratio of 69.5%, and 454 validation checks. The
+default and seeds 101, 7, 23 and 42 pass them all. Seed 11 misses one calibration band by 0.01 (comprehensive severity,
+1.16 times national). `docs/review_response.md` answers each finding with before and after figures.
+
+- **Cars match their drivers.** `scripts/build_driver_vehicle_reference.py` measures, on 590,000 drivers in Chicago's
+  crash records for 2021 to 2025, how much likelier men and women of eight age bands are to drive each model and how
+  old their cars are (`reference/driver_vehicle_affinity.csv`, `reference/driver_car_age.csv`). Every car is now drawn
+  for its main driver. Men drive 85% of the F-150s (52% before) and women 61% of the CR-Vs. Pickups are 11.9% of men's
+  cars and 2.3% of women's (7.6% of both before). Across 270 models, the ratio of men to women follows the city's with
+  a correlation of 0.96 (-0.04 before).
+- **Replacements keep the make and body style.** A replacement is the old car's make 26% of the time (7% before) and
+  its body style 60% (35%), and half of electric cars are replaced by another (`REPLACEMENT_LOYALTY`).
+- **Crash hours by kind of crash and driver.** 28% of single-car crashes fall between 9 PM and 5 AM and 12% of crashes
+  between cars (17% and 18% before), and the young crash at night more (`reference/crash_hour_by_driver.csv`).
+- **Tickets at crashes.** 13% of at-fault crashes the police wrote up bring a conviction dated that day (none before).
+  Leaving the scene now always comes from a crash (47 convictions; 177 before, none with one). Total violations hold.
+- **Households.** Husbands are 2.2 years older on average (0 before) and 1.4% of couples are of one sex (2.9%).
+  Widows outnumber widowers among the old, no siblings are born within nine months of each other unless twins, first
+  licenses are not issued on Sundays, and a quarter of other adults on a policy share the policyholder's surname.
+- **Habits.** Older customers pay by check and take paper notices more often, agency payments post on business days,
+  and most quotes come within a few days of the start of cover.
+- **The other driver.** Claimants live as far from the insured as drivers who crash in Chicago live from each other
+  (13% in the same ZIP code; 91% before). In 6% of crashes between cars a second car is damaged: a second `PD` feature,
+  with `claimant_number` 2, under the same limit.
+- **Latent faults.** An underinsured motorist estimate no longer firms up before the other insurer tenders. The
+  plan's base rates are balanced to `TARGET_LOSS_RATIO`, so the luck of the simulated experience behind them no longer
+  prices a whole book 2 to 3 points above or below the industry (`rating.fit`).
+- **Validator.** 16 new checks, with negative controls in `tests/test_audit_b189d01.py`. The floor on the improvement
+  in the calendar-year loss ratio from 2023 to 2025 is 4 points, not 8, which sound books missed by chance. The check
+  that no underinsured motorist reserve knows the tender allows one coincidence in a book with 50 or more such reserves.
+
 ## Unreleased: An audit of 4920d6b
 
 An audit of `main` at `4920d6b` ([docs/realism-audit-4920d6b.md](docs/realism-audit-4920d6b.md)) compared the

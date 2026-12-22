@@ -681,7 +681,9 @@ def _reserve_history(f: pd.DataFrame, pays: pd.DataFrame, cal, R: np.random.Gene
     for kk in range(1, int(m.max())):                  # errors persist from one review to the next
         sel = np.flatnonzero(k == kk)
         z[sel] = rho * z[sel - 1] + np.sqrt(1 - rho ** 2) * eta[sel]
-    phi = (day - od[i]) / life[i]
+    # (an estimate firms up toward the settlement as the file ages; an underinsured motorist claim's only once the
+    # at-fault driver's insurer has tendered, as until then nobody knows what will be left for the company to pay)
+    phi = np.where(day < tender[i], 0.0, (day - od[i]) / life[i])
     est = np.where(U[i] > 0, main[i] * np.exp((mu[i] + sg[i] * z) * (1 - phi) ** 0.7), _judged(formula[i], z))
     est = np.where((k == 0) & (U[i] > 0), _judged(formula[i], z), est)      # formula reserve at first notice
     # the nominal reserve while an injury claimant has not presented, or once given up on (_presentation); a letter of

@@ -535,7 +535,7 @@ def _revisions(cfg: C.Config, cal, plan, q: pd.DataFrame, cars: pd.DataFrame, pe
         lo, hi = np.maximum(eff[i] - lead, 0), np.minimum(later, eff[i])
         can_same = hi == later
         before = np.where(can_same, hi - 1, hi)[:, None] - np.arange(lead + 1)[None, :]
-        w_day = np.where(before >= lo[:, None], open_w[ch, inside_q(before)], 0.0)
+        w_day = np.where(before >= lo[:, None], open_w[ch, inside_q(before)], 0.0) * np.exp(-np.arange(lead + 1) / C.QUOTE_LEAD_DECAY_DAYS)
         another = w_day.sum(axis=1) > 0
         same = can_same & ((u_same < SAME_DAY_REVISION_P) | ~another)
         day[i] = np.where(same, later, np.where(another, before[np.arange(m), _choose(u_day, w_day)], hi))

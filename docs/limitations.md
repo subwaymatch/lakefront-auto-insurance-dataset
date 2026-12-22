@@ -31,7 +31,7 @@ methods, not to draw conclusions about real insurers, real people or real neighb
 | Chicago police crash and vehicle-theft counts behind the hazard indices, and by day behind the loss calendar | The insurer ("Lakefront"), its agencies, producers, offices, staff and vendors |
 | The daily weather at Chicago O'Hare (NOAA GHCN-Daily; Open-Meteo's estimate and forecast for the last weeks of 2026, until NOAA publishes them), behind the days of roadside calls and of non-catastrophe storm and water claims | How many claims each day's weather brings |
 | The catastrophes: ten storms from NOAA's Storm Events Database, with their dates, places, perils and relative sizes | The claims and losses each storm causes |
-| Vehicle makes, models and model years (EPA), and how common each is (Chicago crash records) | Which household owns which vehicle, its use, mileage and coverages |
+| Vehicle makes, models and model years (EPA), how common each is, and how likely men and women of each age are to drive it (Chicago crash records) | Which household owns which vehicle, its use, mileage and coverages |
 | Name frequencies (Census 2010 surnames, Social Security first names) | Which name each driver has, and each household's race and ethnicity group |
 | Calibration targets: national frequency and severity (Triple-I / ISO), US and Illinois loss ratios, Illinois' average premiums and physical damage take-up (NAIC), used-car prices (Manheim), the market's rate changes, published rates for moves, marriage, divorce, mortality, licensing, report lags | Everything those targets are applied to |
 
@@ -46,7 +46,8 @@ business is accidental; vehicle symbols are this dataset's own scales.
 | Not in the data | Why it matters | Where real insurers hold it |
 |---|---|---|
 | Claims from accidents before the terms in force on 1 January 2022 began (the part of those terms before that day is simulated, as a warm-up), and payments on them | Calendar-year paid and incurred figures for the whole company are a little low in 2022; bodily injury in 2022 is not held to the national benchmark | Claim systems |
-| Claimants who are also the company's insureds; rings and staged accidents | Claimants are people (`claimant`), and about 1.5% are on a second claim, on another policy at least six months later; the two claims are unrelated, nobody is on more than two, and a claimant is never one of the company's insureds. A claimant's home ZIP is assumed to be that of the insured car of their first claim | Claim systems |
+| Claimants who are also the company's insureds; rings and staged accidents | Claimants are people (`claimant`), and about 1.5% are on a second claim, on another policy at least six months later; the two claims are unrelated, nobody is on more than two, and a claimant is never one of the company's insureds. A claimant's home ZIP is drawn at the distances found between the homes of two drivers who crash in Chicago, always within the seven counties (about 7% of the city's crash drivers live outside them) | Claim systems |
+| Where a crash happened; crashes that damage more than two other cars | A claim has the insured car's garaging ZIP code and the claimants' home ZIP codes, but no place of loss. About one crash in sixteen between cars damages a second other car, which gets a property damage feature of its own; larger pile-ups are not modeled | Claim systems; police reports |
 | Reinstatement after a gap in cover; billing accounts spanning several policies | About three in ten households canceled for non-payment pay what is past due within about 30 days and are reinstated with no lapse (`premium_transaction`: a `Cancellation`, then a `Reinstatement`). Nobody comes back after a gap in cover, a cancellation in a term's last weeks is never reinstated, and each term is billed on its own. A loss while the policy stands canceled is paid only once it is reinstated, but no statement of no loss is asked for: a household with such a loss is as likely to pay its way back as any other | Billing systems |
 | Bills and receipts from before 2022, except for terms in the data | Receivables cannot be aged for the whole company before the start date | Billing systems |
 | A journal entry for each transaction; bonds and stocks, federal income tax, dividends, a reserve for unpaid adjustment expenses | The general ledger is monthly totals. Its general expenses' unit costs (overhead, a cost per policy in force, per new policy and per quote, and a share of premium), investment yields, and the plan loss ratios and development pattern behind the bulk reserve are assumed. The claims department's salaries and benefits are booked by job title at assumed Chicago wages, benefits load and yearly pay levels, and expensed as paid: the cost of settling the claims open at a date is not reserved for. Capital contributions follow an assumed rule (a quarter end above 3.0 times surplus in net premium, brought back to 2.5, or below $3 million of surplus, twice Illinois' minimum, brought back to it). The books open without accrued expenses, taxes or a bulk reserve, so 2022 bears the reserve's build-up. The bulk reserve (`ibnr_estimate`) is a simple Bornhuetter-Ferguson estimate with no separate provision for a storm's late reports and no anticipated salvage or subrogation | General ledger and investment systems |
@@ -116,6 +117,26 @@ Those synthetic figures are plausible but unverified.
   in the seven counties fell short and NOAA records no property damage there). NOAA publishes with a lag of a
   few months, so the latest storms may be missing.
 
+**People and their cars**
+
+- Who drives what is measured on drivers in Chicago crashes, 2021 to 2025
+  (`reference/driver_vehicle_affinity.csv`, `reference/driver_car_age.csv`), not on owners or on insured cars. The
+  driver may not be the owner, drivers who crash more count for more, and the city stands in for the suburbs. Sex is
+  as the police recorded it, man or woman. A model with few records leans on the make's cars of its body style, then
+  on the body style. How a household's income tilts its choice (luxury, electric) is assumed and works on top of the
+  driver's, so luxury cars run a little above the city's share among middle-aged drivers.
+- How often a replacement keeps the old car's make and body style is tuned to published loyalty studies, which count
+  differently from one another (`REPLACEMENT_LOYALTY`). It does not vary by brand.
+- Couples' ages follow Pew's figures, and widowhood, divorce and single status by sex and age the Census tables for
+  the seven counties. How often another adult in the household is a relative with the same surname, the least gap
+  between siblings, and how often two of them are twins are assumed.
+- Whether an at-fault crash the police wrote up ends in a conviction is anchored loosely: about a third of drivers
+  at fault are cited in a New Jersey study, and half the citations are assumed to end in a conviction, as Illinois
+  courts give supervision, which never reaches the driving record, for many first tickets. Which offense it is
+  follows the city's recorded driver actions; the share that is major is assumed.
+- A few household facts are still simpler than life: the paperless preference is one flat curve by age, rising two
+  points a year (assumed: no public figure was found), and how each customer pays changes with age alone.
+
 **Pricing**
 
 - The plan's discounts and surcharges (multi-car, multi-policy, homeowner, paid in full, prior insurance,
@@ -163,7 +184,7 @@ Those synthetic figures are plausible but unverified.
   79 days ahead (assumed: a two-week batch from 65 days, so that a letter mailed that day reaches the insured 60
   days ahead, as 215 ILCS 5/143.11b requires for a move between a group's companies). Its date is recorded only
   through the `Notice of Transfer` of a policy it moves; a review that moves nothing leaves no row. Reviews for
-  renewals early in 2022 fell in late 2021, before the extract: 99 renewals written in another company in the
+  renewals early in 2022 fell in late 2021, before the extract: 118 renewals written in another company in the
   default run, effective from January to mid-March 2022, have no notice of transfer in the data, as their offers
   have no contact either. A policy standing canceled for non-payment on its review day (reinstated later) is not
   reviewed and renews in its company.
@@ -198,8 +219,8 @@ Those synthetic figures are plausible but unverified.
 - Claims before the start date go back one warm-up year only: the part of each opening term before 1 January 2022
   is simulated, so the extract opens with the claims then open, and earlier terms' claims survive only as
   incidents on the drivers' records (see section 2). Opening case reserves are therefore low (older injury claims
-  still open on 1 January 2022 are missing; what was later paid on the 2021 accidents ran 9% above the opening
-  case reserves in the default run and 53% above on seed 101), and 2022's calendar-year paid losses and cash flow
+  still open on 1 January 2022 are missing; what was later paid on the 2021 accidents ran 2% below the opening
+  case reserves in the default run and 9% above on seed 101), and 2022's calendar-year paid losses and cash flow
   are flattered. A crash in the warm-up that wrote off the car is dropped with its liability claims, since the car
   is in the opening book.
 - A crash can kill the insured at the wheel and the household's other listed drivers riding along (assumed rates
@@ -264,7 +285,7 @@ Those synthetic figures are plausible but unverified.
   runoff (docs/benchmarks.md). Before it is valued, a total loss is reserved at the company's estimate, the
   rated value on its exposure row less the deductible. The generator does not depreciate a car between rating
   and loss, so the true value is the same figure before rounding, and on a car at the $1,500 minimum value the
-  two can match exactly: 1.8% of total losses open within $1 of their settlement (1.3% on seed 101).
+  two can match exactly, on fewer than 2% of total losses.
 
 **Operations**
 
@@ -272,7 +293,8 @@ Those synthetic figures are plausible but unverified.
   insurance claims for the metro area. The daily index ends on 30 September 2026; later days follow the
   average day-of-week and month pattern, moved by the day's weather at O'Hare by an effect fitted on the
   city's counts (`DAILY_WEATHER_EFFECT`), until `scripts/build_calendar_reference.py` is rerun on complete
-  reports. Hold-over of weekend notices, the weekday mix of quotes and effective dates, and loss times for
+  reports. The hour of a crash follows its kind and the driver's sex and age in the city's records; a crash that ends in
+  a DUI is three times likelier at night, after NHTSA's figures for fatal crashes. Hold-over of weekend notices, the weekday mix of quotes and effective dates, and loss times for
   causes other than crashes and thefts are assumed. Roadside calls follow the day's low temperature, and
   non-catastrophe hail and wind (`WEATHER`) and water (`FLOOD`) claims the day's thunder, hail, gusts and rain
   at O'Hare, one station for seven counties, by assumed weights within their months' levels. Glass, animal,
@@ -311,14 +333,14 @@ Those synthetic figures are plausible but unverified.
   reserve splits each premium transaction between the coverage groups from the exposure rows rated by the day it
   was booked, so the split never moves in a later extract. `exposure` keeps only the latest rating of a row,
   though: a renewal re-rated from its first day after a write-off reported later is split as the term it renewed
-  rather than as issued (38 renewals in the default run), and an extract made before the re-rating split it as
+  rather than as issued (47 renewals in the default run), and an extract made before the re-rating split it as
   issued. The a priori loss ratio's 36-month window works at accident-year grain (a year three back counts for its
   share of months in the window, at its year's average), so a January change in the bulk reserve can differ from a
   strict monthly window's by some tens of thousands of dollars.
 - The claims department is sized to the book's claims at assumed caseloads, but every one of the six claim offices
   keeps a supervisor and at least two adjusters, with two investigators and a manager besides, whatever the book's
   size. Six offices are more than a $35 to $55 million book needs, so adjustment expenses run 1 to 2 points of
-  earned premium above the industry's (11.7% in 2022 falling to 9.8% in 2026 in the default run, against 8.7% to
+  earned premium above the industry's (11.2% in 2022 falling to 9.0% in 2026 in the default run, against 8.7% to
   10.2% in 2022 to 2024). A small book (`--policies` well under the default) still staffs all six offices, so its
   adjustment expenses and the capital its companies need are not representative; `validate.py` warns on them.
 - Claim payment detail is stylized: who is paid (shop, person, lienholder, other insurer), by check or
@@ -463,24 +485,24 @@ Those synthetic figures are plausible but unverified.
   subrogation come off collision and comprehensive payments. They are taken off here, because insurers report
   recoveries as negative paid losses and because Verisk's own report on the same data shows collision severity
   before recoveries about a quarter higher, with recoveries of that size (see the README). On that reading
-  collision severity is 0.99 times national in the default run (0.97 on seed 101), frequency 1.35 times, and
-  premiums per insured car 8% below Illinois' for collision, 7% below for comprehensive and 10% above for
+  collision severity is 1.00 times national in the default run (1.02 on seed 101), frequency 1.30 times, and
+  premiums per insured car 2% below Illinois' for collision, 1% below for comprehensive and 8% above for
   liability. If the table is in fact before recoveries, physical damage payments here are about a quarter too high
   against it, and Illinois' premiums could not then be matched at industry loss ratios. The sources do not settle
   it.
 - **Collision claims are frequent; total losses now follow vehicle age and value closely.** Collision frequency
-  runs 35% above national on the like-for-like comparison in the default run (an urban book), in the upper half of
+  runs 30% above national on the like-for-like comparison in the default run (an urban book), in the upper half of
   the band `validate.py` allows. With repair costs scaled by vehicle age, actual cash value, and peril repair
-  elasticity and a value-dependent total-loss threshold, 27% of paid collision claims and 24.5% of 2024–2025 paid
-  collision and comprehensive claims with glass left out are total losses (24.6% on seed 101; 22.5%–22.7% across
+  elasticity and a value-dependent total-loss threshold, 27% of paid collision claims and 24.3% of 2024–2025 paid
+  collision and comprehensive claims with glass left out are total losses (24.1% on seed 101; 22.2%–22.3% across
   all years), against 22% to 23% of all appraisals nationally (CCC, which also counts third-party and unpaid
-  appraisals); 72.8% of 2024–2025 total losses are on cars seven or more model years old (70.6% on seed 101;
+  appraisals); 73.6% of 2024–2025 total losses are on cars seven or more model years old (71.8% on seed 101;
   CCC: 72%), and the average car written off is worth about $11,400–$11,900 ($12,021 for collision total losses;
   CCC: $13,400 to $13,700; see [benchmarks.md](benchmarks.md)).
 - **Claim luck is real.** A year of this book has about 200 to 300 paid bodily injury claims, and one
-  standard deviation of their total is 1.1 to 3.0 loss-ratio points (the default seed and seed 101). In the
-  default run each full year comes within 12% of its expected loss ratio, without catastrophes (2022: 89.6%
-  against 80.1%); on seed 101 a year's actual runs 0.98 to 1.04 times its
+  standard deviation of their total is 1.6 to 2.5 loss-ratio points (the default seed and seed 101). In the
+  default run each full year comes within 6% of its expected loss ratio, without catastrophes (2023: 69.3%
+  against 74.0%); on seed 101 a year's actual runs 0.96 to 1.09 times its
   expected. Other seeds and
   sizes give other years their luck; `validate.py` holds each year's actual, without catastrophes, to 0.85
   to 1.15 times its expected.
@@ -491,12 +513,12 @@ Those synthetic figures are plausible but unverified.
 - **Segment differences are expected values.** New business against renewals, channels, payment plans and
   agencies differ in their expected loss ratios (from the answer key). Actual loss ratios of small segments
   move far more with claim luck than with book quality, and most agencies are small: half of the 120
-  independent agencies have 48 or fewer policies in force, and only 61 agencies (and the two direct units)
+  independent agencies have 49 or fewer policies in force, and only 61 agencies (and the two direct units)
   have 500 car-years in the whole extract.
 - **A claim predicts the next one weakly overall.** Vehicles with a claim one year have 1.27 times the
   claim frequency the next, because many claims are comprehensive and because customers with claims,
   at-fault ones most of all, are the likeliest to leave. A car with a paid at-fault claim one calendar year
-  has 1.3 times the at-fault claim frequency of other cars the next.
+  has 1.6 times the at-fault claim frequency of other cars the next (1.9 on seed 101).
 - **Smaller builds are noisier.** A 10,000-policy build passes every integrity check and its ledger ties,
   but has about 5,400 claims: loss ratios, small segments and single-year figures move more, some agencies
   have no customers, and `validate.py` reports calibration misses as warnings below 20,000 policies. Its

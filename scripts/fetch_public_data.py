@@ -16,11 +16,15 @@ Sources (all public, no API key needed):
     Vehicles dataset (make, model, model year and use of every vehicle in a crash)
 
   * For the calendar (scripts/build_calendar_reference.py): City of Chicago daily counts of crashes and of
-    vehicle thefts, and their counts by weekday and hour
+    vehicle thefts, and the thefts' counts by weekday and hour
+  * For who drives what, when they crash and with whom (scripts/build_driver_vehicle_reference.py and
+    build_calendar_reference.py): the sex, age and home ZIP code of every driver in a crash, the car each drove,
+    and each crash's time and type, a year to a file (about 500 MB in all)
 
     python scripts/fetch_public_data.py                    # everything
     python scripts/fetch_public_data.py --only vehicles    # just the vehicle catalogue sources
-    python scripts/fetch_public_data.py --only calendar    # just the daily and hourly counts
+    python scripts/fetch_public_data.py --only drivers     # just the crash records of drivers and their cars
+    python scripts/fetch_public_data.py --only calendar    # the daily and hourly counts (needs drivers too)
 """
 from __future__ import annotations
 
@@ -108,17 +112,26 @@ def fetch_vehicle_sources(cache: Path) -> None:
              limit="100000"), cache / "chi_crash_vehicle_age.csv")
 
 
+def fetch_driver_sources(cache: Path) -> None:
+    """Every driver in a 2021-2025 crash with their car, and every crash, one row each, by year."""
+    for y in range(2021, 2026):
+        year = f"crash_date between '{y}-01-01T00:00:00' and '{y}-12-31T23:59:59'"
+        for dataset, name, select, where in [
+                (PEOPLE, "chi_crash_drivers", "crash_record_id,vehicle_id,sex,age,zipcode", f"{year} AND person_type='DRIVER'"),
+                (VEHICLES, "chi_crash_cars", "crash_record_id,vehicle_id,unit_type,make,model,vehicle_year,vehicle_use",
+                 f"{year} AND {VEHICLE_UNITS}"),
+                (CRASHES, "chi_crashes", "crash_record_id,crash_date,first_crash_type", year)]:
+            get(soql(dataset, "csv", select=select, where=where, limit="1000000"), cache / f"{name}_{y}.csv")
+
+
 def fetch_calendar_sources(cache: Path) -> None:
-    """Crashes and vehicle thefts by day (2021 onward: the days the simulation covers) and by weekday and hour."""
+    """Crashes and vehicle thefts by day (2021 onward: the days the simulation covers), and thefts by weekday and hour."""
     get(soql(CRASHES, "csv", select="date_trunc_ymd(crash_date) as day,count(*) as n",
              where="crash_date >= '2021-01-01T00:00:00'", group="day", order="day", limit="100000"),
         cache / "chi_crashes_by_day.csv")
     get(soql(CRIMES, "csv", select="date_trunc_ymd(date) as day,count(*) as n",
              where="primary_type='MOTOR VEHICLE THEFT' AND year >= 2021", group="day", order="day", limit="100000"),
         cache / "chi_theft_by_day.csv")
-    get(soql(CRASHES, "csv", select="crash_day_of_week,crash_hour,count(*) as n", where=PERIOD,
-             group="crash_day_of_week,crash_hour", order="crash_day_of_week,crash_hour", limit="1000"),
-        cache / "chi_crashes_by_weekday_hour.csv")
     get(soql(CRIMES, "csv", select="date_extract_dow(date) as dow,date_extract_hh(date) as hour,count(*) as n",
              where="primary_type='MOTOR VEHICLE THEFT' AND year between 2021 and 2025", group="dow,hour", order="dow,hour",
              limit="1000"), cache / "chi_theft_by_weekday_hour.csv")
@@ -127,13 +140,15 @@ def fetch_calendar_sources(cache: Path) -> None:
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--cache", type=Path, default=Path("reference/_cache"))
-    ap.add_argument("--only", choices=["all", "vehicles", "calendar"], default="all")
+    ap.add_argument("--only", choices=["all", "vehicles", "drivers", "calendar"], default="all")
     a = ap.parse_args()
     cache = a.cache
     cache.mkdir(parents=True, exist_ok=True)
+    if a.only in ("all", "drivers"):
+        fetch_driver_sources(cache)
     if a.only in ("all", "calendar"):
         fetch_calendar_sources(cache)
-    if a.only == "calendar":
+    if a.only in ("drivers", "calendar"):
         print("done")
         return
     fetch_vehicle_sources(cache)

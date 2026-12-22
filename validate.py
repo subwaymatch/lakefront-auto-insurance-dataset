@@ -2994,13 +2994,14 @@ def integrity_audit_v1118_reserves(rep, t: dict, valuation, feature_truth=None, 
               near.mean() <= NEAR_SETTLEMENT_MOST if len(paid) else True,
               f"{int(near.sum()):,} of {len(paid):,} ({near.mean() if len(paid) else 0:.1%}) within $1", statistical=True)
     # every opening loss reserve is a multiple of $50 but where a limit not itself one binds: an injury feature sharing
-    # its per-accident limit with others (bodily injury, uninsured motorist), the uninsured motorist limit less what
-    # the other driver's insurer paid, and gap cover's share of the car's value
+    # its per-accident limit with others (bodily injury, uninsured motorist), property damage to two cars sharing
+    # theirs, the uninsured motorist limit less what the other driver's insurer paid, and gap cover's share of the car's value
     odd = feat.assign(first=feat["claim_feature_id"].map(first)).dropna(subset=["first"])
     odd = odd[(odd["first"] / 50 - np.round(odd["first"] / 50)).abs() > 1e-6]
-    rep.check("every opening loss reserve is a multiple of $50, except where a bodily injury or uninsured motorist limit "
-              "shared with other features (or less what another insurer paid), or gap cover's limit, binds",
-              bool(odd["coverage_code"].isin(["BI", "UM", "GAP"]).all()),
+    rep.check("every opening loss reserve is a multiple of $50, except where a bodily injury, uninsured motorist or "
+              "property damage limit shared with other features (or less what another insurer paid), or gap cover's limit, binds",
+              bool((odd["coverage_code"].isin(["BI", "UM", "GAP"]) | ((odd["coverage_code"] == "PD") & odd["claim_id"].isin(
+                  feat.loc[(feat["coverage_code"] == "PD") & (feat["claimant_number"] > 1), "claim_id"]))).all()),
               f"{len(first):,} opening reserves, {len(odd):,} not a multiple of $50: {odd['coverage_code'].value_counts().to_dict()}")
 
     # ---- 3. a total loss's rental: paid for the days to the car's settlement and at most a few more (at its daily limit
@@ -3136,16 +3137,16 @@ def integrity_audit_v1118_renewals(rep, t: dict, valuation) -> None:
               f"{int(aged_out.sum()):,} renewed, {int((aged_out & as_offered).sum()):,} as offered")
 
     # ---- 4. a household paying in full that pays late pays before a notice of cancellation would go: within
-    # PAID_IN_FULL_LATEST_DAYS days by card, online bank payment or through its agency (a check is banked on the next
-    # business day), and fewer each day late, none piled up on the last day
+    # PAID_IN_FULL_LATEST_DAYS days by card or online bank payment (a check is banked, and a payment at the agency
+    # posted, on the next business day), and fewer each day late, none piled up on the last day
     pif = inv[(inv["invoice_type"] == "Paid in Full") & inv["paid_date"].notna()]
     how = rec[rec["receipt_type"] == "Payment"].drop_duplicates("invoice_id").set_index("invoice_id")["payment_method"]
     pif = pif.assign(method=how.reindex(pif["invoice_id"]).to_numpy(), late=(dt(pif["paid_date"]) - dt(pif["due_date"])).dt.days)
-    late = pif[(pif["late"] > 0) & pif["method"].isin(["Credit Card", "Online Bank Payment", "Agency"])]
+    late = pif[(pif["late"] > 0) & pif["method"].isin(["Credit Card", "Online Bank Payment"])]
     days = late["late"].value_counts().reindex(range(1, PAID_IN_FULL_LATEST_DAYS + 1), fill_value=0).to_numpy()
-    rep.check(f"a paid-in-full bill paid late by card, online bank payment or agency is paid within "
+    rep.check(f"a paid-in-full bill paid late by card or online bank payment is paid within "
               f"{PAID_IN_FULL_LATEST_DAYS} days of its due date", bool((late["late"] <= PAID_IN_FULL_LATEST_DAYS).all()),
-              f"{len(late):,} such bills paid late, {int((pif['late'] > 0).sum()):,} with checks")
+              f"{len(late):,} such bills paid late, {int((pif['late'] > 0).sum()):,} with checks and agency payments")
     rep.check(f"late paid-in-full payments thin out day by day to the {PAID_IN_FULL_LATEST_DAYS}th day late (none piled "
               f"up on the last day)", bool((np.diff(days) < 0).all()),
               "by days late: " + ", ".join(f"{k + 1}: {int(n):,}" for k, n in enumerate(days)), statistical=True)
@@ -4248,7 +4249,9 @@ def integrity_audit_a43648e_claims(rep, t: dict, valuation) -> None:
               f"valuation date")
 
     # ---- 5. an underinsured motorist reserve before the tender stays within the policy's own per-person limit and is not
-    # held at the limit less a payment not yet known; from the tender on, within the limit less what that insurer paid
+    # held at the limit less a payment not yet known; from the tender on, within the limit less what that insurer paid.
+    # (Estimates are rounded to $50, so about 1 row in 700 lands on that figure by chance: a book with 50 rows or more
+    # before the tender may have one. The leak this looks for put several there in every full-size book.)
     if len(uim):
         r = loss[loss["claim_feature_id"].isin(uim["claim_feature_id"])].merge(
             uim[["claim_feature_id", "um_limit", "other_insurer_payment", "other_insurer_payment_date"]], on="claim_feature_id")
@@ -4264,8 +4267,8 @@ def integrity_audit_a43648e_claims(rep, t: dict, valuation) -> None:
         within, at_net, before = np.ones(0, dtype=bool), np.zeros(0, dtype=bool), np.zeros(0, dtype=bool)
     rep.check("an underinsured motorist claim is reserved within the policy's own per-person limit until the at-fault "
               "driver's insurer tenders, and within that limit less what it paid from then on; no reserve before the "
-              "tender sits at the limit less a payment not yet known",
-              bool(np.all(within)) and not bool(np.any(at_net)),
+              "tender sits at the limit less a payment not yet known (one may by chance, in a book with 50 or more)",
+              bool(np.all(within)) and int(np.sum(at_net)) <= int(np.sum(before) >= 50),
               f"{len(within):,} reserve rows on underinsured features, {int(np.sum(before)):,} before the tender; "
               f"{int(np.sum(~within)):,} over the limit then known, {int(np.sum(at_net)):,} at the net limit before the tender")
 
@@ -4694,7 +4697,8 @@ def integrity_claim_files(rep, t: dict, valuation) -> None:
     numbered = hurt.drop_duplicates(["claim_id", "claimant_number", "claimant_id"])
     # the owner of the other property is the other driver: the claim's first bodily injury claimant, when it has one
     first_bi = cf[cf["coverage_code"] == "BI"].sort_values(["claim_id", "claimant_number"], kind="stable").groupby("claim_id")["claimant_id"].first()
-    owner = cf[(cf["coverage_code"] == "PD") & cf["claim_id"].isin(first_bi.index)]
+    # (a second damaged car's owner, property damage claimant 2, is someone else)
+    owner = cf[(cf["coverage_code"] == "PD") & cf["claim_id"].isin(first_bi.index) & (cf["claimant_number"] == 1)]
     rep.check("bodily injury and property damage liability features, and uninsured motorist features of occupants who "
               "are not listed drivers, name a claimant, and no other feature does; one claimant number on a claim is "
               "one claimant, two numbers two; the owner of the other property is the claim's first bodily injury claimant",
@@ -6252,6 +6256,182 @@ def integrity_audit_4920d6b(rep, t: dict, valuation, weather_file: Path = WEATHE
               "timestamps in the skipped hour")
 
 
+DRIVER_FIT_FILE = Path(__file__).resolve().parent / "reference" / "driver_vehicle_affinity.csv"
+DRIVER_AGE_CUTS, DRIVER_AGE_NAMES = [16, 21, 25, 35, 45, 55, 65, 75], ["16_20", "21_24", "25_34", "35_44", "45_54", "55_64", "65_74", "75_plus"]
+
+
+def model_sex_ratios(drv: pd.DataFrame, veh: pd.DataFrame, vmy: pd.DataFrame, fit: pd.DataFrame, least: int = 60) -> pd.DataFrame:
+    """For every model driven by at least `least` of the book's drivers: the log of how much likelier men are than women
+    to be its primary driver, as the book has it (`got`) and as the reference's lifts have it for drivers of the same
+    ages (`want`), with `n`, the drivers."""
+    d = veh.dropna(subset=["primary_driver_id"]).merge(vmy[["vehicle_model_year_id", "make", "model"]], on="vehicle_model_year_id")
+    d = d.merge(drv[["driver_id", "gender", "date_of_birth"]], left_on="primary_driver_id", right_on="driver_id")
+    age = (pd.to_datetime(d["added_date"]) - pd.to_datetime(d["date_of_birth"])).dt.days / 365.25
+    d["band"] = np.searchsorted(DRIVER_AGE_CUTS, age.to_numpy(), side="right").clip(1) - 1
+    mix = d.groupby("gender")["band"].value_counts(normalize=True).unstack(fill_value=0).reindex(columns=range(8), fill_value=0)
+    f = fit.set_index(["make", "model"])
+    want = {s: f[[f"{s}_{b}" for b in DRIVER_AGE_NAMES]].to_numpy() @ mix.loc[s].to_numpy() for s in "MF"}
+    n = d.groupby(["make", "model"])["gender"].value_counts().unstack(fill_value=0).reindex(columns=["M", "F"], fill_value=0)
+    out = pd.DataFrame({"n": n.sum(axis=1), "got": np.log((n["M"] + 0.5) / n["M"].sum()) - np.log((n["F"] + 0.5) / n["F"].sum())})
+    out["want"] = pd.Series(np.log(want["M"] / want["F"]), index=f.index).reindex(out.index)
+    return out[out["n"] >= least].dropna()
+
+
+def integrity_audit_b189d01(rep, t: dict, valuation, fit_file: Path = DRIVER_FIT_FILE) -> None:
+    """Checks added for the audit of b189d01 (tests/test_audit_b189d01.py):
+    1. Men and women, young and old, drive the cars they do in Chicago (reference/driver_vehicle_affinity.csv, from the
+       drivers in the city's crash records).
+    2. A replacement car often keeps the make, the body style and the electric drive of the car it replaces.
+    3. Single-car crashes fall at night more than crashes between cars, and the young crash at night more than the old.
+    4. A conviction for leaving the scene comes from a crash, and some at-fault crashes the police reported bring a ticket.
+    5. Household facts: husbands a little older than wives, few same-sex couples, more widows than widowers, children of
+       one household born months apart or twins, licenses issued on days the offices are open.
+    6. Checks and paper notices are the habits of older customers; an agency takes payments on business days; quotes come
+       mostly in the days before the policy is to start.
+    7. The people in the other car live elsewhere, near and far; two damaged cars share the accident's property damage limit."""
+    V = pd.Timestamp(valuation)
+    drv, veh, vmy, clm, feat = t["driver"], t["insured_vehicle"], t["vehicle_model_year"], t["claim"], t["claim_feature"]
+    dt = pd.to_datetime
+    born = drv.set_index("driver_id")["date_of_birth"]
+
+    # ---- 1. who drives what
+    fit = pd.read_csv(fit_file)
+    r = model_sex_ratios(drv, veh, vmy, fit)
+    wide = len(r) >= 20
+    w = r["n"].to_numpy() if wide else np.ones(1)
+    slope = float(np.sum(w * r["got"] * r["want"]) / np.sum(w * r["want"] ** 2)) if wide else np.nan
+    corr = float(np.corrcoef(r["got"], r["want"])[0, 1]) if wide else np.nan
+    rep.check("men and women drive the models they do in Chicago: over the book's common models, men's share of the drivers "
+              "against women's follows the city's crash records", wide and corr >= 0.80 and 0.70 <= slope <= 1.30,
+              f"{len(r)} models, correlation {corr:.2f}, slope {slope:.2f}", statistical=True)
+    cars = veh.dropna(subset=["primary_driver_id"]).merge(vmy[["vehicle_model_year_id", "make", "model", "body_type", "fuel_type"]],
+                                                          on="vehicle_model_year_id")
+    sex = cars["primary_driver_id"].map(drv.set_index("driver_id")["gender"])
+    pickup = (cars["body_type"] == "Pickup").groupby(sex).mean().reindex(["M", "F"]).fillna(0)
+    rep.check("men drive pickups at least three times as often as women", bool(pickup["M"] >= 3 * pickup["F"] and pickup["F"] > 0),
+              f"men {pickup['M']:.1%}, women {pickup['F']:.1%} (Chicago's crash records: 9.3% and 1.7%)", statistical=True)
+
+    # ---- 2. what a replacement keeps
+    info = veh[["insured_vehicle_id", "vehicle_model_year_id", "replaces_insured_vehicle_id"]] \
+        .merge(vmy[["vehicle_model_year_id", "make", "body_type", "fuel_type"]], on="vehicle_model_year_id")
+    pair = info.dropna(subset=["replaces_insured_vehicle_id"]).merge(info.drop(columns="replaces_insured_vehicle_id"),
+                                                                     left_on="replaces_insured_vehicle_id", right_on="insured_vehicle_id",
+                                                                     suffixes=("", "_old"))
+    make, body = float((pair["make"] == pair["make_old"]).mean()), float((pair["body_type"] == pair["body_type_old"]).mean())
+    rep.check("a replacement car is the make of the one it replaces about a quarter of the time, and its body style more than "
+              "half of the time", bool(0.17 <= make <= 0.36 and 0.50 <= body <= 0.72),
+              f"{len(pair):,} replacements: same make {make:.1%}, same body style {body:.1%}", statistical=True)
+
+    # ---- 3. the hours crashes happen
+    c = clm[clm["involved_driver_id"].notna()].copy()
+    hour = c["loss_time"].str[:2].astype(int)
+    c["night"] = (hour >= 21) | (hour < 5)
+    c["age"] = (dt(c["loss_date"]) - dt(c["involved_driver_id"].map(born))).dt.days / 365.25
+    solo, multi = c[c["cause_of_loss"] == "AF_SV"], c[c["cause_of_loss"].isin(["AF_MV", "NAF"])]
+    young, old = solo.loc[solo["age"] < 30, "night"].mean(), solo.loc[solo["age"] >= 55, "night"].mean()
+    rep.check("single-car crashes happen at night (9 PM to 5 AM) at least one and a half times as often as crashes between "
+              "cars, and the under-30s' more than one and a half times as often as those of drivers of 55 and over",
+              bool(solo["night"].mean() >= 1.5 * multi["night"].mean() and young >= 1.5 * old),
+              f"single-car {solo['night'].mean():.1%} (under 30 {young:.1%}, 55 and over {old:.1%}), between cars {multi['night'].mean():.1%}",
+              statistical=True)
+
+    # ---- 4. tickets at crashes. A crash a ticket came from is on record as a claim of the driver's or an accident
+    # reported by a prior carrier, unless the driver left (or the extract ends) before the report could come
+    inc = t["driver_incident"]
+    on_record = pd.concat([c.loc[c["at_fault"] == "Y", ["involved_driver_id", "loss_date"]].set_axis(["driver_id", "day"], axis=1),
+                           inc.loc[inc["incident_type"].str.contains("ccident"), ["driver_id", "incident_date"]].set_axis(["driver_id", "day"], axis=1)])
+    crashed = pd.MultiIndex.from_frame(on_record.astype({"driver_id": "int64"}))
+    ticket = inc[inc["source"] == "Motor Vehicle Record"]
+    at_crash = pd.MultiIndex.from_frame(ticket[["driver_id", "incident_date"]].astype({"driver_id": "int64"})).isin(crashed)
+    fled = (ticket["description"] == "Leaving the scene").to_numpy()
+    last = t["exposure"].groupby("policy_id")["coverage_end_date"].max()
+    who = drv.set_index("driver_id").reindex(ticket["driver_id"])
+    until = pd.concat([dt(who["removed_date"]).reset_index(drop=True), dt(who["policy_id"].map(last)).reset_index(drop=True)], axis=1) \
+        .min(axis=1).clip(upper=V).to_numpy()
+    settled = dt(ticket["incident_date"]).to_numpy() <= until - np.timedelta64(365, "D")
+    rep.check("every conviction for leaving the scene is dated the day of an at-fault crash of the driver's (a claim here, or "
+              "an accident reported by a prior carrier, which one in a driver's last year here may not have been)",
+              bool(at_crash[fled & settled].all()), f"{int(fled.sum()):,} convictions, {int((fled & at_crash).sum()):,} with their crash on record")
+    own = c[(c["at_fault"] == "Y") & (dt(c["loss_date"]) <= V - pd.Timedelta(days=365))]
+    cited = pd.MultiIndex.from_frame(own[["involved_driver_id", "loss_date"]].astype({"involved_driver_id": "int64"})) \
+        .isin(pd.MultiIndex.from_frame(ticket[["driver_id", "incident_date"]].astype({"driver_id": "int64"})))
+    police = (own["police_report"] == "Y").to_numpy()
+    rate, quiet = float(cited[police].mean()) if police.any() else np.nan, float(cited[~police].mean()) if (~police).any() else 0.0
+    rep.check("an at-fault crash the police reported brings the driver a conviction about one time in six, and one they did "
+              "not almost never", bool(0.11 <= rate <= 0.21 and quiet <= 0.01),
+              f"{rate:.1%} of {int(police.sum()):,} reported crashes, {quiet:.2%} of the others", statistical=True)
+
+    # ---- 5. households
+    lead = drv[drv["driver_role"] == "Named Insured"].drop_duplicates("policy_id").set_index("policy_id")
+    mate = drv[drv["driver_role"] == "Spouse"].drop_duplicates("policy_id").set_index("policy_id")
+    j = lead.join(mate, rsuffix="_2", how="inner")
+    same = float((j["gender"] == j["gender_2"]).mean()) if len(j) else np.nan
+    o = j[j["gender"] != j["gender_2"]]
+    gap = np.where(o["gender"] == "M", 1, -1) * (dt(o["date_of_birth_2"]) - dt(o["date_of_birth"])).dt.days / 365.25
+    rep.check("husbands are about two years older than their wives on average, and one to two couples in a hundred are of one sex",
+              bool(1.6 <= gap.mean() <= 2.8 and 0.006 <= same <= 0.022),
+              f"{len(j):,} couples: {gap.mean():.2f} years, {(np.abs(gap) < 3).mean():.0%} within three years; {same:.2%} same-sex",
+              statistical=True)
+    age_v = (V - dt(drv["date_of_birth"])).dt.days / 365.25
+    alone = drv[(age_v >= 65) & (drv["marital_status"] != "M")]
+    widow = (alone["marital_status"] == "W").groupby(alone["gender"]).mean().reindex(["M", "F"]).fillna(0)
+    rep.check("among unmarried drivers of 65 and over, women are widowed more often than men", bool(widow["F"] > widow["M"]),
+              f"women {widow['F']:.1%}, men {widow['M']:.1%}", statistical=True)
+    kids = drv[drv["driver_role"] == "Child"].sort_values(["policy_id", "date_of_birth"], kind="stable")
+    apart = dt(kids["date_of_birth"]).groupby(kids["policy_id"]).diff().dt.days.dropna()
+    rep.check("children of one household are twins or were born at least nine months apart", bool(((apart == 0) | (apart >= 270)).all()),
+              f"{len(apart):,} pairs next in age: {int((apart == 0).sum()):,} twins, {int(((apart > 0) & (apart < 270)).sum()):,} born closer")
+    issued = dt(drv["date_first_licensed"])
+    sunday = float((issued.dt.dayofweek == 6).mean())
+    rep.check("driver's licenses are issued on days the state's offices are open, not on a Sunday", sunday <= 0.002,
+              f"{sunday:.2%} of {len(drv):,} first licenses dated a Sunday (a 16th birthday's, with no open day before it)")
+
+    # ---- 6. payments, notices and quotes
+    rec, pol, contact = t["billing_receipt"], t["policy"], t["customer_contact"]
+    counter = rec[(rec["receipt_type"] == "Payment") & (rec["payment_method"] == "Agency")]
+    rep.check("a payment made through an agency is posted on a business day",
+              bool(np.asarray(business_day(counter["receipt_date"]), dtype=bool).all()),
+              f"{len(counter):,} payments")
+    first = drv[drv["driver_role"] == "Named Insured"].drop_duplicates("policy_id").set_index("policy_id")["date_of_birth"]
+    years = lambda x, day: (dt(x[day]) - dt(x["policy_id"].map(first))).dt.days / 365.25
+    bills = rec[(rec["receipt_type"] == "Payment") & (rec["payment_method"] != "EFT")]
+    a = years(bills, "receipt_date")
+    check_young, check_old = ((bills["payment_method"] == "Check")[m].mean() for m in (a < 45, a >= 65))
+    choice = contact[(contact["purpose"] == "Renewal Offer")]
+    a = years(choice, "contact_date")
+    mail_young, mail_old = ((choice["contact_method"] == "Written Letter")[m].mean() for m in (a < 45, a >= 65))
+    rep.check("customers of 65 and over pay by check and take their renewal offers on paper more often than those under 45",
+              bool(check_old >= 1.8 * check_young and mail_old >= 1.5 * mail_young),
+              f"checks {check_old:.1%} against {check_young:.1%} of bills not drafted, paper {mail_old:.1%} against {mail_young:.1%}",
+              statistical=True)
+    q = t["quote"]
+    q = q[q["quote_version"] == q.groupby("quote_number")["quote_version"].transform("max")]
+    ahead = (dt(q["proposed_effective_date"]) - dt(q["quote_date"])).dt.days
+    soon, late = float((ahead <= 3).mean()), float((ahead >= 11).mean())
+    rep.check("a quote's last version is given within three days of the proposed start more often than eleven or more days ahead",
+              soon >= 1.5 * late, f"{soon:.1%} against {late:.1%}; {ahead.mean():.1f} days on average", statistical=True)
+
+    # ---- 7. the other parties
+    x = feat[feat["coverage_code"].isin(["PD", "BI"]) & feat["claimant_id"].notna()] \
+        .merge(clm[["claim_id", "policy_id", "cause_of_loss", "loss_date"]], on="claim_id")
+    x = x[x["cause_of_loss"] != "AF_SV"]
+    home = t["location"].set_index("location_id")["zip_code"].reindex(pol["location_id"]).set_axis(pol["policy_id"])
+    lives = t["claimant"].set_index("claimant_id")["zip_code"].reindex(x["claimant_id"]).to_numpy()
+    near = float((lives == x["policy_id"].map(home).to_numpy()).mean()) if len(x) else np.nan
+    rep.check("the people in the other car mostly live in another ZIP code than the insured, one in seven or so in the same one",
+              0.09 <= near <= 0.22, f"{near:.1%} of {len(x):,} features' claimants", statistical=True)
+    pd_ = feat[feat["coverage_code"] == "PD"].merge(clm[["claim_id", "cause_of_loss"]], on="claim_id")
+    n_pd = pd_[pd_["cause_of_loss"] == "AF_MV"].groupby("claim_id").size()
+    paid = pd_.groupby("claim_id").agg(paid=("paid_loss", "sum"), n=("paid_loss", "size"))
+    limit = clm.set_index("claim_id")["exposure_id"].map(t["exposure"].set_index("exposure_id")["pd_limit"]).reindex(paid.index)
+    rep.check("property damage paid to all the owners in one accident stays within the policy's limit for the accident, and no "
+              "accident has more than two", bool((paid["paid"] <= limit + 0.01).all() and (paid["n"] <= 2).all()),
+              f"{int((paid['n'] == 2).sum()):,} accidents with two owners of damaged cars")
+    two = float((n_pd == 2).mean()) if len(n_pd) else np.nan
+    rep.check("about one crash in fifteen that damaged another car damaged two", 0.04 <= two <= 0.09,
+              f"{two:.1%} of {len(n_pd):,}", statistical=True)
+
+
 def calendar_year_loss_ratios(rep, t: dict, start, valuation) -> None:
     """Statutory calendar-year direct pure loss ratios (direct losses incurred excl. LAE / direct premiums earned)
     rebuilt from gl_journal and split into Liability (BI, PD, UM, MED) and Physical Damage (COLL, COMP, RENT, TOW,
@@ -6333,15 +6513,20 @@ def calendar_year_loss_ratios(rep, t: dict, start, valuation) -> None:
               "tie to gl_journal",
               tie_ok, f"max earned-premium diff ${max_ep_diff:.2f}, max incurred-loss diff ${max_inc_diff:.2f}")
     if 2023 in cy_combined and 2025 in cy_combined and last_period.get(2025, "").endswith("-12"):
+        # Illinois improved 12.7 points. In a book of this size a year's actual loss ratio lands about 3 points either side
+        # of its expected one, and the change between two years about 4 (32 years of the builds of the audit of b189d01),
+        # so a sound book improves by 10 points on average and by 6 to 16 on one seed or another. The floor is what luck
+        # rarely takes a sound book under; the level of each year is held by the bands on its expected loss ratio.
         imp = (cy_combined[2023] - cy_combined[2025]) * 100
-        rep.check("calendar-year direct loss ratio improved from 2023 to 2025 by at least 8 points (tracking Illinois "
-                  "market hardening without forcing Lakefront to match the statewide mean)",
-                  bool(imp >= 8.0),
+        rep.check(f"calendar-year direct loss ratio improved from 2023 to 2025 by at least {HARDENING_POINTS:.0f} points (tracking "
+                  "Illinois market hardening without forcing Lakefront to match the statewide mean)",
+                  bool(imp >= HARDENING_POINTS),
                   f"{cy_combined[2023]:.1%} -> {cy_combined[2025]:.1%} ({imp:+.1f}pt improvement; IL statewide "
                   f"{ILLINOIS_CY_LOSS_RATIO[2023]['combined']:.1%} -> {ILLINOIS_CY_LOSS_RATIO[2025]['combined']:.1%})",
                   statistical=True)
 
 
+HARDENING_POINTS = 4.0                  # the least fall in the calendar-year loss ratio from 2023 to 2025
 MIN_POLICIES_FOR_CALIBRATION = 20_000   # smaller books have too few claims for the calibration bands
 MIN_AGENCY_CAR_YEARS = 500              # agencies compared with each other on their expected loss ratio
 
@@ -6558,6 +6743,7 @@ def main() -> None:
     integrity_ledger_extension(rep, t, valuation)
     integrity_audit_f737a00(rep, t, valuation)
     integrity_audit_4920d6b(rep, t, valuation)
+    integrity_audit_b189d01(rep, t, valuation)
     filed = plan["filed_discounts"]
     rep.check("the rating plan charges the filed discounts and surcharges, on the coverages they are filed for",
               all(list(plan["relativities"][cov][k].values()) == (list(d["factors"].values()) if cov in d["coverages"]

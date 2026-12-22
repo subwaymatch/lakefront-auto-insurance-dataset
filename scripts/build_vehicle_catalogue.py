@@ -367,53 +367,71 @@ def body_type(r) -> str:
 
 
 # ------------------------------------------------------------------------------------------------ popularity
-def crash_counts(path: Path, cat: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame]:
-    """Personal-use crash vehicles matched to catalogue model years.
-
-    Returns (matched counts per catalogue row, unmatched 'other' counts per make and model year)."""
-    c = pd.read_csv(path, dtype={"make": str, "model": str})
-    c = c[c.vehicle_use.isin(PERSONAL_USES) & c.vehicle_year.between(FIRST_YEAR, LAST_YEAR)].copy()
+def crash_records(c: pd.DataFrame, cat: pd.DataFrame) -> pd.DataFrame:
+    """Crash vehicles (make, model, vehicle_year as recorded, and any other columns) of the makes and model years the
+    catalogue covers, with `makes`, the catalogue makes the recorded make can mean, and the model a make's own name
+    stands for ("MUSTANG")."""
+    c = c[c.vehicle_year.between(FIRST_YEAR, LAST_YEAR)].copy()
     c["vehicle_year"] = c.vehicle_year.astype(int)
     makes = {m.upper(): [m] for m in cat.make.unique()}
     makes.update(CRASH_MAKE)
     c["makes"] = c.make.map(lambda s: makes.get(str(s).upper()))
     c = c[c.makes.notna()].copy()
     c["model"] = np.where(c.make.isin(CRASH_MAKE_MODEL), c.make.map(CRASH_MAKE_MODEL), c.model)
-    c = c.groupby(["make", "model", "vehicle_year"], dropna=False).agg(n=("n", "sum"), makes=("makes", "first")).reset_index()
+    return c
 
-    avail = {(r.make, r.model, r.model_year): i for i, r in enumerate(cat.itertuples())}
-    by_make = {mk: d for mk, d in cat.groupby("make")}
-    names = {mk: sorted({(norm(m), m) for m in d.model}, key=lambda t: -len(t[0])) for mk, d in by_make.items()}
+
+class CrashMatcher:
+    """Finds the catalogue rows a crash record's make, model and model year can mean."""
+
+    def __init__(self, cat: pd.DataFrame):
+        self.avail = {(r.make, r.model, r.model_year): i for i, r in enumerate(cat.itertuples())}
+        self.names = {mk: sorted({(norm(m), m) for m in d.model}, key=lambda t: -len(t[0])) for mk, d in cat.groupby("make")}
+        self.cache: dict = {}
+
+    def find(self, make: str, model: str, y: int, makes: list[str]) -> list[int] | None:
+        """The catalogue rows (positions), which share the record; an empty list if the model is unknown or was not
+        sold that year; None if the model is not in the catalogue (commercial van, motorcycle, pre-1997 car)."""
+        key = crash_model_key(makes[0], norm(model))
+        if not key or key in UNKNOWN_MODELS or key == norm(make) or key == norm(makes[0]):
+            return []
+        ck = (tuple(makes), key)
+        if ck not in self.cache:
+            self.cache[ck] = candidates(makes, str(model), key, self.names)
+        groups = self.cache[ck]
+        if not groups:
+            return None
+        # each alternative of an ambiguous name ("OPTIMA / K5") gets an equal part of the records;
+        # within one alternative, prefer an exact name, then the longest, sold that year (or one year either side)
+        found = []
+        for grp in groups:
+            for dy in (0, -1, 1):
+                ok = [(mk, nm) for mk, nm in grp if (mk, nm, y + dy) in self.avail]
+                if ok:
+                    exact = [t for t in ok if norm(t[1]) in (key, *[norm(a) for a in str(model).split("/")])]
+                    found.append(self.avail[(*(exact or sorted(ok, key=lambda t: -len(norm(t[1]))))[0], y + dy)])
+                    break
+        return sorted(set(found))
+
+
+def crash_counts(path: Path, cat: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Personal-use crash vehicles matched to catalogue model years.
+
+    Returns (matched counts per catalogue row, unmatched 'other' counts per make and model year)."""
+    c = pd.read_csv(path, dtype={"make": str, "model": str})
+    c = crash_records(c[c.vehicle_use.isin(PERSONAL_USES)], cat)
+    c = c.groupby(["make", "model", "vehicle_year"], dropna=False).agg(n=("n", "sum"), makes=("makes", "first")).reset_index()
+    matcher = CrashMatcher(cat)
     hit = np.zeros(len(cat))
     other = []
-    cache: dict = {}
     for r in c.itertuples(index=False):
-        key, y = norm(r.model), r.vehicle_year
-        found = None
-        key = crash_model_key(r.makes[0], key)
-        if key and key not in UNKNOWN_MODELS and key != norm(r.make) and key != norm(r.makes[0]):
-            ck = (tuple(r.makes), key)
-            if ck not in cache:
-                cache[ck] = candidates(r.makes, str(r.model), key, names)
-            groups = cache[ck]
-            if not groups:
-                continue        # a model not in the catalogue (commercial van, motorcycle, pre-1997 car): dropped
-            # each alternative of an ambiguous name ("OPTIMA / K5") gets an equal part of the records;
-            # within one alternative, prefer an exact name, then the longest, sold that year (or one year either side)
-            found = []
-            for grp in groups:
-                for dy in (0, -1, 1):
-                    ok = [(mk, nm) for mk, nm in grp if (mk, nm, y + dy) in avail]
-                    if ok:
-                        exact = [t for t in ok if norm(t[1]) in (key, *[norm(a) for a in str(r.model).split("/")])]
-                        found.append(avail[(*(exact or sorted(ok, key=lambda t: -len(norm(t[1]))))[0], y + dy)])
-                        break
-            if not found:       # a model the make sold, but not that year: a recording error, treated as model unknown
-                other.append((r.makes[0], y, r.n))
-            for i in set(found):
-                hit[i] += r.n / len(set(found))
+        found = matcher.find(r.make, r.model, r.vehicle_year, r.makes)
+        if found is None:
             continue
-        other.append((r.makes[0], y, r.n))
+        if not found:       # model unknown, or one the make sold but not that year (a recording error, treated as unknown)
+            other.append((r.makes[0], r.vehicle_year, r.n))
+        for i in found:
+            hit[i] += r.n / len(found)
     oth = pd.DataFrame(other, columns=["make", "model_year", "n"]).groupby(["make", "model_year"]).n.sum()
     return hit, oth
 
