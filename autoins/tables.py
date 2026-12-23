@@ -10,7 +10,7 @@ import pandas as pd
 
 from . import config as C
 from . import billing, claim_files, identifiers, names, payments, population, rating, refdata, telematics, truth
-from .claims import NO_DAY
+from .claims import NO_DAY, same_storm
 from .refdata import stream
 from .simulate import DRIVER_REMOVAL_REASONS, END_ENDORSED, END_GONE, REMOVAL_REASONS
 
@@ -432,7 +432,7 @@ def build(cfg: C.Config, ref, pop, res, dev) -> tuple[dict, dict]:
         same_person=claim_files.same_people(cfg, ref, feats, claims, zi_at_loss), renamed=renamed, route=route)
     T["employee"], T["vendor"] = _employee_table(emp, desks, V, D), _vendor_table(vend)
     # a crash whose driver died by the next day had the police there, whatever the death is put down to
-    crash = np.isin(claims.peril.to_numpy(), ["AF_MV", "AF_SV", "NAF"])
+    crash = np.isin(claims.peril.to_numpy(), ["AF_MV", "AF_SV", "AF_PED", "NAF"])
     cd_ = claims.drv.to_numpy()
     next_day_death = crash & (cd_ >= 0) & (died[np.maximum(cd_, 0)] == claims.day.to_numpy() + 1)
     police = claims.police_report.to_numpy().astype(bool) | next_day_death
@@ -587,7 +587,7 @@ def _odometer_reading(cfg, miles: np.ndarray) -> np.ndarray:
     return (np.round(miles / step) * step).astype(np.int64)
 
 
-HOUR_GROUP = {"AF_MV": "crash_at_fault", "AF_SV": "crash_single", "NAF": "crash", "PARKED": "crash_parked", "GLASS": "glass",
+HOUR_GROUP = {"AF_MV": "crash_at_fault", "AF_SV": "crash_single", "AF_PED": "crash_pedestrian", "NAF": "crash", "PARKED": "crash_parked", "GLASS": "glass",
               "THEFT_TOTAL": "theft", "THEFT_PARTIAL": "theft", "VANDALISM": "night", "FIRE": "night", "ANIMAL": "animal",
               "WEATHER": "weather", "FLOOD": "weather", "HAIL_CAT": "weather", "WIND_CAT": "weather", "FLOOD_CAT": "weather",
               "OTHER_COMP": "day", "ROADSIDE": "day"}
@@ -637,6 +637,9 @@ def _loss_times(cfg, cal, claims: pd.DataFrame, drv: pd.DataFrame, dui: pd.DataF
     at = np.round((lo[cat.clip(0)] + R.random(n) * (hi - lo)[cat.clip(0)]) * 12) * 5           # minutes after midnight
     at = np.clip(at, lo[cat.clip(0)] * 60, np.minimum(hi[cat.clip(0)] * 60, 1439)).astype(int)
     hour, minute = np.where(cat >= 0, at // 60, hour), np.where(cat >= 0, at % 60, minute)
+    # a storm that damaged two of a household's cars did it at one time
+    lead = same_storm(claims.pol.to_numpy(), day, claims.peril.to_numpy())
+    hour, minute = hour[lead], minute[lead]
     # the clocks skip 2:00 to 2:59 the day they spring forward: a loss in that hour of the profile reads 3:00 to 3:59
     hour = np.where((refdata.dst_change(cal.date(day)) == 1) & (hour == 2), 3, hour)
     return np.char.add(np.char.add(np.char.zfill(hour.astype(str), 2), ":"), np.char.zfill(minute.astype(str), 2))

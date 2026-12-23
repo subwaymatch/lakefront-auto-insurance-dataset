@@ -69,7 +69,7 @@ MIN_CLAIM_PAYMENT = 25.00                           # no loss payment is smaller
 REINSTATEMENT_FEE = 25.00                           # on the missed bill of a reinstated policy (config.REINSTATEMENT)
 # the insured's collision deductible passed on out of a subrogation recovery (claims.DEDUCTIBLE_REIMBURSEMENT; 215 ILCS 5/143b)
 DEDUCTIBLE_REIMBURSEMENT = "Deductible Reimbursement"
-OFF_ROAD_CAUSES = ["AF_MV", "AF_SV", "NAF", "ANIMAL"]   # losses a car in the shop cannot have (config.OFF_ROAD_PERILS)
+OFF_ROAD_CAUSES = ["AF_MV", "AF_SV", "AF_PED", "NAF", "ANIMAL"]   # losses a car in the shop cannot have (config.OFF_ROAD_PERILS)
 UMPD_LIMIT, UMPD_DEDUCTIBLE = 15_000, 250           # uninsured motorist property damage (215 ILCS 5/143a(2); config.UMPD)
 # Assumptions the generator makes about what it added from docs/limitations.md (config.ROADSIDE, UMPD, EXCLUDED),
 # held to a band around each: roadside assistance calls a year per 100 cars with towing cover (about 8), the share of
@@ -88,6 +88,13 @@ LOAN_TERMS = {"Financed": [36, 48, 60, 72, 84], "Leased": [24, 36, 39, 48]}     
 LOAN_MAX_TERM_BY_AGE = {0: 84, 5: 72, 8: 60, 10: 48, 13: 36}
 LOAN_MIN_AMOUNT = 5_000
 LOAN_APR_PCT = (1.9, 24.0)                          # config.LOAN_APR: the lowest and highest annual rate
+LENDER_MAX_DEDUCTIBLE = 1_000                       # the highest collision deductible a lender or lessor accepts
+LESSOR_LIMITS = ["100/300", "250/500", "500/500"]   # what most lessors ask of the liability limits (config.LESSOR_MIN_LIMITS)
+LESSORS_AT_STATE_MINIMUM = ["Toyota", "Lexus"]      # makes whose own lessor asks for no more than the state does
+WALKER_CAUSE = "AF_PED"                             # a person on foot or on a bicycle struck
+AT_FAULT_CAUSES = ["AF_MV", "AF_SV", WALKER_CAUSE]
+CRASH_CAUSES = [*AT_FAULT_CAUSES, "NAF"]
+STORM_CAUSES = ["HAIL_CAT", "WIND_CAT", "FLOOD_CAT", "WEATHER", "FLOOD"]     # what reaches an address, not one car
 ODOMETER_MOST_PER_YEAR = 20_000                     # no car joins with more miles for each year since its model year went on
                                                     # sale (twice config.MILEAGE_NORM, rounded up)
 MAILED_ELSEWHERE_BAND = (0.015, 0.045)              # share of policies whose mailing ZIP is not the garaging one (3% assumed)
@@ -2036,7 +2043,7 @@ def integrity_audit_v119(rep, t: dict, valuation, out: Path = None) -> None:
               f"{len(div):,} divorces, {len(pair) // 2:,} couples killed together")
 
     # a crash whose driver died by the next day has a police report; a rental stops at the death of the only driver
-    crash = clm[clm["cause_of_loss"].isin(["AF_MV", "AF_SV", "NAF"])].merge(
+    crash = clm[clm["cause_of_loss"].isin(CRASH_CAUSES)].merge(
         dead[["driver_id", "removed_date"]], left_on="involved_driver_id", right_on="driver_id")
     nd = crash[crash["removed_date"] == nextday(crash["loss_date"])]
     ends = term[term["cancel_reason"] == "Insured Deceased"][["policy_id", "cancel_date"]]
@@ -2552,7 +2559,7 @@ def integrity_audit_v1115(rep, t: dict, valuation, vehicle_truth=None) -> None:
     paid_on = t["claim_payment"]
     paid_on = paid_on[(paid_on["payment_type"] == "Loss") & paid_on["claim_feature_id"].isin(df["claim_feature_id"])]["amount"].sum()
     siu = t["siu_referral"] if "siu_referral" in t else pd.DataFrame(columns=["claim_id"])
-    crash = clm[clm["cause_of_loss"].isin(["AF_MV", "AF_SV", "NAF"])]
+    crash = clm[clm["cause_of_loss"].isin(CRASH_CAUSES)]
     rep.check("every crash has the insured's share of fault; one with an excluded driver at the wheel is denied at the desk: "
               "its features close within 35 days of opening (on a business day) without a loss payment, and it is never "
               "referred to special investigations",
@@ -2600,14 +2607,14 @@ def integrity_audit_v1115(rep, t: dict, valuation, vehicle_truth=None) -> None:
               f"{int(own.sum()):,} revisions of the company's own terms; {int(theirs_too.sum()):,} of limits, cars or drivers, "
               f"{same[theirs_too].mean() if theirs_too.any() else 0:.0%} with the competitor's premium moved by the same factor")
 
-    # ---- 9. a single-vehicle crash damages property, not another car: its property damage pays the owner or the
-    # owner's insurer, never a body shop
+    # ---- 9. a single-vehicle crash damages property, not another car, and one that strikes a cyclist a bicycle: its
+    # property damage pays the owner or the owner's insurer, never a body shop
     vend = t["vendor"]
-    sv = pay[pay["claim_id"].isin(clm.loc[clm["cause_of_loss"] == "AF_SV", "claim_id"])
+    sv = pay[pay["claim_id"].isin(clm.loc[clm["cause_of_loss"].isin(["AF_SV", WALKER_CAUSE]), "claim_id"])
              & pay["claim_feature_id"].isin(feat.loc[feat["coverage_code"] == "PD", "claim_feature_id"]) & (pay["payment_type"] == "Loss")]
     shop = sv["vendor_id"].map(vend.set_index("vendor_id")["vendor_type"]).eq("Body Shop")
-    rep.check("a single-vehicle crash's property damage liability pays the property's owner or the owner's insurer, never a "
-              "body shop", not shop.any(), f"{len(sv):,} payments: {sv['payee_type'].value_counts().to_dict()}")
+    rep.check("a single-vehicle crash's property damage liability (and a struck bicycle's) pays the property's owner or the "
+              "owner's insurer, never a body shop", not shop.any(), f"{len(sv):,} payments: {sv['payee_type'].value_counts().to_dict()}")
 
     # ---- 10. one person, one injury: a listed driver or passenger claiming medical payments and uninsured motorist
     # cover on one crash has the same injury on both
@@ -2910,7 +2917,7 @@ def integrity_audit_v1118_reserves(rep, t: dict, valuation, feature_truth=None, 
     # never be. By its opening reserve, and among the features open at each quarter's end by whether the reserve has
     # ever been above the nominal one, both outcomes are on each side, neither side nearly all one
     bi = feat[feat["coverage_code"] == "BI"].merge(clm[["claim_id", "cause_of_loss", "denial_reason"]], on="claim_id")
-    bi = bi[bi["cause_of_loss"].isin(["AF_MV", "AF_SV"]) & bi["denial_reason"].isna()]
+    bi = bi[bi["cause_of_loss"].isin(AT_FAULT_CAUSES) & bi["denial_reason"].isna()]
     if feature_truth is not None:
         pays = bi["claim_feature_id"].map(feature_truth.set_index("claim_feature_id")["ultimate_paid_loss"]).fillna(0) > 0
     else:                                   # (without the answer key: the features closed by the valuation date)
@@ -3261,8 +3268,9 @@ def integrity_audit_v1118_ledger(rep, t: dict, valuation) -> None:
             continue
         earned = -(r.get(4000, 0.0) + r.get(4010, 0.0))
         lae = sum(r.get(a, 0.0) for a in (5100, 5110, 5120, 5210))
+        # (private passenger auto's were 10.2%, 9.7% and 8.7% in 2022-2024, Illinois' 7.9% in 2024: docs/benchmarks.md)
         rep.band(f"calendar year {y}: adjustment expenses as a share of earned premium (claims staff "
-                 f"{r.get(5120, 0.0) / max(earned, 1):.1%})", lae / max(earned, 1), (0.09, 0.16), "{:.1%}", key=f"lae_ratio_{y}")
+                 f"{r.get(5120, 0.0) / max(earned, 1):.1%})", lae / max(earned, 1), (0.08, 0.16), "{:.1%}", key=f"lae_ratio_{y}")
 
     # ---- 2. capital: the balances at each quarter end, the contributions they call for and the entries that pay them
     codes = uw.set_index("company_id")["company_code"]
@@ -3460,7 +3468,7 @@ def integrity_audit_v1118_claims(rep, t: dict, valuation) -> None:
     early = unit[unit["assigned_date"].to_numpy() < opened.reindex(unit["claim_id"]).fillna(never).to_numpy()]
     # as of each year end: crash claims reported by then with no injury feature yet, and how many of those the Casualty
     # and Injury Unit then held (none: the handler's office says nothing of an injury feature still to come)
-    crash = clm[clm["cause_of_loss"].isin(["AF_MV", "AF_SV", "NAF"])].set_index("claim_id")
+    crash = clm[clm["cause_of_loss"].isin(CRASH_CAUSES)].set_index("claim_id")
     asof, year = [], pd.Timestamp(valuation).year
     for y in range(year - 4, year):
         d = f"{y}-12-31"
@@ -3893,7 +3901,7 @@ def integrity_audit_v1119_claims(rep, t: dict, valuation) -> None:
     # within three business days of the letter its reserve has been above the nominal one (raised, or opened above it), while the
     # file is open and nothing has been paid; and one never paid is not cut back to the nominal reserve after it
     bi = feat[feat["coverage_code"] == "BI"].merge(clm[["claim_id", "cause_of_loss", "denial_reason"]], on="claim_id")
-    bi = bi[bi["cause_of_loss"].isin(["AF_MV", "AF_SV"]) & bi["denial_reason"].isna()]
+    bi = bi[bi["cause_of_loss"].isin(AT_FAULT_CAUSES) & bi["denial_reason"].isna()]
     letter = pd.concat([bi["attorney_date"], bi["suit_date"]], axis=1).min(axis=1)
     bi = bi.assign(letter=letter)[letter.notna()]
     # (the letter, or the feature's opening if the attorney came first: a feature opened on a represented claim opens
@@ -5562,6 +5570,12 @@ def general_expenses_due(t: dict, periods, companies, earned: pd.DataFrame, poli
     return want.round(2)
 
 
+def in_cents(rate, base):
+    """A tax or fee of `rate` on `base`, an amount in cents (or a count, for a rate in cents), in dollars. Rounded on
+    cents, as the ledger does: half a cent rounded on dollars can go the other way, for the binary fraction it is."""
+    return np.round(rate * base) / 100.0
+
+
 def integrity_ledger_extension(rep, t: dict, valuation) -> None:
     """What the ledger holds beyond the subledgers: general expenses, premium taxes, investment income, the bulk loss
     reserve (ibnr_estimate) and reinsurance (reinsurance_treaty, _cession, _recovery). Each follows its stated rule,
@@ -5622,8 +5636,8 @@ def integrity_ledger_extension(rep, t: dict, valuation) -> None:
     THEFT_FEE_PER_CAR_YEAR = 1.00   # Illinois' theft prevention fee (20 ILCS 4005/8(d))
     MV_FEE_PER_CAR_YEAR = 4.00      # Illinois' motor vehicle insurance assessment (20 ILCS 4005/8.6)
     MV_TOTAL_FEE = THEFT_FEE_PER_CAR_YEAR + MV_FEE_PER_CAR_YEAR
-    priv = (PREMIUM_TAX_RATE * written).round(2)
-    fee = (MV_TOTAL_FEE / 12 * damaged).round(2)
+    priv = in_cents(PREMIUM_TAX_RATE, (written * 100).round())
+    fee = in_cents(MV_TOTAL_FEE * 100 / 12, damaged)
     tax, tax_paid = moved(6210), moved(2400, "Premium taxes paid")
     due = pd.DataFrame(0.0, index=periods, columns=companies)
     # opening annualized written premium by company for year-1 quarterly installment threshold
@@ -5634,7 +5648,7 @@ def integrity_ledger_extension(rep, t: dict, valuation) -> None:
     tx_tm = tx["policy_id"].map(t["policy"].set_index("policy_id")["term_months"])
     open_m = tx["transaction_type"].isin(["New Business", "Renewal"]) & (tx_booked < start)
     open_annual = (tx.loc[open_m, "written_premium"] * 12.0 / tx_tm[open_m]).groupby(tx_co[open_m]).sum().reindex(companies).fillna(0.0)
-    prior_priv = (PREMIUM_TAX_RATE * open_annual).round(2)
+    prior_priv = in_cents(PREMIUM_TAX_RATE, open_annual * 100)
     credit_carry = pd.Series(0.0, index=companies)
     for y in sorted(year.unique()):
         # quarterly privilege-tax installments when prior-year privilege tax >= $5,000
@@ -5668,12 +5682,12 @@ def integrity_ledger_extension(rep, t: dict, valuation) -> None:
         dec_p = f"{y}-12"
         dec31 = pd.Timestamp(f"{y}-12-31")
         if dec_p in periods and dec31 <= V:
-            dec31_fee = (MV_TOTAL_FEE * earned_pd_car_years_as_of(t, int(y), dec31, companies)).round(2)
+            dec31_fee = in_cents(MV_TOTAL_FEE * 100, earned_pd_car_years_as_of(t, int(y), dec31, companies))
             fee.loc[dec_p] = (fee.loc[dec_p] + dec31_fee - fee[(year == y).to_numpy()].sum()).round(2)
             pay_fee = prev_bday(f"{y + 1}-03-31")
             if start <= pay_fee <= V:
                 p_fee = pay_fee.strftime("%Y-%m")
-                filed_fee = (MV_TOTAL_FEE * earned_pd_car_years_as_of(t, int(y), pay_fee, companies)).round(2)
+                filed_fee = in_cents(MV_TOTAL_FEE * 100, earned_pd_car_years_as_of(t, int(y), pay_fee, companies))
                 fee.loc[p_fee] = (fee.loc[p_fee] + filed_fee - dec31_fee).round(2)
                 due.loc[p_fee] = (due.loc[p_fee] + filed_fee).round(2)
     want_tax = (priv + fee).round(2)
@@ -6432,6 +6446,155 @@ def integrity_audit_b189d01(rep, t: dict, valuation, fit_file: Path = DRIVER_FIT
               f"{two:.1%} of {len(n_pd):,}", statistical=True)
 
 
+def dealers_shut(dates) -> np.ndarray:
+    """Whether car dealers are shut on each date: Sundays (625 ILCS 5/5-106) and the four major holidays."""
+    d = pd.DatetimeIndex(pd.to_datetime(dates))
+    thanks = (d.month == 11) & (d.dayofweek == 3) & (d.day >= 22) & (d.day <= 28)
+    fixed = ((d.month == 1) & (d.day == 1)) | ((d.month == 7) & (d.day == 4)) | ((d.month == 12) & (d.day == 25))
+    return np.asarray((d.dayofweek == 6) | thanks | fixed)
+
+
+def integrity_audit_d79ee54(rep, t: dict, valuation, vehicle_truth=None) -> None:
+    """Checks added for the audit of d79ee54 (tests/test_audit_d79ee54.py):
+    1. A storm reaches a household's address: it often damages more than one of its cars, in one hour and, mostly, one call.
+    2. Household life has its days: people move in summer and at weekends, marry from June to October, and buy cars when
+       dealers are open, on Saturdays most.
+    3. A lender's or lessor's car carries a deductible of $1,000 at most, and a leased one the limits its lessor asks for.
+    4. Thieves of parts choose the car: hybrids above all, for the catalytic converter, and most in 2022 and 2023.
+    5. Some at-fault crashes strike a person on foot or on a bicycle: mostly in the city, with an injury claim and no
+       damage claim from another car.
+    6. A rental car is kept as long as the published length of rental has it, longest in 2022 and 2023.
+    7. A car loan's rate follows the market's in the year it was made."""
+    V = pd.Timestamp(valuation)
+    dt = pd.to_datetime
+    veh, vmy, clm, feat, risk = t["insured_vehicle"], t["vehicle_model_year"], t["claim"], t["claim_feature"], t["exposure"]
+
+    # ---- 1. storms. Cars a storm damaged at one address, among the claims of policies with another car covered that day
+    storm = clm[clm["cause_of_loss"].isin(STORM_CAUSES)]
+    hit = storm.groupby(["policy_id", "cause_of_loss", "loss_date"]).agg(
+        cars=("insured_vehicle_id", "nunique"), hours=("loss_time", "nunique"), calls=("report_date", "nunique")).reset_index()
+    covered = risk.loc[(risk["comprehensive_premium"] > 0) & risk["policy_id"].isin(hit["policy_id"]),
+                       ["policy_id", "insured_vehicle_id", "coverage_start_date", "coverage_end_date"]]
+    x = hit.merge(covered, on="policy_id")
+    x = x[(x["coverage_start_date"] <= x["loss_date"]) & (x["loss_date"] < x["coverage_end_date"])]
+    n_cov = x.groupby(["policy_id", "cause_of_loss", "loss_date"])["insured_vehicle_id"].nunique().rename("covered").reset_index()
+    hit = hit.merge(n_cov, on=["policy_id", "cause_of_loss", "loss_date"], how="left")
+    several = hit[hit["covered"] >= 2]
+    cat = several["cause_of_loss"].str.endswith("_CAT")
+    both = several["cars"] >= 2
+    share, share_cat = (float(m.mean()) if len(m) else np.nan for m in (both, both[cat]))
+    rep.check("a storm that damages a car of a household with two or more insured against it often damages another there",
+              bool(0.20 <= share <= 0.45 and share_cat >= 0.25),
+              f"{len(several):,} times a storm reached such a household: another car hit in {share:.1%} (in a catastrophe {share_cat:.1%})",
+              statistical=True)
+    rep.check("cars a storm damaged at one address were damaged in the same hour",
+              bool((hit["hours"] == 1).all()), f"{int((hit['cars'] >= 2).sum()):,} storms with two or more cars")
+    calls = float((several.loc[both, "calls"] == 1).mean()) if both.any() else np.nan
+    rep.check("a household usually reports the cars a storm damaged in one call", 0.75 <= calls <= 0.95,
+              f"{calls:.0%} reported on one day", statistical=True)
+
+    # ---- 2. the days things happen
+    change = risk[risk["endorsement_number"] > 0].drop_duplicates(["policy_term_id", "endorsement_number"])
+    why = change["change_reason"].fillna("")
+    on = lambda label: dt(change.loc[why.str.contains(label, regex=False), "coverage_start_date"])
+    moved, wed = on("Address Change"), on("Spouse Added")
+    summer, winter = float(moved.dt.month.isin([6, 7, 8]).mean()), float(moved.dt.month.isin([12, 1, 2]).mean())
+    weekend = float((moved.dt.dayofweek >= 4).mean())
+    rep.check("households move more in summer than in winter (the Midwest's movers: 31% and 20%), and most on a Friday or at the weekend",
+              bool(summer >= 1.3 * winter and weekend >= 0.47),
+              f"{len(moved):,} moves: June to August {summer:.1%}, December to February {winter:.1%}; Friday to Sunday {weekend:.1%}",
+              statistical=True)
+    season = float(wed.dt.month.isin([6, 7, 8, 9, 10]).mean())
+    rep.check("spouses are added most from June to October, the months of half of weddings", 0.45 <= season <= 0.60,
+              f"{season:.1%} of {len(wed):,}", statistical=True)
+    # (cars bought while the household was insured here: those that joined after its first day)
+    first = veh["policy_id"].map(risk.groupby("policy_id")["coverage_start_date"].min())
+    v = veh.assign(first=first).merge(vmy[["vehicle_model_year_id", "make", "model", "model_year", "fuel_type", "body_type"]],
+                                      on="vehicle_model_year_id")
+    bought = v[(v["added_date"] > v["first"]) & (v["added_date"] >= risk["coverage_start_date"].min())]
+    shut, sat = float(dealers_shut(bought["added_date"]).mean()), float((dt(bought["added_date"]).dt.dayofweek == 5).mean())
+    rep.check("few cars are bought on a day dealers are shut (Sundays and the four major holidays; private sales), and more on a "
+              "Saturday than on any other day", bool(shut <= 0.04 and sat >= 0.19),
+              f"{len(bought):,} cars bought: {shut:.1%} on such a day, {sat:.1%} on a Saturday", statistical=True)
+    rep.check("no car leased while its household was insured here was leased on a day dealers are shut",
+              not dealers_shut(bought.loc[bought["ownership"] == "Leased", "added_date"]).any(),
+              f"{int((bought['ownership'] == 'Leased').sum()):,} cars leased while the household was insured here")
+
+    # ---- 3. what a lender or lessor asks for. The ownership is the latest status: a lease or loan still running
+    # held through every row of the car's
+    own = risk["insured_vehicle_id"].map(v.set_index("insured_vehicle_id")["ownership"])
+    make = risk["insured_vehicle_id"].map(v.set_index("insured_vehicle_id")["make"])
+    held = own.isin(["Financed", "Leased"]) & (risk["collision_premium"] > 0)
+    over = held & (risk["collision_deductible"] > LENDER_MAX_DEDUCTIBLE)
+    rep.check(f"a financed or leased car's collision deductible is no more than ${LENDER_MAX_DEDUCTIBLE:,}, the most lenders and "
+              "lessors accept", not over.any(), f"{int(held.sum()):,} rows of financed or leased cars, {int(over.sum())} over")
+    asks = (own == "Leased") & ~make.isin(LESSORS_AT_STATE_MINIMUM)
+    low = asks & ~risk["bi_limit"].isin(LESSOR_LIMITS)
+    rep.check("a leased car is insured for bodily injury limits of at least 100/300, as most lessors ask (Toyota's asks for the "
+              "state minimum)", not low.any(), f"{int(asks.sum()):,} rows of such cars, {int(low.sum())} under")
+
+    # ---- 4. thefts of parts, by car and by year
+    parts = clm[clm["cause_of_loss"] == "THEFT_PARTIAL"]
+    cover = risk[risk["comprehensive_premium"] > 0]
+    years = cover["earned_exposure"].groupby(cover["insured_vehicle_id"]).sum()
+    info = v.set_index("insured_vehicle_id")
+    hybrid = info["fuel_type"].str.contains("Hybrid") & (info["model_year"] < 2016)
+    n_parts = parts.groupby("insured_vehicle_id").size().reindex(info.index, fill_value=0)
+    cy = years.reindex(info.index, fill_value=0.0)
+    rate = lambda m: float(1000 * n_parts[m].sum() / cy[m].sum()) if cy[m].sum() > 0 else np.nan
+    rep.check("parts are stolen from hybrids of before 2016 more than one and a half times as often as from the other cars "
+              "(their catalytic converters hold the most metal)", rate(hybrid) >= 1.5 * rate(~hybrid),
+              f"{rate(hybrid):.1f} a year per 1,000 against {rate(~hybrid):.1f}", statistical=True)
+
+    # ---- 5. people on foot and on bicycles
+    fault = clm[clm["at_fault"] == "Y"]
+    ped = clm[clm["cause_of_loss"] == WALKER_CAUSE]
+    pf = feat[feat["claim_id"].isin(ped["claim_id"])]
+    share = len(ped) / max(len(fault), 1)
+    rep.check("one or two at-fault crashes in a hundred strike a person on foot or on a bicycle", 0.007 <= share <= 0.021,
+              f"{len(ped):,} of {len(fault):,} ({share:.2%})", statistical=True)
+    hurt = float(ped["claim_id"].isin(pf.loc[pf["coverage_code"] == "BI", "claim_id"]).mean()) if len(ped) else np.nan
+    seen = float((ped["police_report"] == "Y").mean()) if len(ped) else np.nan
+    rep.check("most crashes that strike a person on foot or on a bicycle bring an injury claim and a police report",
+              bool(hurt >= 0.75 and seen >= 0.88), f"{hurt:.0%} with an injury claim, {seen:.0%} reported to the police", statistical=True)
+    rep.check("such a crash is the insured's fault at least in part, has a driver, and no claim for uninsured motorists",
+              bool((ped["at_fault"] == "Y").all() and ped["involved_driver_id"].notna().all()
+                   and not pf["coverage_code"].isin(["UM", "UMPD"]).any()), f"{len(ped):,} claims")
+    home = t["policy"].set_index("policy_id")["location_id"].map(t["location"].set_index("location_id")["city"])
+    city_claims, city_years = (ped["policy_id"].map(home) == "Chicago").sum(), risk["earned_exposure"].groupby(
+        risk["policy_id"].map(home) == "Chicago").sum().reindex([True, False], fill_value=0.0)
+    in_city, out = 1000 * city_claims / max(city_years[True], 1), 1000 * (len(ped) - city_claims) / max(city_years[False], 1)
+    rep.check("city households strike walkers and cyclists more often than suburban ones", in_city > out,
+              f"{in_city:.2f} a year per 1,000 cars against {out:.2f}", statistical=True)
+
+    # ---- 6. how long a rental is kept: the bill over the car's daily limit gives the days of a rental at the limit
+    rent = feat[(feat["coverage_code"] == "RENT") & (feat["paid_loss"] > 0)].merge(
+        clm[["claim_id", "loss_date"]], on="claim_id")
+    y = dt(rent["loss_date"]).dt.year
+    mean = rent["paid_loss"].groupby(y).mean()
+    peak, later = float(mean.reindex([2022, 2023]).mean()), float(mean.reindex([2024, 2025]).mean())
+    rep.check("rental bills were higher in 2022 and 2023, when body shops ran weeks behind, than in 2024 and 2025",
+              peak > 1.02 * later, f"${peak:,.0f} against ${later:,.0f} a rental", statistical=True)
+
+    # ---- 7. loan rates by the year the loan was made
+    if vehicle_truth is None:
+        return
+    k = vehicle_truth.dropna(subset=["loan_start_date"])
+    k = k.assign(year=dt(k["loan_start_date"]).dt.year, own=k["insured_vehicle_id"].map(info["ownership"]),
+                 my=k["insured_vehicle_id"].map(info["model_year"]))
+    k = k[k["own"] == "Financed"]
+    used = k["year"] - k["my"] >= 2
+    by = k["loan_apr_pct"].groupby([used, k["year"]]).mean()
+    cheap, dear = (float(k.loc[~used & k["year"].isin(ys), "loan_apr_pct"].mean()) for ys in ([2021, 2022], [2023, 2024]))
+    u_cheap, u_dear = (float(k.loc[used & k["year"].isin(ys), "loan_apr_pct"].mean()) for ys in ([2021, 2022], [2023, 2024]))
+    rep.check("car loans made in 2023 and 2024 cost about two points more a year than those of 2021 and 2022, on used cars and on "
+              "newer ones, as the market's did", bool(0.6 <= dear - cheap <= 3.2 and 1.2 <= u_dear - u_cheap <= 3.6),
+              f"newer cars {cheap:.1f}% then {dear:.1f}%, used {u_cheap:.1f}% then {u_dear:.1f}%", statistical=True)
+    off = dealers_shut(k["loan_start_date"])
+    rep.check("a car loan is made on a day dealers are open", float(off.mean()) <= 0.01,
+              f"{off.mean():.2%} of {len(k):,} loans dated a day they are shut", statistical=True)
+
+
 def calendar_year_loss_ratios(rep, t: dict, start, valuation) -> None:
     """Statutory calendar-year direct pure loss ratios (direct losses incurred excl. LAE / direct premiums earned)
     rebuilt from gl_journal and split into Liability (BI, PD, UM, MED) and Physical Damage (COLL, COMP, RENT, TOW,
@@ -6679,7 +6842,7 @@ def main() -> None:
     passenger = fatal["injured_driver_id"] != fatal["involved_driver_id"]
     later = clm.merge(fatal[["injured_driver_id", "loss_date"]].rename(columns={"loss_date": "died_in"}),
                       left_on="involved_driver_id", right_on="injured_driver_id")
-    later = later[(later["loss_date"] > later["died_in"]) & later["cause_of_loss"].isin(["AF_MV", "AF_SV", "NAF"])]
+    later = later[(later["loss_date"] > later["died_in"]) & later["cause_of_loss"].isin(CRASH_CAUSES)]
     rep.check("someone killed in a crash, at the wheel or riding along, is recorded as deceased, leaving the policy "
               "within a month of the crash, and drives in no later crash",
               bool((((fatal["removal_reason"] == "Deceased") & after.between(1, 31)) | not_yet).all()) and len(later) == 0,
@@ -6744,6 +6907,7 @@ def main() -> None:
     integrity_audit_f737a00(rep, t, valuation)
     integrity_audit_4920d6b(rep, t, valuation)
     integrity_audit_b189d01(rep, t, valuation)
+    integrity_audit_d79ee54(rep, t, valuation, pd.read_csv(vt) if vt.exists() else None)
     filed = plan["filed_discounts"]
     rep.check("the rating plan charges the filed discounts and surcharges, on the coverages they are filed for",
               all(list(plan["relativities"][cov][k].values()) == (list(d["factors"].values()) if cov in d["coverages"]
@@ -6914,7 +7078,7 @@ def main() -> None:
     bi_paid = feat[(feat["coverage_code"] == "BI") & (feat["paid_loss"] > 0)]["paid_loss"]
     rep.band("share of paid bodily injury settlements that are whole-dollar amounts", (np.round(bi_paid * 100) % 100 == 0).mean(),
              (0.75, 0.95), "{:.1%}")
-    wd = pd.to_datetime(clm.loc[clm["cause_of_loss"].isin(["AF_MV", "AF_SV", "NAF"]), "loss_date"]).dt.dayofweek.value_counts(normalize=True)
+    wd = pd.to_datetime(clm.loc[clm["cause_of_loss"].isin(CRASH_CAUSES), "loss_date"]).dt.dayofweek.value_counts(normalize=True)
     # Chicago's daily crash counts put Thursdays and Fridays about 16% above Sundays and Mondays
     rep.band("crashes on Thursdays and Fridays relative to Sundays and Mondays", (wd[3] + wd[4]) / (wd[6] + wd[0]), (1.05, 1.28))
     z = r.merge(loc[["location_id", "region"]], on="location_id").groupby("region").agg(

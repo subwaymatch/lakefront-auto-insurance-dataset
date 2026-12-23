@@ -140,6 +140,7 @@ class Calendar:
     cum: dict = field(repr=False, default_factory=dict)        # cumulative frequency intensity by group
     sev_trend: dict = field(repr=False, default_factory=dict)  # daily severity index by coverage group
     used_car: np.ndarray = field(repr=False, default=None)
+    rental_days: dict = field(repr=False, default_factory=dict)  # how long repairs and rentals take, 2024 = 1, by kind
     rate_level: np.ndarray = field(repr=False, default=None)
     market_level: np.ndarray = field(repr=False, default=None)   # the market's rate level, same indexing
     hours: dict = field(repr=False, default_factory=dict)      # group -> [weekday, hour] share of losses
@@ -189,6 +190,34 @@ class Calendar:
         out = np.where(k >= 0, np.busday_offset(d, np.maximum(k, 0), roll="forward", holidays=HOLIDAYS),
                        np.busday_offset(d, np.minimum(k + 1, 0), roll="backward", holidays=HOLIDAYS))
         return (out - self.start.astype("M8[D]")).astype(np.int64)
+
+    def dealers_open(self, day) -> np.ndarray:
+        """Whether car dealers are open: not on a Sunday (625 ILCS 5/5-106) nor on the four major holidays."""
+        return (self.weekday(day) != 6) & ~np.isin(self.date(day).astype("M8[D]"), MAJOR_HOLIDAYS)
+
+    def next_dealer_day(self, day) -> np.ndarray:
+        """The day itself if dealers are open, else the next one they are."""
+        return self._dealer_day(day, 1)
+
+    def last_dealer_day(self, day) -> np.ndarray:
+        """The day itself if dealers are open, else the last one before it that they were."""
+        return self._dealer_day(day, -1)
+
+    def shopping_day(self, day, earliest, u) -> np.ndarray:
+        """The day a car needed by about `day` is bought: one of the seven days around it, not before `earliest`, as
+        likely as cars are bought on such a day (config.HOUSEHOLD_CALENDAR's `buy`: Saturdays most, days dealers are shut
+        hardly ever). u is uniform."""
+        spec = C.HOUSEHOLD_CALENDAR["buy"]
+        cand = np.asarray(day, dtype=np.int64)[:, None] + np.arange(-3, 4)
+        w = np.where(self.dealers_open(cand), np.asarray(spec["week"])[self.weekday(cand)], spec["closed"])
+        cum = np.cumsum(np.where(cand >= np.asarray(earliest)[:, None], w, 0.0), axis=1)
+        return cand[np.arange(len(cand)), (np.asarray(u)[:, None] * cum[:, -1:] >= cum).sum(axis=1).clip(0, 6)]
+
+    def _dealer_day(self, day, step: int) -> np.ndarray:
+        day = np.asarray(day, dtype=np.int64)
+        for _ in range(3):                  # (a Sunday and a holiday beside it at the most)
+            day = np.where(self.dealers_open(day), day, day + step)
+        return day
 
     def spread_business(self, day, u) -> np.ndarray:
         """Work that falls due on a weekend or a holiday is done over the following business days, not all on
@@ -453,6 +482,18 @@ HOUR_SHAPES = {
 }
 
 
+def _pedestrian_intensity(cal: Calendar) -> np.ndarray:
+    """Each day's intensity of crashes that strike a person on foot or on a bicycle (config.PEDESTRIAN): by month (a
+    day's worth of it), by weekday and by year, on top of the trend all crashes follow."""
+    P = C.PEDESTRIAN
+    days_in = np.array([31, 28.25, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31])
+    month, week = np.asarray(P["month"]) / days_in, np.asarray(P["weekday"], dtype=float)
+    month = month / np.average(month, weights=days_in)
+    d = np.arange(cal.horizon)
+    return month[cal.month - 1] * (week / week.mean())[cal.weekday(d)] * C.year_series(P["year"], cal.year) \
+        * C.year_series(C.FREQ_TREND_CRASH, cal.year)
+
+
 def _hour_profiles() -> dict:
     """Share of losses by hour for each weekday: crashes, by kind, and vehicle thefts from Chicago's records
     (reference/hour_of_day.csv), the rest from HOUR_SHAPES."""
@@ -461,6 +502,31 @@ def _hour_profiles() -> dict:
            for g, d in h.groupby("group")}
     out.update({k: np.tile(v, (7, 1)) for k, v in HOUR_SHAPES.items()})
     return out
+
+
+def _household_intensity(kind: str, dates: np.ndarray) -> np.ndarray:
+    """How much likelier than on the average day a change of `kind` is in a household's life on each date
+    (config.HOUSEHOLD_CALENDAR): its month's share of the year, spread over the month's days by their weekday and
+    whether they are its first or last. A year's days average 1, so a yearly rate stays the rate."""
+    spec = C.HOUSEHOLD_CALENDAR[kind]
+    dates = np.asarray(dates).astype("M8[D]")
+    months = np.unique(dates.astype("M8[M]"))
+    days = np.concatenate([np.arange(m.astype("M8[D]"), (m + np.timedelta64(1, "M")).astype("M8[D]")) for m in months])      # whole months
+    wd, mth = (days.astype(np.int64) + 3) % 7, days.astype("M8[M]")
+    w = np.asarray(spec["week"], dtype=float)[wd]
+    w = np.where(days == mth.astype("M8[D]"), w * spec.get("first", 1.0), w)
+    ends = (mth + np.timedelta64(1, "M")).astype("M8[D]") - np.timedelta64(1, "D")
+    w = np.where(days == ends, w * spec.get("last", 1.0), w)
+    if "closed" in spec:
+        w = np.where(np.isin(days, MAJOR_HOLIDAYS), spec["closed"], w)
+    if "holiday" in spec:
+        w = np.where(np.isin(days, HOLIDAYS) | np.isin(days, ACTUAL_HOLIDAYS), spec["holiday"], w)
+    month = np.asarray(spec["month"], dtype=float)
+    level = 12 * month / month.sum() * (365.25 / 12)                       # the month's days' worth of the average day
+    by = np.searchsorted(months, mth)
+    share = w / np.bincount(by, w)[by]
+    out = share * level[mth.astype(np.int64) % 12]
+    return out[np.searchsorted(days, dates)]
 
 
 def _hour_by_driver() -> dict:
@@ -606,11 +672,17 @@ def load(cfg: C.Config) -> Reference:
         "roadside_battery": rs_battery,
         "glass": np.array(C.GLASS_SEASONALITY)[mi],
         "flat": np.ones(cal.horizon),
+        # a person on foot or on a bicycle struck: its own season, week and trend (config.PEDESTRIAN), and converters
+        # stolen: the wave by year, on the days cars are stolen (config.CONVERTER)
+        "crash_pedestrian": _pedestrian_intensity(cal),
+        "theft_converter": season.theft_seasonality.to_numpy()[mi] * C.year_series(C.CONVERTER["year"], cal.year) * day_theft,
+        **{k: _household_intensity(k, dates) for k in C.HOUSEHOLD_CALENDAR},
     }
     cal.cum = {g: np.concatenate([[0.0], np.cumsum(d)]) / 365.25 for g, d in daily.items()}
     alldays = np.arange(cal.horizon + 1)
     cal.sev_trend = {k: _midyear_interp(cal, t, alldays) for k, t in C.SEVERITY_TREND.items()}
     cal.used_car = _midyear_interp(cal, C.USED_CAR_VALUE_INDEX, alldays)
+    cal.rental_days = {k: _midyear_interp(cal, table, alldays) for k, table in C.RENTAL_DAYS_INDEX.items()}
     level = np.ones(cal.horizon + 400)
     for d, chg in C.RATE_CHANGES:
         level[max((np.datetime64(d) - start).astype(int), 0):] *= 1 + chg

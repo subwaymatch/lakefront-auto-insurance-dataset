@@ -167,6 +167,15 @@ v1.1.0. Figures for stages 1 to 4 are for the default run at the time (seed 2025
    stormy and rainy days; crash and theft days after the city's counts end move with the weather; law firms,
    appraisers and salvage auctions are in the seven counties; and no loss is timed in the hour skipped when the
    clocks spring forward.
+32. **Unreleased, An audit of b189d01: cars match their drivers ([PR #42](https://github.com/subwaymatch/lakefront-auto-insurance-dataset/pull/42)).**
+   Each car is drawn for the sex and age of the person who drives it, a replacement keeps the old car's make and body
+   style about as often as buyers do, crash hours go with the kind of crash and the driver, at-fault crashes bring
+   tickets, couples and children look like families, and the other driver has a home of their own.
+33. **Unreleased, An audit of d79ee54: events happen together, and when they should.**
+   A storm damages the cars kept at an address, not one car at a time; moves, weddings and car purchases follow the
+   calendar; lenders and lessors set the least cover they accept; converters are stolen from the cars that have the
+   good ones; an insured can hit a pedestrian or a cyclist (a new cause of loss, `AF_PED`); and rentals and loan rates
+   follow 2021 to 2026 as they went.
 
 ### Releases
 
@@ -199,6 +208,42 @@ published files; it is given where the changelog recorded it.
 
 Every release is seed 20250101 from 1 January 2022, and the same seed and options always produce
 byte-identical files with the pinned library versions (`requirements.txt`).
+
+## Unreleased: An audit of d79ee54
+
+An audit of `main` at `d79ee54` ([docs/realism-audit-d79ee54.md](docs/realism-audit-d79ee54.md)) asked whether events
+in the data happen together, and when, as they do in life. Its main finding: a storm hit single cars, not households.
+Seven findings are fixed, with three latent generator faults and two validator checks that a sound book can fail. One
+cause of loss is new (`AF_PED`); no table or column changed.
+
+Figures are for the default run after these changes (content hash `e45aed2d166d90e3`): 30,160 claims (6,719 roadside
+calls, 5,879 with a dispatch record), an overall accident-year loss ratio of 68.1%, and 471 validation checks. The
+default and seeds 101, 7, 11, 23 and 42 pass them all. `docs/review_response.md` answers each finding with before and
+after figures.
+
+- **Storms come to an address.** When hail, wind or water damages a car of a household with two or more insured
+  against it, another is damaged 27% of the time (0.7% before), at the same hour, and usually reported in the same
+  call (`STORM_CAR_P`). Each car's own chance of a storm loss is as it was.
+- **A calendar for households.** 31% of moves fall in June to August and 21% in December to February (25% each
+  before), more of them at weekends and around the first of the month. Nearly half of new spouses join from June to
+  October. A quarter of cars are bought on a Saturday (14% before) and 2% on a Sunday or major holiday (15%), when
+  Illinois dealers are shut (`HOUSEHOLD_CALENDAR`).
+- **What lenders and lessors ask.** No financed or leased car has a collision deductible over $1,000 (9% of their rows
+  did), and no leased car is insured below 100/300 (38% were), Toyota's and Lexus's apart.
+- **Catalytic converters.** Hybrids from before 2016 lose parts twice as often as other cars (`CONVERTER`), and such
+  thefts peak in 2022 and 2023.
+- **Pedestrians and cyclists.** The new cause `AF_PED`: 1.0% of at-fault crashes (none before), two to five times as
+  often for a car kept in the city, nearly all with an injury claim and a police report (`PEDESTRIAN`).
+- **Length of rental.** Repairs and rentals follow Enterprise's figures by year: the average bill is $562 for 2022 and
+  2023 and $511 for 2024 and 2025 ($522 and $537 before).
+- **Loan rates.** Loans follow the market's rates: newer cars 6.4% in 2021 and 2022 and 7.7% in 2023 and 2024 (7.9%
+  and 7.2% before), used cars 8.6% and 10.8% (10.0% and 9.7%). Loans begin on days dealers are open.
+- **Latent faults.** A new claims manager starts by the predecessor's last working day, so a large payment always
+  finds an approver. When a car leaves, every other car on the policy is re-rated, one with an unreported loss of its
+  own included. Two cars lost in one storm no longer change the mileage behind an offer already made.
+- **Validator.** 17 new checks, with negative controls in `tests/test_audit_d79ee54.py`. The floor on adjustment
+  expenses is 8% of premium, not 9%, which lay above the industry's own 8.7% in 2024. Premium taxes are rounded on
+  cents, as the ledger rounds them: half cents rounded on dollars added up to a false failure on seed 11.
 
 ## Unreleased: An audit of b189d01
 

@@ -1,18 +1,48 @@
 # Responses to the external reviews of November 2026
 
-An outside reviewer (another AI coding assistant) has reviewed the generator three times, a dataset
-realism audit followed on 20 November 2026, two further realism audits on 22 November 2026, follow-up checks
-of the release that fixed them, an audit of v1.1.7 on 23 November 2026, audits of v1.1.8 on 24 November and
-v1.1.9 on 25 November 2026, audits of v1.1.10 and v1.1.11 the same day, an audit of v1.1.12 on 28 November 2026,
+An outside reviewer (another AI coding assistant) has reviewed the generator three times, a dataset realism
+audit followed on 20 November 2026, two further realism audits on 22 November 2026, follow-up checks of the
+release that fixed them, an audit of v1.1.7 on 23 November 2026, audits of v1.1.8 on 24 November and v1.1.9
+on 25 November 2026, audits of v1.1.10 and v1.1.11 the same day, an audit of v1.1.12 on 28 November 2026,
 one of v1.1.13 on 29 November, one of v1.1.14 on 30 November, one of v1.1.15 on 1 December, those of v1.1.16
 and v1.1.17 on 2 December, one of v1.1.18 on 4 December, one of v1.1.19 on 5 December, one of `main` at
 `a43648e` (after the fixes for that audit) the same day, one of `main` at `cdb508f` on 6 December, one of
 `main` at `f737a00` on 13 December, one of `main` at `4920d6b` on 18 December, with a case-study readiness
-review of the same release that day, and one of `main` at `b189d01` on 22 December. The newest is answered first, then
-the case-study review and the audit of `4920d6b`, then the earlier ones in reverse order: the audits of `f737a00`, `cdb508f`, `a43648e`, v1.1.19, v1.1.18, v1.1.17, v1.1.16, v1.1.15, v1.1.14, v1.1.13, v1.1.12, v1.1.11, v1.1.10, v1.1.9, v1.1.8 and v1.1.7, the follow-up checks, the two
-audits, the 20 November audit at commit `03c2634` and the third review at `9fe6062`; the first two follow. Each
-finding is answered: **confirmed and fixed**, **already addressed**, **not adopted** (a suggestion outside this
-dataset's scope, now listed in [limitations.md](limitations.md)), or **agreed, already documented**.
+review of the same release that day, one of `main` at `b189d01` on 22 December, and one of `main` at
+`d79ee54` on 23 December. The newest is answered first, then the audit of `b189d01`, the case-study review
+and the audit of `4920d6b`, then the earlier ones in reverse order: the audits of `f737a00`, `cdb508f`,
+`a43648e`, v1.1.19, v1.1.18, v1.1.17, v1.1.16, v1.1.15, v1.1.14, v1.1.13, v1.1.12, v1.1.11, v1.1.10, v1.1.9,
+v1.1.8 and v1.1.7, the follow-up checks, the two audits, the 20 November audit at commit `03c2634` and the
+third review at `9fe6062`; the first two follow. Each finding is answered: **confirmed and fixed**,
+**already addressed**, **not adopted** (a suggestion outside this dataset's scope, now listed in
+[limitations.md](limitations.md)), or **agreed, already documented**.
+
+## Audit of d79ee54 (23 December 2026)
+
+An audit of `main` at `d79ee54` (after PR #42; report in [realism-audit-d79ee54.md](realism-audit-d79ee54.md)) rebuilt
+the default run, verified its hash, and compared when and to whom things happen with Chicago's crash records, Census
+and CDC tables, Enterprise's rental reports, Experian's loan rates, and State Farm's and HLDI's theft counts. It
+reported seven findings, all **confirmed and fixed**. Rebuilding the seeds turned up three latent generator faults and
+two validator checks that sound books can fail (8 to 12), fixed too.
+
+"After" figures are from the default run after these changes (content hash `e45aed2d166d90e3`) and seed 101
+(`f5a7276a1940216c`). Both, and seeds 7, 11, 23 and 42, pass all 471 checks with zero warnings, every calibration band
+included. `tests/test_audit_d79ee54.py` tests every fix, with a negative control for each of the validator's new checks.
+
+| # | Finding | What it changes | Before (default; seed 101) | After (default; seed 101) |
+|---|---|---|---|---|
+| 1 | A storm damages one car and spares the one beside it | A storm reaches an address, then each car kept there | Another car damaged 0.7% / 0.7% of the time | 27.1% / 26.4%, at the same hour |
+| 2 | Household events ignore the calendar | Moves, marriages, deaths, purchases and departures by month, weekday and dealers' hours | Moves in June to August 25% / 25%; 15.0% / 15.3% of cars bought when dealers are shut | 31% / 32%; 2.2% / 2.1% |
+| 3 | Lenders and lessors ask nothing of the cover | Deductible of $1,000 at most; 100/300 or more on a lease | 10,281 / 10,066 rows over; 5,044 / 4,930 under | None; none |
+| 4 | Thieves of parts take from any car | Converter thefts by car and year | Hybrids of before 2016 9.7 / 10.1 a year per 1,000, others 8.4 / 8.6 | 16.0 / 18.9 and 7.5 / 7.7 |
+| 5 | No insured hits a person on foot or on a bicycle | A new cause of loss, `AF_PED` | None | 72 / 75, or 1.0% / 1.1% of at-fault crashes |
+| 6 | Repairs and rentals never took longer | Days by year, as Enterprise reports them | $522 / $521 a rental in 2022 and 2023, $537 / $522 in 2024 and 2025 | $562 / $545 and $511 / $511 |
+| 7 | Car loan rates fall while the market's rise | The market's average rate on the day of the loan | Used cars 10.0% / 10.1% in 2021 and 2022, 9.7% / 9.7% in 2023 and 2024 | 8.6% / 8.7% and 10.8% / 10.8% |
+| 8 | Nobody to approve a large payment (latent) | The next claims manager starts by the last one's final working day | An interim default build stopped | None |
+| 9 | A car already lost keeps a multi-car discount (latent) | Every other car is re-rated when one leaves | One renewal of an interim build of seed 11 | None |
+| 10 | Two cars lost in one storm change a renewal already offered (latent) | The replacement becomes the main car from the day it joins | One renewal of an interim default build | None |
+| 11 | A band lies above the published figure | The floor on adjustment expenses is 8% of premium, not 9% | Just under 9.0% on an interim seed 11 (US 2024: 8.7%; Illinois 7.9%) | Passes on all six |
+| 12 | A check adds up half cents | Premium taxes are rounded on cents, as the ledger does | Seed 11: 3.0 cents out in five years | To the cent on all six |
 
 ## Audit of b189d01 (22 December 2026)
 

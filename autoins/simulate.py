@@ -330,7 +330,7 @@ class Term:
 def run(cfg: C.Config, ref, pop) -> Result:
     cal = ref.cal
     V_DAY = cal.valuation_day
-    st = truth.Static.build(pop, ref)
+    st = truth.Static.build(pop, ref, cfg.seed)
     p = st.p
     n = len(pop.pol)
     recs = Records(pop.incidents)
@@ -905,8 +905,11 @@ def _simulate_term(sim: Sim, T: Term, P: np.ndarray, events: pd.DataFrame) -> pd
             started[vpol[now]] = True
             if len(Vn):
                 # a replacement for a car written off joins in the period: who has a car of their own is known again
-                # before it is rated (a young driver whose car was lost has none: the occasional youthful surcharge)
-                _refresh_usage(sim)
+                # before it is rated (a young driver whose car was lost has none: the occasional youthful surcharge). One
+                # that replaces a spare car whose driver lost their main one in the same storm is their main car
+                joined = np.zeros(n, dtype=np.int64)
+                joined[st.v["pol"][Vn]] = an
+                _refresh_usage(sim, joined, only=Vn)
             V, a, why = np.r_[V[~now], Vn], np.r_[a[~now], an], np.r_[why[~now], whyn]
             ev = _events(ev, arrivals)
             r_ = out[-1]
@@ -1011,7 +1014,7 @@ def _simulate_rows(sim: Sim, T: Term, V, a, why, nb, out: list, fresh=None):
     prem, cd, fair = _premium(sim, V, a, T.s[vp], points, acc, T.tenure[vp], T.ty[vp])
     ctx = truth.context(st, cal, V, a, b)
     watched = np.where(v["tele_on"][V], telematics.BEHAVIOUR_FACTOR, 1.0)     # drivers take more care while monitored
-    for k_ in ("AF_MV", "AF_SV"):
+    for k_ in ("AF_MV", "AF_SV", "AF_PED"):
         ctx["rate"][k_] = ctx["rate"][k_] * watched
     # a car its owner kept after a total loss earlier in the term is on a salvage certificate: not driven, no losses
     # (and a car lost in a claim the company will not hear of by the valuation date is still insured, as far as it
@@ -1109,7 +1112,9 @@ def _simulate_rows(sim: Sim, T: Term, V, a, why, nb, out: list, fresh=None):
         replace = R.random(len(old)) < np.where(p["n_veh"][op] > 1, C.P_REPLACE_AFTER_TOTAL_LOSS["multi"],
                                                  C.P_REPLACE_AFTER_TOTAL_LOSS["single"])
         # (a replacement is put on the policy once the loss has been reported)
-        buy = np.maximum(left + population.draw_lag(R, len(old), **C.TOTAL_LOSS_REPLACEMENT_DELAY), seen)
+        # (on the likeliest days around then to buy a car: a Saturday more often, and hardly ever a day dealers are shut)
+        buy = cal.shopping_day(np.maximum(left + population.draw_lag(R, len(old), **C.TOTAL_LOSS_REPLACEMENT_DELAY), seen),
+                               np.maximum(left + 1, seen), R.random(len(old)))
         # a household left with no car that will not have its replacement before the renewal is offered cancels the
         # policy instead (and insures the next car when it buys it): there is nothing on the policy to renew
         no_car = np.bincount(v["pol"][v["active"]], minlength=len(p["zi"]))[op] == 0
@@ -1165,7 +1170,8 @@ def _simulate_rows(sim: Sim, T: Term, V, a, why, nb, out: list, fresh=None):
     arrivals = pd.DataFrame(dict(pol=op[later], day=buy[later], kind=ARRIVAL, target=old[later], extra=-1))
     first_new = len(v["pol"])
     if now.any():
-        st.add_replacements(old[now], _draw_replacements(sim, old[now], buy[now]))
+        # (the policy's other cars are already written for this period, so its limits stand: `limits_fixed`)
+        st.add_replacements(old[now], _draw_replacements(sim, old[now], buy[now], limits_fixed=True))
         np.add.at(p["n_veh"], op[now], 1)
         np.maximum.at(sim.last_change, op[now], buy[now])
     Vn = np.arange(first_new, len(st.v["pol"]))
@@ -1285,8 +1291,9 @@ def _cut_at_removal(T: Term, V, vp, b, nb, fresh, occ, feat, stop_day, how, know
     left = stop_day[gone] + 1
     cut = np.full(n, np.iinfo(np.int64).max)
     np.minimum.at(cut, vp[gone], left)
-    # the policy keeps another car past that day (not one lost the same day), within its period
-    stays = (stop_day < 0) | (stop_day + 1 > cut[vp])
+    # the policy keeps another car past that day (not one lost by then, unless the company has not heard of its loss by
+    # the valuation date, when it is still on the policy and is re-rated without the one that has gone), within its period
+    stays = (stop_day < 0) | (stop_day + 1 > cut[vp]) | ~seen
     keeps = np.bincount(vp[stays], minlength=n) > 0
     pol = np.unique(vp[gone])
     pol = pol[keeps[pol] & (cut[pol] <= nb[pol]) & (cut[pol] < T.x_pol[pol])]     # (on the boundary: it is the change there)
@@ -1398,7 +1405,7 @@ def _warm_up(sim: Sim, T: Term, V, a, x, row_ids, watched, row_acv=None) -> None
     if row_acv is not None:
         # Use the exposure row's published ACV so warm-up physical-damage claims stay within exposure.vehicle_value.
         ctx["acv"] = row_acv[pre]
-    for k_ in ("AF_MV", "AF_SV"):
+    for k_ in ("AF_MV", "AF_SV", "AF_PED"):
         ctx["rate"][k_] = ctx["rate"][k_] * watched[pre]
     ctx["off_until"] = st.v["shop_until"][V[pre]] + W.off        # (on the warm-up's calendar)
     occ, feat, wrecks, deaths, sim.n_occ = truth.simulate(ctx, st, W.cal, W.R, sim.n_occ, W.R_fault, W.R_repair, W.R_side)
@@ -1448,7 +1455,7 @@ def _note_claims(sim: Sim, occ: pd.DataFrame) -> None:
     if getattr(sim, "R_ticket", None) is not None:
         fatal = occ.fatal_crash.fillna(False).to_numpy().astype(bool) if "fatal_crash" in occ else np.zeros(len(occ), dtype=bool)
         cited = occ[af & (occ.drv.to_numpy() >= 0) & (occ.excl.fillna(-1).to_numpy() < 0) & ~fatal]
-        tickets = population.crash_tickets(sim.R_ticket, cited.drv, cited.day, cited.peril == "AF_SV", cited.police_report, sim.ref.cal)
+        tickets = population.crash_tickets(sim.R_ticket, cited.drv, cited.day, cited.peril, cited.police_report, sim.ref.cal)
         if len(tickets):
             _add_incidents(sim, tickets, sim.R_ticket)
 
@@ -2077,9 +2084,10 @@ def _give_spare_car(sim: Sim, pol, day, new_drv) -> None:
     _redraw_mileage(sim, np.array(cars, dtype=np.int64), np.array(when, dtype=np.int64))
 
 
-def _promote_spares(sim: Sim, day_of_pol: np.ndarray) -> None:
+def _promote_spares(sim: Sim, day_of_pol: np.ndarray, only: np.ndarray = None) -> None:
     """A driver left with only a spare car (their main car sold or written off) now drives it as their main car:
-    it is no longer an extra car, and its mileage and use are theirs from the day of the change."""
+    it is no longer an extra car, and its mileage and use are theirs from the day of the change. `only`: these cars
+    and no others (cars joining within a period, whose other cars are already written for it)."""
     v = sim.st.v
     act = np.flatnonzero(v["active"])
     main = np.zeros(int(v["primary_drv"].max()) + 1 if len(v["primary_drv"]) else 0, dtype=bool)
@@ -2089,16 +2097,18 @@ def _promote_spares(sim: Sim, day_of_pol: np.ndarray) -> None:
         return
     first = pd.DataFrame(dict(car=orphan, drv=v["primary_drv"][orphan], rank=v["rank"][orphan])).sort_values(
         ["drv", "rank"], kind="stable").drop_duplicates("drv").car.to_numpy()
+    if only is not None:
+        first = first[np.isin(first, only)]
     v["extra_vehicle"][first] = False
     _redraw_mileage(sim, first, day_of_pol[v["pol"][first]])
 
 
-def _refresh_usage(sim: Sim, day_of_pol: np.ndarray = None) -> None:
+def _refresh_usage(sim: Sim, day_of_pol: np.ndarray = None, only: np.ndarray = None) -> None:
     """Rebuild who drives which car from the vehicles and drivers now on each policy (first promoting a spare car
-    whose driver has lost their main one, when the day of the change is given)."""
+    whose driver has lost their main one, when the day of the change is given: _promote_spares)."""
     v, drv = sim.st.v, sim.pop.drv
     if day_of_pol is not None:
-        _promote_spares(sim, day_of_pol)
+        _promote_spares(sim, day_of_pol, only)
     act, da = np.flatnonzero(v["active"]), drv.active.to_numpy()
     usage, assigned = population.usage_table(v["veh"][act], v["pol"][act], v["primary_drv"][act], v["extra_vehicle"][act],
                                              drv.drv.to_numpy()[da], drv.pol.to_numpy()[da])
@@ -2110,24 +2120,36 @@ def _refresh_usage(sim: Sim, day_of_pol: np.ndarray = None) -> None:
 
 # ----------------------------------------------------------------------------------------- changes
 def _window(T_s, x_pol):
-    """In-extract part of each policy's term in which a change can happen: days w0+1 .. w1-1."""
-    w0 = np.maximum(T_s, 0)
-    return w0, x_pol, np.clip(x_pol - w0 - 1, 0, None) / 365.25
+    """In-extract part of each policy's term in which a change can happen: days w0+1 .. w1-1. Returns (w0, w1)."""
+    return np.maximum(T_s, 0), x_pol
 
 
 def _schedule_events(sim: Sim, P: np.ndarray, s_all: np.ndarray, x_pol: np.ndarray) -> pd.DataFrame:
-    """Draw the household changes that will happen during this term, each on a random day."""
+    """Draw the household changes that will happen during this term, each on a day such things happen
+    (config.HOUSEHOLD_CALENDAR: more moves in summer and at the turn of a month, no divorce on a Sunday), at the
+    yearly rate of its kind."""
     st, R, cal, p, v, drv = sim.st, sim.R, sim.ref.cal, sim.st.p, sim.st.v, sim.pop.drv
     n = len(s_all)
-    w0, w1, yrs = _window(s_all, x_pol)
+    w0, w1 = _window(s_all, x_pol)
     in_p = np.zeros(n, dtype=bool)
     in_p[P] = True
     parts = []
 
-    def happen(pol, rate, kind, target, extra=-1):
-        hit = R.random(len(pol)) < 1 - np.exp(-rate * yrs[pol])
-        day = w0[pol] + 1 + np.floor(R.random(len(pol)) * np.maximum(w1[pol] - w0[pol] - 1, 0)).astype(int)
-        hit &= w1[pol] - w0[pol] > 1
+    def when(pol, rate, calendar):
+        """Whether it happens in the term, and the day. `calendar` names the kind of day (config.HOUSEHOLD_CALENDAR),
+        one for all or one for each."""
+        calendar = np.broadcast_to(calendar, len(pol))
+        u, hit = R.random(len(pol)), np.zeros(len(pol), dtype=bool)
+        day = w0[pol] + 1
+        for g in np.unique(calendar):
+            m = np.flatnonzero(calendar == g)
+            first, stop = w0[pol[m]] + 1, w1[pol[m]]
+            hit[m] = (u[m] < 1 - np.exp(-np.broadcast_to(rate, len(pol))[m] * cal.exposure(g, first, stop))) & (stop > first)
+            day[m] = cal.sample_days(g, first, stop, R)
+        return hit, day
+
+    def happen(pol, rate, kind, target, extra=-1, calendar="office"):
+        hit, day = when(pol, rate, calendar)
         parts.append(pd.DataFrame(dict(pol=pol[hit], day=day[hit], kind=np.broadcast_to(kind, hit.shape)[hit],
                                        target=np.broadcast_to(target, hit.shape)[hit], extra=np.broadcast_to(extra, hit.shape)[hit])))
 
@@ -2139,7 +2161,7 @@ def _schedule_events(sim: Sim, P: np.ndarray, s_all: np.ndarray, x_pol: np.ndarr
     n_cars = np.bincount(v["pol"][v["active"]], minlength=n)
     h_sell = np.where(n_cars[vp] >= 2, C.VEHICLE_SELL_RATE * np.where(v["extra_vehicle"][V], 1.5, 1.0), 0.0)
     kind = np.where(R.random(len(V)) * (h_trade + h_sell) < h_trade, TRADE, SELL)
-    happen(vp, h_trade + h_sell, kind, V)
+    happen(vp, h_trade + h_sell, kind, V, calendar=np.where(kind == TRADE, "buy", "sell"))
     # a lease maturing by the term's end (its renewal day included): how it ends is decided now (_lease_ends), and a
     # car going back to the lessor leaves the policy on the day it is handed back (by the term's last day of change,
     # and as early as its first, for one due before it), replaced as a trade-in is
@@ -2148,7 +2170,9 @@ def _schedule_events(sim: Sim, P: np.ndarray, s_all: np.ndarray, x_pol: np.ndarr
     _lease_ends(sim, V[due], w1[vp[due]] - 1)
     back = leased & np.isin(v["lease_end"][V], [truth.LEASE_RETURNED, truth.LEASE_EXTENDED]) & (v["lease_until"][V] <= w1[vp] - 1)
     back &= w1[vp] - w0[vp] > 1
-    parts.append(pd.DataFrame(dict(pol=vp[back], day=np.maximum(v["lease_until"][V[back]], w0[vp[back]] + 1), kind=TRADE,
+    handed = np.maximum(v["lease_until"][V[back]], w0[vp[back]] + 1)
+    handed = np.where(cal.next_dealer_day(handed) < w1[vp[back]], cal.next_dealer_day(handed), handed)
+    parts.append(pd.DataFrame(dict(pol=vp[back], day=handed, kind=TRADE,
                                    target=V[back], extra=-1)))
 
     # drivers: children and other adults moving out, divorce, death
@@ -2166,26 +2190,23 @@ def _schedule_events(sim: Sim, P: np.ndarray, s_all: np.ndarray, x_pol: np.ndarr
     h = h_leave + h_div + h_death
     u = R.random(len(D)) * h
     code = np.where(u < h_leave, np.where(role == 3, 1, 2), np.where(u < h_leave + h_div, 3, 4))
-    happen(dp, h, LEAVE, D, code)
+    happen(dp, h, LEAVE, D, code, calendar=np.array(["", "leave", "leave", "court", "death"])[code])
 
     # households: moves within the area, an extra car, a newly licensed teenager, a new spouse
     ni = p["ni_drv"][P]
     ni_age = (s_all[P] - dob[ni]) / 365.25
     owner = p["homeowner"][P].astype(bool)
-    hit_move = R.random(len(P)) < 1 - np.exp(-np.where(owner, C.MOVE_RATE["owner"], C.MOVE_RATE["renter"]) * yrs[P])
-    movers = P[hit_move]
-    day = w0[movers] + 1 + np.floor(R.random(len(movers)) * np.maximum(w1[movers] - w0[movers] - 1, 0)).astype(int)
-    ok = w1[movers] - w0[movers] > 1
-    parts.append(pd.DataFrame(dict(pol=movers[ok], day=day[ok], kind=MOVE, target=-1, extra=_destinations(sim, movers[ok]))))
+    hit, day = when(P, np.where(owner, C.MOVE_RATE["owner"], C.MOVE_RATE["renter"]), "move")
+    parts.append(pd.DataFrame(dict(pol=P[hit], day=day[hit], kind=MOVE, target=-1, extra=_destinations(sim, P[hit]))))
 
     d_pol, d_age = drv.pol.to_numpy(), (s_all[drv.pol.to_numpy()] - dob) / 365.25
     no_car = np.bincount(d_pol[d_act & ~drv.assigned.to_numpy() & (d_age >= 17)], minlength=n)
-    happen(P, np.where(no_car[P] > 0, C.VEHICLE_ADD_RATE_NO_CAR, C.VEHICLE_ADD_RATE) * (n_cars[P] < 4), ADD, -1)
+    happen(P, np.where(no_car[P] > 0, C.VEHICLE_ADD_RATE_NO_CAR, C.VEHICLE_ADD_RATE) * (n_cars[P] < 4), ADD, -1, calendar="buy")
     teen = np.array(C.KID_RATE_BY_VEHICLES)[np.clip(p["n_veh"][P], 1, 4) - 1] / C.TEEN_YEARS_AT_HOME
     happen(P, teen * (ni_age >= 36) * (ni_age <= 60) * (p["n_drv"][P] < 5), TEEN, -1)
     spouse = np.bincount(d_pol[d_act & (drv.role.to_numpy() == 1)], minlength=n) > 0
     unmarried = (drv.marital.to_numpy()[ni] != "M") & ~spouse[P]
-    happen(P, unmarried * np.interp(ni_age, C.MARRIAGE_AGE_KNOTS, C.MARRIAGE_RATE) * (ni_age >= 18), MARRY, -1)
+    happen(P, unmarried * np.interp(ni_age, C.MARRIAGE_AGE_KNOTS, C.MARRIAGE_RATE) * (ni_age >= 18), MARRY, -1, calendar="wedding")
     happen(P, np.full(len(P), C.COVERAGE_CHANGE["rate"]), COVER, -1)        # a change of cover and nothing else
     return _events(*parts)
 
@@ -2195,7 +2216,7 @@ def _lease_ends(sim: Sim, V: np.ndarray, last: np.ndarray) -> None:
     handed back in the lease's last weeks (by `last`, the term's last day of change: a car due back on the renewal day
     goes the day before, and is not renewed); the lease extended month to month for a few months and the car then
     handed back; or the car bought for its residual value, with cash or with a new loan of that amount (its term and a
-    used car's rate drawn now). Sets lease_end, lease_until (the day the car goes back, or is bought: the lessor's
+    used car's rate, as of the day the lease matures, drawn now). Sets lease_end, lease_until (the day the car goes back, or is bought: the lessor's
     interest ends then) and, for a loan, buy_months and buy_apr. A buyout is recorded on the car at the first renewal
     on or after it (_record_buyouts); a loss before then already settles as the car was then held (_lender_interest)."""
     if len(V) == 0:
@@ -2212,10 +2233,10 @@ def _lease_ends(sim: Sim, V: np.ndarray, last: np.ndarray) -> None:
     loan = (how == 1) & (U[:, 2] < C.LEASE_PURCHASE_LOAN_P)
     v["lease_end"][V] = np.select([how == 0, how == 2, loan], [truth.LEASE_RETURNED, truth.LEASE_EXTENDED, truth.LEASE_BOUGHT_LOAN],
                                   truth.LEASE_BOUGHT)
-    v["lease_until"][V] = np.select([how == 0, how == 2], [np.minimum(m - early, last), extended], m)
-    A = C.LOAN_APR
-    z = np.clip(sim.st.p["score_z"][v["pol"][V]], -2.0, 2.0)
-    apr = np.clip(A["used"] * np.exp(A["score"] * z + A["sigma"] * z_apr), A["low"], A["high"])
+    # (a car goes back to a dealer, on a day they are open)
+    v["lease_until"][V] = np.select([how == 0, how == 2], [cal.last_dealer_day(np.minimum(m - early, last)),
+                                                           cal.last_dealer_day(extended)], m)
+    apr = population.loan_apr(cal, m, np.zeros(n, dtype=bool), sim.st.p["score_z"][v["pol"][V]], z_apr)
     v["buy_months"][V] = np.where(loan, population._pick(C.LEASE_PURCHASE_LOAN_TERM_P, U[:, 3]), 0)
     v["buy_apr"][V] = np.where(loan, np.round(apr, 4), 0.0)
 
@@ -2304,7 +2325,7 @@ def _pending_arrivals(sim: Sim, renewing: np.ndarray, s_all: np.ndarray, x_pol: 
     now = ok & (arrive == s_all[pp])
     if now.any():
         first = len(sim.st.v["pol"])
-        sim.st.add_vehicles(_draw_replacements(sim, pend[now], arrive[now]))
+        sim.st.add_vehicles(_draw_replacements(sim, pend[now], arrive[now], limits_fixed=True))
         np.add.at(sim.st.p["n_veh"], pp[now], 1)
         np.maximum.at(sim.last_change, pp[now], arrive[now])
         # on a policy in the telematics programme, a car on it from the term's first day is monitored from then, on the
@@ -2338,6 +2359,7 @@ def _apply_events(sim: Sim, T: Term, due: pd.DataFrame) -> dict:
         pol, day, tgt, extra = (e[c].to_numpy() for c in ("pol", "day", "target", "extra"))
         v = st.v
         n_cars = np.bincount(v["pol"][v["active"]], minlength=len(T.s))
+        first_new = len(v["pol"])
         if kind == ARRIVAL:
             ok = np.ones(len(e), dtype=bool)
             st.add_vehicles(_draw_replacements(sim, tgt, day))
@@ -2384,7 +2406,40 @@ def _apply_events(sim: Sim, T: Term, due: pd.DataFrame) -> dict:
             _move(sim, pol, day, extra)
         for q in pol[ok]:
             labels.setdefault(int(q), []).append(CHANGE_REASONS[kind])
+        for q in _meet_lease_limits(sim, first_new):
+            if CHANGE_REASONS[COVER] not in labels.setdefault(int(q), []):
+                labels[int(q)].append(CHANGE_REASONS[COVER])
     return labels
+
+
+def _set_limits(p: dict, pol, option) -> None:
+    """Give policies `pol` liability limits `option`; uninsured motorist limits that matched them follow, and never
+    exceed them."""
+    follows = p["um_opt"][pol] == p["bi_opt"][pol]
+    p["bi_opt"][pol] = option
+    p["um_opt"][pol] = np.where(follows, option, np.minimum(p["um_opt"][pol], option))
+
+
+def _meet_lease_limits(sim: Sim, first_new: int) -> np.ndarray:
+    """A car just added (from row `first_new` on) on a lease that asks for higher liability limits than the policy has
+    (config.LESSOR_MIN_LIMITS) brings them with it. Returns the policies whose limits were raised."""
+    v, p = sim.st.v, sim.st.p
+    new = np.arange(first_new, len(v["pol"]))
+    new = new[population.lease_asks_limits(sim.ref, v["model_idx"][new], v["ownership"][new])]
+    pol = np.unique(v["pol"][new])
+    pol = pol[p["bi_opt"][pol] < population.LEASE_LIMITS]
+    _set_limits(p, pol, population.LEASE_LIMITS)
+    return pol
+
+
+def _lease_floor(sim: Sim) -> np.ndarray:
+    """The lowest liability option each policy can hold: what its leases ask for (config.LESSOR_MIN_LIMITS), or 0."""
+    v = sim.st.v
+    on = np.flatnonzero(v["active"] & (v["ownership"] == "Leased"))
+    on = on[population.lease_asks_limits(sim.ref, v["model_idx"][on], v["ownership"][on])]
+    floor = np.zeros(len(sim.st.p["zi"]), dtype=np.int64)
+    floor[v["pol"][on]] = population.LEASE_LIMITS
+    return floor
 
 
 def _drivers_leave(sim: Sim, T: Term, pol, day, who, code) -> np.ndarray:
@@ -2632,6 +2687,8 @@ def _add_vehicles(sim: Sim, pol, day, primary) -> None:
     in_city = (ref.zips.region.to_numpy() == "City of Chicago")[zi]
     # bought new or used (_purchases); a used one is as old as the cars households already have
     bought_new, u_year, _ = _purchases(sim, pol, np.zeros(len(pol), dtype=bool))
+    shut = ~cal.dealers_open(day)               # from another household: used, and paid for in cash
+    bought_new &= ~shut
     new = population.draw_vehicles(ref, R, pol, cal.year_frac(day), p["inc_rel"][pol], density,
                                    age_scale=C.FLEET_AGE["scale"], age_shape=C.FLEET_AGE["shape"],
                                    bought_new=bought_new, day=day, u_year=u_year, driver=_driver_group(sim, primary, day))
@@ -2639,7 +2696,7 @@ def _add_vehicles(sim: Sim, pol, day, primary) -> None:
         R, drv.commute_miles.to_numpy()[primary], (day - dob[primary]) / 365.25, drv.employed.to_numpy()[primary], extra, in_city)
     new["parking"] = population.draw_parking(R, density, p["homeowner"][pol].astype(bool))
     vage = (cal.year_frac(day) - new.model_year.to_numpy()).clip(0)
-    new["ownership"] = population.draw_ownership(R, vage, acquired=True, new=bought_new)   # (a lease only on a new car)
+    new["ownership"] = np.where(shut, "Owned", population.draw_ownership(R, vage, acquired=True, new=bought_new))   # (a lease only on a new car)
     p_full = population.full_coverage_probability(vage, p["inc_rel"][pol], p["score_z"][pol], p["tier"][pol])
     new["has_coll"] = (new.ownership.to_numpy() != "Owned") | (R.random(len(pol)) < p_full)
     new["has_comp"] = new.has_coll | (R.random(len(pol)) < C.P_COMP_ONLY)
@@ -2812,21 +2869,24 @@ def _renewal_changes(sim: Sim, renewing: np.ndarray, s_all: np.ndarray, ty: np.n
     v["full_glass"][drop] &= keep_comp
     v["has_tow"][drop] &= keep_comp
     v["has_umpd"][drop] = _umpd(sim, np.zeros(len(drop), dtype=bool))     # offered once the car has no collision
+    # (a deductible past the most a lender or lessor accepts is not open to a financed or leased car)
     rd = C.RAISE_DEDUCTIBLE
     p_up = np.clip(rd["base"] + rd["per_increase"] * np.maximum(change[pol] - 0.10, 0), 0, rd["cap"])
     up = idx[v["has_coll"][idx] & (v["coll_ded_opt"][idx] < len(C.COLL_DEDUCTIBLES) - 1) & (R.random(len(idx)) < p_up)]
+    up = up[population.contract_deductible(v["coll_ded_opt"][up] + 1, v["ownership"][up]) > v["coll_ded_opt"][up]]
     v["coll_ded_opt"][up] += 1
     v["comp_ded_opt"][up] = np.minimum(v["comp_ded_opt"][up] + 1, len(C.COMP_DEDUCTIBLES) - 1)
     # (a deductible raised past one worth insuring over is stepped down again: config.MAX_DEDUCTIBLE_SHARE)
     v["coll_ded_opt"][idx], v["comp_ded_opt"][idx] = _stepped_down(v["has_coll"][idx], v["coll_ded_opt"][idx], v["comp_ded_opt"][idx],
                                                                    truth.car_value(v, idx, s_all[pol], cal))
-    # liability limits: some customers buy higher limits; after a large increase a few buy lower ones
+    # liability limits: some customers buy higher limits; after a large increase a few buy lower ones, no lower than a
+    # lease on the policy asks for
     p = st.p
     pols = np.flatnonzero(renewing)
     lc = C.LIMIT_CHANGE
     u = R.random(len(pols))
     up = (u < lc["up"] * ty[pols]) & (p["bi_opt"][pols] < len(C.BI_LIMITS) - 1)
-    down = (u > 1 - (lc["down"] + lc["down_per_increase"] * np.maximum(change[pols] - 0.10, 0)) * ty[pols]) & (p["bi_opt"][pols] > 0)
+    down = (u > 1 - (lc["down"] + lc["down_per_increase"] * np.maximum(change[pols] - 0.10, 0)) * ty[pols]) & (p["bi_opt"][pols] > _lease_floor(sim)[pols])
     step = up.astype(int) - down.astype(int)
     follows = p["um_opt"][pols] == p["bi_opt"][pols]          # uninsured motorist limits usually match liability
     p["bi_opt"][pols] += step
@@ -2845,6 +2905,7 @@ def _change_cover(sim: Sim, pol, day) -> np.ndarray:
     u_car, u_up, u_opt = R.random(len(pol)), R.random(len(pol)), R.random(len(pol))
     live = np.flatnonzero(v["active"] & ~v["salvage_title"])
     by_pol = pd.Series(np.arange(len(live))).groupby(v["pol"][live]).indices
+    floor = _lease_floor(sim)
     for i, (q, d) in enumerate(zip(pol, day)):
         cars = live[by_pol[q]] if q in by_pol else live[:0]
         kind, step, done = kinds[what[i]], (1 if u_up[i] < cc["raise_p"] else -1), False
@@ -2852,7 +2913,8 @@ def _change_cover(sim: Sim, pol, day) -> np.ndarray:
             car = cars[int(u_car[i] * len(cars))]
             if kind == "deductible" and v["has_coll"][car]:
                 worth = truth.car_value(v, np.array([car]), np.array([d]), cal)[0]
-                new = int(population.affordable_deductible(np.clip(v["coll_ded_opt"][car] + step, 0, len(C.COLL_DEDUCTIBLES) - 1), worth))
+                new = population.affordable_deductible(np.clip(v["coll_ded_opt"][car] + step, 0, len(C.COLL_DEDUCTIBLES) - 1), worth)
+                new = int(population.contract_deductible(new, v["ownership"][car]))
                 if new != v["coll_ded_opt"][car]:
                     v["coll_ded_opt"][car] = new
                     v["comp_ded_opt"][car] = min(max(v["comp_ded_opt"][car] + step, 0), new + 1, len(C.COMP_DEDUCTIBLES) - 1)
@@ -2879,7 +2941,7 @@ def _change_cover(sim: Sim, pol, day) -> np.ndarray:
                 done = True
         if not done:
             new = p["bi_opt"][q] + step
-            new = new if 0 <= new < len(C.BI_LIMITS) else p["bi_opt"][q] - step
+            new = new if floor[q] <= new < len(C.BI_LIMITS) else p["bi_opt"][q] - step
             follows = p["um_opt"][q] == p["bi_opt"][q]          # uninsured motorist limits usually match liability
             p["bi_opt"][q] = new
             p["um_opt"][q] = new if follows else min(p["um_opt"][q], new)
@@ -3046,9 +3108,10 @@ def _umpd(sim: Sim, has_coll: np.ndarray) -> np.ndarray:
 
 
 def _affordable(new: pd.DataFrame, day, cal) -> None:
-    """Steps a new car's deductibles down to ones worth insuring over (population.affordable_deductible), in place."""
+    """Steps a new car's deductibles down to ones worth insuring over (population.affordable_deductible) and that its
+    lender or lessor accepts (population.contract_deductible), in place."""
     worth = truth.car_value({c: new[c].to_numpy() for c in truth.VALUE_COLUMNS}, slice(None), day, cal)
-    coll = population.affordable_deductible(new.coll_ded_opt.to_numpy(), worth)
+    coll = population.contract_deductible(population.affordable_deductible(new.coll_ded_opt.to_numpy(), worth), new.ownership.to_numpy())
     new["comp_ded_opt"] = np.where(coll < new.coll_ded_opt.to_numpy(), np.minimum(new.comp_ded_opt.to_numpy(), coll + 1), new.comp_ded_opt.to_numpy())
     new["coll_ded_opt"] = coll
 
@@ -3072,17 +3135,21 @@ def _driver_group(sim: Sim, who: np.ndarray, day: np.ndarray) -> np.ndarray:
     return refdata.driver_group(drv.male.to_numpy()[who], (day - drv.dob_day.to_numpy()[who]) / 365.25)
 
 
-def _draw_replacements(sim: Sim, old: np.ndarray, day: np.ndarray) -> pd.DataFrame:
+def _draw_replacements(sim: Sim, old: np.ndarray, day: np.ndarray, limits_fixed: bool = False) -> pd.DataFrame:
     """New vehicles replacing `old`, insured from `day`. They keep the old vehicle's driver, use and deductibles,
     unless that driver has left: then the car goes to another driver and its mileage and use are theirs. Each is
     bought new or used (_purchases): a household whose old car was on a lease (handed back, or written off) usually
     takes a new car, leased again or financed (config.LEASE_RETURN_REPLACEMENT). What it buys goes with its driver, and
-    many keep to the old car's make, body type or electric drive (population.loyal_traits)."""
+    many keep to the old car's make, body type or electric drive (population.loyal_traits). One bought on a day dealers
+    are shut comes from another household: used, and paid for in cash. `limits_fixed`: the policy's liability limits
+    cannot change with the car, so one it would lease from a lessor who asks for higher ones is financed instead."""
     st, ref, R = sim.st, sim.ref, sim.R
     cal, v, p = ref.cal, st.v, st.p
     pol = v["pol"][old]
     lessee = v["ownership"][old] == "Leased"
     bought_new, u_year, lease_again = _purchases(sim, pol, lessee)
+    shut = ~cal.dealers_open(day)
+    bought_new &= ~shut
     density = ref.zips.population_density_sqmi.to_numpy()[p["zi"][pol]]
     # the old car's driver may have left the policy since it was written off
     drv = sim.pop.drv
@@ -3110,7 +3177,11 @@ def _draw_replacements(sim: Sim, old: np.ndarray, day: np.ndarray) -> pd.DataFra
             new[c] = col
     vage = (cal.year_frac(day) - new.model_year.to_numpy()).clip(0)
     own = population.draw_ownership(R, vage, acquired=True, new=bought_new)
-    new["ownership"] = np.where(lessee & bought_new, np.where(lease_again, "Leased", "Financed"), own)
+    own = np.where(shut, "Owned", np.where(lessee & bought_new, np.where(lease_again, "Leased", "Financed"), own))
+    if limits_fixed:
+        own = np.where(population.lease_asks_limits(ref, new.model_idx.to_numpy(), own) & (p["bi_opt"][pol] < population.LEASE_LIMITS),
+                       "Financed", own)
+    new["ownership"] = own
     p_full = population.full_coverage_probability(vage, p["inc_rel"][pol], p["score_z"][pol], p["tier"][pol])
     new["has_coll"] = (new.ownership.to_numpy() != "Owned") | (R.random(len(old)) < p_full)
     new["has_comp"] = new.has_coll | (R.random(len(old)) < C.P_COMP_ONLY)

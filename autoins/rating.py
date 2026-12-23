@@ -308,6 +308,7 @@ def fit(cfg: C.Config, ref, st: truth.Static, points0: np.ndarray, accidents0: n
     ctx["expo"] = {k: np.full(len(V), cal.exposure(truth.PERIL_GROUP[k], 0, 365)) for k in ctx["rate"]}
     for k, group in C.KIA_HYUNDAI_PERILS.items():
         ctx["expo"][k] = np.where(ctx["kh"], cal.exposure(group, 0, 365), ctx["expo"][k])
+    ctx["expo"]["THEFT_PARTIAL"] = truth.parts_exposure(ctx, ctx["expo"]["THEFT_PARTIAL"], cal.exposure("theft_converter", 0, 365))
     ctx["roadside_battery"] = np.full(len(V), truth.roadside_battery_share(cal, 0, 365))
     first_year = truth.new_customer_factor(ctx["t0"], s, s + 365)       # each policy's year from its first day in the data
     for k in C.NEW_CUSTOMER_PERILS:

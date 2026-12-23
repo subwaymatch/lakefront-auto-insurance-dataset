@@ -118,6 +118,8 @@ PD_PAYEE = {"Claimant": 0.45, "Vendor": 0.20, "Other Insurer": 0.35}  # the othe
 # A single-vehicle crash damages property, not another car (a fence, a guardrail, a pole, a building): its owner is
 # paid, or the owner's property insurer, which has paid them, recovers from the company; no body shop (ASSUMED shares)
 PD_PAYEE_SINGLE_VEHICLE = {"Claimant": 0.65, "Other Insurer": 0.35}
+# A bicycle damaged with its rider is paid for to the rider, now and then to an insurer that has paid them (ASSUMED)
+PD_PAYEE_BICYCLE = {"Claimant": 0.95, "Other Insurer": 0.05}
 EFT_SHARE = {"Vendor": 0.80, "Lienholder": 0.70, "Other Insurer": 0.60, "Insured": (0.35, 0.60), "Claimant": 0.12,
              "Claimant and Attorney": 0.05}                         # insureds: rising from the first to the last year
 CLEARING_DAYS = {"EFT": (1, 2), "Vendor": (3, 8), "Lienholder": (3, 9), "Other Insurer": (4, 12), "Insured": (4, 20),
@@ -184,6 +186,10 @@ def employees(cfg: C.Config, cal, ref, claims_by_office: pd.Series) -> tuple[pd.
     # people start and leave on business days (a last day at a weekend or holiday is the working day before it)
     e["start"] = cal.next_business(e.start.to_numpy())
     e["end"] = np.where(e.end >= 0, np.maximum(cal.prev_business(e.end.to_numpy()), e.start.to_numpy()), -1)
+    # (a manager who leaves over a weekend is followed on that last working day, not on the Monday: a payment above the
+    # supervisors' authority on it has someone to approve it)
+    m = np.flatnonzero(e.title.to_numpy() == "Claims Manager")          # (in the order they held the desk)
+    e.loc[m[1:], "start"] = e.end.to_numpy()[m[:-1]]
     e = e.sort_values(["start", "desk"], kind="stable").reset_index(drop=True)
     e["emp"] = np.arange(len(e))
     zi = R.choice(len(ref.zips), len(e), p=(ref.zips.population / ref.zips.population.sum()).to_numpy())
@@ -565,8 +571,8 @@ def details(cfg: C.Config, cal, ref, pays: pd.DataFrame, feats: pd.DataFrame, cl
     total = f.total.to_numpy().astype(bool)
     kind = np.where((u < share) & ~total, "Vendor", "Insured").astype(object)
     pd_ = cvg == "PD"
-    single = pd_ & (peril == "AF_SV")
-    for table, m in ((PD_PAYEE, pd_ & ~single), (PD_PAYEE_SINGLE_VEHICLE, single)):
+    single, bicycle = pd_ & (peril == "AF_SV"), pd_ & (peril == "AF_PED")
+    for table, m in ((PD_PAYEE, pd_ & ~single & ~bicycle), (PD_PAYEE_SINGLE_VEHICLE, single), (PD_PAYEE_BICYCLE, bicycle)):
         cuts = np.cumsum(list(table.values()))
         kind[m] = np.array(list(table))[np.searchsorted(cuts, u[m], side="right").clip(0, len(cuts) - 1)]
     inj = np.isin(cvg, ["BI", "UM"])

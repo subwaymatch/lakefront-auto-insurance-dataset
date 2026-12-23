@@ -156,6 +156,9 @@ def build(cfg: C.Config, ref: Reference, tag: str = "", channel_w=None, shoppers
     zt["true_crash_hazard"] = z.crash_hazard_index * np.exp(zt.crash_random_effect)
     zt["true_theft_hazard"] = z.theft_hazard_index * np.exp(zt.theft_random_effect)
     zt["density_factor"] = np.clip((z.population_density_sqmi / 5000) ** 0.25, 0.6, 1.8)
+    # how many people walk and ride where the car is driven (config.PEDESTRIAN)
+    P = C.PEDESTRIAN
+    zt["walk_factor"] = np.clip((z.population_density_sqmi / P["density"]) ** P["power"], *P["range"])
     zt["animal_factor"] = np.clip((z.population_density_sqmi / 3000) ** -0.5, 0.25, 3.0)
     zt["p_other_driver_uninsured"] = np.clip(C.P_UNINSURED_BASE * z.crash_hazard_index ** 0.9, 0.06, 0.40)
     penetration = np.exp(r.normal(0, C.ZIP_PENETRATION_SIGMA, Z))
@@ -491,6 +494,9 @@ def build(cfg: C.Config, ref: Reference, tag: str = "", channel_w=None, shoppers
     lat_cov = 0.9 * zscore + 0.5 * homeowner + 0.4 * np.log(inc_rel) + r.normal(0, 1, n) - 1.6 * (tier == 2)
     cuts = np.quantile(lat_cov[tier != 2], np.cumsum(C.BI_LIMIT_P)[:-1])
     pol["bi_opt"] = np.searchsorted(cuts, lat_cov)
+    # (a household leasing a car carries at least the limits most lessors ask for)
+    asks = np.bincount(vp, lease_asks_limits(ref, veh.model_idx.to_numpy(), veh.ownership.to_numpy()), n) > 0
+    pol["bi_opt"] = np.where(asks, np.maximum(pol.bi_opt.to_numpy(), LEASE_LIMITS), pol.bi_opt.to_numpy())
     pol["um_opt"] = np.where(r.random(n) < 0.18, 0, pol.bi_opt)
     med = r.choice(len(C.MED_LIMITS), n, p=C.MED_LIMIT_P)
     pol["med_opt"] = np.where((pol.bi_opt == 0) & (r.random(n) < 0.5), 0, med)
@@ -521,20 +527,25 @@ def build(cfg: C.Config, ref: Reference, tag: str = "", channel_w=None, shoppers
     # (a lease on a car the policy had when the extract began still runs on its first day: one that had ended was
     # handed back or bought before the extract, and a car bought out is the household's own, or financed)
     months, elapsed = running_loans(fr, veh.ownership.to_numpy(), (first - on_sale) / 365.25, np.maximum(1 - first, 0) / 365.25)
-    loan_start = np.where(months > 0, np.maximum(first - np.round(elapsed * 365.25).astype(np.int64), on_sale), truth.NO_LOAN)
-    # a car bought new on the policy's first day: its loan or lease begins that day, on a term written for a new car
+    began = np.maximum(first - np.round(elapsed * 365.25).astype(np.int64), on_sale)
+    # (each began on a day dealers were open, and still runs on the first day in the extract)
+    running = np.maximum(first, 1) - np.floor(months * 30.4).astype(np.int64) + 3
+    loan_start = np.where(months > 0, dealer_day(cal, began, np.maximum(on_sale, running), first), truth.NO_LOAN)
+    # a car bought new on the policy's first day (or, dealers being shut that day, on the last day they were open): its
+    # loan or lease begins that day, on a term written for a new car
+    delivered = dealer_day(cal, first, on_sale, first)
     own, fresh, u_term = veh.ownership.to_numpy(), veh.fresh.to_numpy(), veh.u_term.to_numpy()
     new_months = np.where(own == "Leased", _pick(C.LEASE_TERM_P, u_term),
                           np.where(own == "Financed", np.minimum(_pick(C.LOAN_TERM_P, u_term), loan_term_cap(0.0)), 0))
     months = np.where(fresh, new_months, months)
-    loan_start = np.where(fresh, np.where(new_months > 0, first, truth.NO_LOAN), loan_start)
+    loan_start = np.where(fresh, np.where(new_months > 0, delivered, truth.NO_LOAN), loan_start)
     _opening_book_added_days(cfg, cal, pol, drv, veh, tag, loan_start)
-    veh["bought_day"] = np.where(fresh, first, veh.bought_day.to_numpy())
+    veh["bought_day"] = np.where(fresh, delivered, veh.bought_day.to_numpy())
     equip_cars(fr, cal, veh, zscore[vp], loan_start, months, fresh=fresh)
     veh.drop(columns=["fresh", "u_own", "u_term"], inplace=True)
     # a deductible worth insuring over, on the car's own value (drawn above, with the coverages)
     worth = truth.car_value({c: veh[c].to_numpy() for c in truth.VALUE_COLUMNS}, slice(None), first, cal)
-    veh["coll_ded_opt"] = affordable_deductible(veh.coll_ded_opt.to_numpy(), worth)
+    veh["coll_ded_opt"] = contract_deductible(affordable_deductible(veh.coll_ded_opt.to_numpy(), worth), veh.ownership.to_numpy())
     veh["comp_ded_opt"] = np.minimum(veh.comp_ded_opt.to_numpy(), veh.coll_ded_opt.to_numpy() + 1)
     excl, excl_incidents = excluded_members(cfg, ref, pol, drv, zt, tag)
 
@@ -686,6 +697,7 @@ def _opening_book_added_days(cfg, cal, pol: pd.DataFrame, drv: pd.DataFrame, veh
     on_sale = on_sale_day(cal, veh.model_year.to_numpy())
     held = before_rating[vp] - np.floor(r.exponential(C.OPENING_CAR_HELD_YEARS * 365.25, len(vp))).astype(int)
     bought = np.maximum(on_sale, held)
+    bought = np.minimum(dealer_day(cal, bought, on_sale, first[vp]), first[vp])
     if loan_start is not None:
         bought = np.where(np.asarray(loan_start) > truth.NO_LOAN, loan_start, bought)
     joined = np.minimum(np.maximum(inception[vp], bought), first[vp])
@@ -794,6 +806,15 @@ def loan_term_cap(years) -> np.ndarray:
     return caps[np.clip(np.searchsorted(ages, np.asarray(years, dtype=float), side="right") - 1, 0, len(caps) - 1)]
 
 
+def loan_apr(cal, day, new, score_z, z) -> np.ndarray:
+    """The annual rate of a car loan made on `day`: the average then on a new or a used car's (config.LOAN_APR_AVERAGE,
+    between its mid-years), lower for a better score, times lognormal noise (z), within config.LOAN_APR's bounds."""
+    A, year = C.LOAN_APR, cal.year_frac(day)
+    average = {k: np.interp(year, [y + 0.5 for y in t], list(t.values())) for k, t in C.LOAN_APR_AVERAGE.items()}
+    level = np.where(new, average["new"], average["used"]) * A["norm"]
+    return np.clip(level * np.exp(A["score"] * np.clip(score_z, -2.0, 2.0) + A["sigma"] * z), A["low"], A["high"])
+
+
 def equip_cars(r: np.random.Generator, cal, veh: pd.DataFrame, score_z, loan_start=None, loan_months=None, new=None,
                fresh=None) -> None:
     """Gives each car what makes it one car and not just a model year, in place: the day it was first sold, its
@@ -854,8 +875,8 @@ def equip_cars(r: np.random.Generator, cal, veh: pd.DataFrame, score_z, loan_sta
     value = truth.car_value({c: veh[c].to_numpy() for c in truth.VALUE_COLUMNS}, slice(None), at, cal, history=True)
     new_then = (sold >= at) | leased
     z = np.clip(np.asarray(score_z, dtype=float), -2.0, 2.0)
-    A, L = C.LOAN_APR, C.LOAN_TO_VALUE
-    apr = np.clip(np.where(new_then, A["new"], A["used"]) * np.exp(A["score"] * z + A["sigma"] * z_apr), A["low"], A["high"])
+    L = C.LOAN_TO_VALUE
+    apr = loan_apr(cal, at, new_then, z, z_apr)
     ltv = np.clip(L["median"] * np.exp(L["score"] * z + L["sigma"] * z_ltv), L["low"], L["high"])
     # no lender writes a loan this small: the car was paid for in cash
     cash = financed & ~leased & (np.round(value * ltv) < C.LOAN_MIN_AMOUNT)
@@ -1101,6 +1122,34 @@ def affordable_deductible(opt, value) -> np.ndarray:
     return np.minimum(np.asarray(opt), np.maximum(most, 0))
 
 
+def contract_deductible(opt, ownership) -> np.ndarray:
+    """Collision deductible options as a lender or lessor allows them: on a financed or leased car, no more than
+    config.LENDER_MAX_DEDUCTIBLE."""
+    most = np.searchsorted(C.COLL_DEDUCTIBLES, C.LENDER_MAX_DEDUCTIBLE, side="right") - 1
+    return np.where(np.asarray(ownership) != "Owned", np.minimum(np.asarray(opt), most), np.asarray(opt))
+
+
+# the lowest liability limits most lessors accept, as an option of config.BI_LIMITS
+LEASE_LIMITS = C.BI_LIMITS.index(C.LESSOR_MIN_LIMITS)
+
+
+def lease_asks_limits(ref: Reference, model_idx, ownership) -> np.ndarray:
+    """Which cars are on a lease that asks for liability limits of config.LESSOR_MIN_LIMITS or more: every leased
+    one, but for the makes whose lessor asks for no more than the state does."""
+    make = ref.models.make.to_numpy()[np.asarray(model_idx)]
+    return (np.asarray(ownership) == "Leased") & ~np.isin(make, C.LESSORS_AT_STATE_MINIMUM)
+
+
+def dealer_day(cal, day, earliest, latest) -> np.ndarray:
+    """The days cars were bought, and loans and leases began, each moved off a day car dealers are shut
+    (Calendar.dealers_open) to the last day they were open before it (a Saturday mostly, their busiest day), or, if that
+    is before `earliest` (the car's model year on sale, or a contract that would have ended by now), to the next one
+    after it, if that is by `latest`; one that can be moved neither way stays."""
+    day = np.asarray(day, dtype=np.int64)
+    before, after = cal.last_dealer_day(day), cal.next_dealer_day(day)
+    return np.where(before >= earliest, before, np.where(after <= latest, after, day))
+
+
 def school_end_age(r: np.random.Generator, m: int) -> np.ndarray:
     """Age at which a good student leaves full-time school (end of high school or of college)."""
     college = r.random(m) < C.P_COLLEGE
@@ -1298,15 +1347,15 @@ def violations(drv: pd.DataFrame, t0: np.ndarray, t1: np.ndarray, r: np.random.G
     return pd.concat(out, ignore_index=True)
 
 
-def crash_tickets(r: np.random.Generator, drv, day, single, reported, cal) -> pd.DataFrame:
+def crash_tickets(r: np.random.Generator, drv, day, cause, reported, cal) -> pd.DataFrame:
     """The convictions at-fault crashes bring (config.CRASH_TICKET): for drivers `drv` who caused a crash on `day`
-    (`single`: with no other car in it), the chance `reported` that the police wrote it up. Dated the day of the crash,
+    (`cause`: "AF_MV" with another car, "AF_SV" alone, "AF_PED" with a person on foot or on a bicycle), the chance `reported` that the police wrote it up. Dated the day of the crash,
     as a violation is, and on the driving record once the conviction posts."""
-    drv, day, single = np.asarray(drv, dtype=np.int64), np.asarray(day, dtype=np.int64), np.asarray(single, dtype=bool)
+    drv, day, cause = np.asarray(drv, dtype=np.int64), np.asarray(day, dtype=np.int64), np.asarray(cause, dtype=object)
     u = r.random((len(drv), 5))
     CT = C.CRASH_TICKET
     hit = np.flatnonzero(u[:, 0] < CT["cited"] * CT["convicted"] * np.asarray(reported, dtype=float))
-    kind = np.where(single, "AF_SV", "AF_MV")[hit]
+    kind = cause[hit]
     major = u[hit, 1] < pd.Series(C.CRASH_TICKET_MAJOR_P).reindex(kind).to_numpy()
     what = np.empty(len(hit), dtype=object)
     for k in C.CRASH_TICKET_MAJOR_P:
@@ -1322,7 +1371,7 @@ def prior_tickets(r: np.random.Generator, accidents: pd.DataFrame, cal) -> pd.Da
     """The convictions of drivers' accidents before this company's own claims (prior_accidents): how many of them were
     single-car crashes and how many had a police report are taken from the rates of the company's own."""
     single = r.random(len(accidents)) < C.BASE_RATE["AF_SV"] / (C.BASE_RATE["AF_MV"] + C.BASE_RATE["AF_SV"])
-    return crash_tickets(r, accidents.drv, accidents.day, single, C.CRASH_TICKET["reported"], cal)
+    return crash_tickets(r, accidents.drv, accidents.day, np.where(single, "AF_SV", "AF_MV"), C.CRASH_TICKET["reported"], cal)
 
 
 def prior_accidents(r: np.random.Generator, drv: pd.DataFrame, t0, t1, joined, crash_hazard, cal) -> pd.DataFrame:

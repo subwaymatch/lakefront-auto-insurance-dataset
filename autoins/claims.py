@@ -27,10 +27,13 @@ import pandas as pd
 from . import config as C
 from . import truth
 
-REPORT_LAG_MEAN = {"AF_MV": 2.0, "AF_SV": 2.0, "NAF": 2.5, "PARKED": 3.0, "GLASS": 4.0, "THEFT_TOTAL": 1.0,
+REPORT_LAG_MEAN = {"AF_MV": 2.0, "AF_SV": 2.0, "AF_PED": 1.0, "NAF": 2.5, "PARKED": 3.0, "GLASS": 4.0, "THEFT_TOTAL": 1.0,
                    "THEFT_PARTIAL": 2.0, "VANDALISM": 3.0, "ANIMAL": 1.5, "WEATHER": 6.0, "FLOOD": 3.0, "FIRE": 1.0,
                    "OTHER_COMP": 4.0, "HAIL_CAT": 9.0, "WIND_CAT": 5.0, "FLOOD_CAT": 3.0,
                    "ROADSIDE": 0.3}       # the call for help is the first notice; a few pay a tow themselves and claim later
+# Two cars of one household damaged by the same storm are reported in the same call this often (ASSUMED)
+STORM_CAUSES = ["WEATHER", "FLOOD", "HAIL_CAT", "WIND_CAT", "FLOOD_CAT"]
+SAME_CALL_P = 0.85
 # Days from first notice until a coverage is claimed: (probability opened at first notice, mean days for
 # most later ones, share opened much later, median days for those). Injury claimants often present weeks or
 # months later; a few only near the statute of limitations (2 years for injury, 5 for property damage in
@@ -159,7 +162,7 @@ ATTORNEY_LAG_DAYS = ((0.5, 1, 8), (0.3, 8, 31), (0.2, 31, 181))   # (share, from
 SUIT_LAG_DAYS = (60, 421)            # from the later of retaining an attorney and presenting the claim to filing suit
 SUIT_LIMIT_DAYS = 729                # suits are filed inside the two-year statute
 SUIT_TO_CLOSE = dict(min_days=30, mean_extra=90.0)   # a filed suit runs at least this long before the feature closes
-POLICE_REPORT_P = {"AF_MV": 0.60, "AF_SV": 0.55, "NAF": 0.60, "PARKED": 0.35, "THEFT_TOTAL": 0.97,
+POLICE_REPORT_P = {"AF_MV": 0.60, "AF_SV": 0.55, "AF_PED": 0.95, "NAF": 0.60, "PARKED": 0.35, "THEFT_TOTAL": 0.97,
                    "THEFT_PARTIAL": 0.85, "VANDALISM": 0.60, "FIRE": 0.70, "ANIMAL": 0.15, "GLASS": 0.02,
                    "WEATHER": 0.05, "FLOOD": 0.10, "OTHER_COMP": 0.20, "HAIL_CAT": 0.01, "WIND_CAT": 0.03, "FLOOD_CAT": 0.05,
                    "ROADSIDE": 0.0}
@@ -853,7 +856,22 @@ def first_notice(cal, occ: pd.DataFrame, R: np.random.Generator) -> np.ndarray:
     the claim has one."""
     lag = np.floor(R.exponential(occ.peril.map(REPORT_LAG_MEAN).to_numpy()))
     lag += (R.random(len(occ)) < 0.03) * np.floor(R.exponential(45, len(occ)))
-    return cal.intake_day(occ.day.to_numpy() + lag.astype(int), R.random(len(occ)))
+    notice = cal.intake_day(occ.day.to_numpy() + lag.astype(int), R.random(len(occ)))
+    # a storm that damaged two of a household's cars is reported in one call, but for damage found later
+    lead = same_storm(occ.pol.to_numpy(), occ.day.to_numpy(), occ.peril.to_numpy()) if "pol" in occ else np.arange(len(occ))
+    return np.where((lead != np.arange(len(occ))) & (R.random(len(occ)) < SAME_CALL_P), notice[lead], notice)
+
+
+def same_storm(pol, day, peril) -> np.ndarray:
+    """For each loss, the first loss of the same policy to the same storm (the same day and cause: hail, wind or water),
+    itself if there is no other or it is another kind of loss."""
+    n = len(pol)
+    lead = np.arange(n)
+    at = np.flatnonzero(np.isin(peril, STORM_CAUSES))
+    if len(at):
+        key = pd.MultiIndex.from_arrays([np.asarray(pol)[at], np.asarray(day)[at], np.asarray(peril)[at].astype(str)]).factorize()[0]
+        lead[at] = at[np.unique(key, return_index=True)[1][key]]
+    return lead
 
 
 def _open_lag(cvg: np.ndarray, R: np.random.Generator) -> np.ndarray:
