@@ -161,10 +161,10 @@ class BuyoutTimingTest(unittest.TestCase):
              "coll_ded_opt": f(1), "comp_ded_opt": f(1), "msrp": f(30_000.0), "condition": f(1.0), "service_day": f(-200),
              "odo_at": f(10_000.0), "odo_day": f(0), "true_miles": f(10_000.0), "loan_start": f(-500), "loan_months": f(36),
              "buy_months": f(0), "loan_amount": f(30_000.0), "loan_apr": f(0.05), "loan_balloon": f(17_000.0),
-             "buy_apr": f(0.0), "removal_reason": f(0), "removed_day": f(-1), "removal_known": f(-1)}
+             "buy_apr": f(0.0), "removal_reason": f(0), "removed_day": f(-1), "removal_known": f(-1), "model_idx": f(0)}
         p = {"bi_opt": f(2), "um_opt": f(2), "zi": f(0)}
         return SimpleNamespace(st=SimpleNamespace(v=v, p=p), R=np.random.default_rng(0), R_umpd=np.random.default_rng(1),
-                               ref=SimpleNamespace(cal=CAL))
+                               ref=SimpleNamespace(cal=CAL, models=pd.DataFrame({"make": ["Honda"]})))
 
     def test_recorded_at_the_first_renewal_offered_on_or_after_it(self) -> None:
         s = self.sim(4)

@@ -12,11 +12,12 @@ Writes three small files the generator reads, so the simulated calendar has real
                               all in it. Monthly seasonality and the year-to-year trend stay where they were
                               (reference/month_seasonality.csv, reference/year_indices.csv): dividing by the
                               month's average takes them out of this file.
-  reference/hour_of_day.csv   share by hour, for each day of the week (0 = Monday), of vehicle thefts and of four
+  reference/hour_of_day.csv   share by hour, for each day of the week (0 = Monday), of vehicle thefts and of five
                               kinds of crash, used for the time of day of a loss: `crash`, between moving cars;
                               `crash_at_fault`, those from the side of the driver who caused one, which adds the
                               parked cars drivers hit; `crash_single`, one car into a fixed object or overturned;
-                              and `crash_parked`, from the side of the parked car's owner.
+                              `crash_parked`, from the side of the parked car's owner; and `crash_pedestrian`, a
+                              person on foot or on a bicycle struck (2021-2025).
   reference/crash_hour_by_driver.csv
                               for the first three kinds, how much more or less often a driver of each sex and age
                               band crashes in each hour than all drivers do: the young crash late at night, above
@@ -63,6 +64,11 @@ def hourly(d: pd.DataFrame) -> pd.DataFrame:
 def theft_hours(path: Path) -> pd.DataFrame:
     d = pd.read_csv(path)
     return hourly(d.assign(weekday=(d["dow"] + 6) % 7))      # the source's 0 is Sunday
+
+
+def pedestrian_hours(path: Path) -> pd.DataFrame:
+    d = pd.read_csv(path)
+    return hourly(d.assign(weekday=(d["dow"] + 5) % 7))      # the source's 1 is Sunday
 
 
 def crash_drivers(cache: Path) -> pd.DataFrame:
@@ -115,7 +121,8 @@ def main() -> None:
     idx.to_csv(a.out / "daily_index.csv", lineterminator="\n", date_format="%Y-%m-%d")
     drivers = crash_drivers(a.cache)
     kinds = [hourly(g.groupby(["weekday", "hour"]).n.sum().reset_index()).assign(group=k) for k, g in drivers.groupby("kind")]
-    hours = pd.concat([*kinds, theft_hours(a.cache / "chi_theft_by_weekday_hour.csv").assign(group="theft")])
+    hours = pd.concat([*kinds, pedestrian_hours(a.cache / "chi_pedestrian_crashes_by_weekday_hour.csv").assign(group="crash_pedestrian"),
+                       theft_hours(a.cache / "chi_theft_by_weekday_hour.csv").assign(group="theft")])
     hours[["group", "weekday", "hour", "share"]].to_csv(a.out / "hour_of_day.csv", index=False, lineterminator="\n")
     hour_by_driver(drivers).to_csv(a.out / "crash_hour_by_driver.csv", index=False, lineterminator="\n")
     night = drivers.assign(night=(drivers.hour >= 21) | (drivers.hour < 5))

@@ -160,8 +160,8 @@ class BookTest(unittest.TestCase):
             self.skipTest("no single-vehicle property damage paid in this book")
         self.assertFalse(pay.loc[sv, "vendor_id"].map(vend.set_index("vendor_id")["vendor_type"]).eq("Body Shop").any())
         pay.loc[sv[0], ["payee_type", "vendor_id"]] = ["Vendor", vend.loc[vend["vendor_type"] == "Body Shop", "vendor_id"].iloc[0]]
-        self.assertIn("a single-vehicle crash's property damage liability pays the property's owner or the owner's insurer, never a "
-                      "body shop", self.failed(t))
+        self.assertIn("a single-vehicle crash's property damage liability (and a struck bicycle's) pays the property's owner or the "
+                      "owner's insurer, never a body shop", self.failed(t))
 
     def test_one_person_has_one_injury(self) -> None:
         t = self.tables()

@@ -116,7 +116,8 @@ class CrashTicketTest(unittest.TestCase):
     def test_rate_kind_and_dates(self) -> None:
         n = 60_000
         day = np.arange(n) % 1500
-        got = population.crash_tickets(np.random.default_rng(2), np.arange(n), day, np.arange(n) % 2 == 0, np.arange(n) % 4 < 2, CAL)
+        cause = np.where(np.arange(n) % 2 == 0, "AF_SV", "AF_MV")
+        got = population.crash_tickets(np.random.default_rng(2), np.arange(n), day, cause, np.arange(n) % 4 < 2, CAL)
         self.assertTrue((got.drv % 4 < 2).all())                            # no report, no ticket
         p = C.CRASH_TICKET["cited"] * C.CRASH_TICKET["convicted"]
         self.assertAlmostEqual(len(got) / (n / 2), p, delta=0.01)

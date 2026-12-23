@@ -682,3 +682,11 @@ or removed.
 |---|---|---|
 | `claim_feature` | `other_insurer_payment_date` | The day the at-fault driver's insurer tendered its limit (`other_insurer_payment`), once for the accident: blank until then and on every feature that is not underinsured motorist |
 | `claim_feature` | `total_loss_date` | The day the company valued the car as a total loss (`total_loss`): its reserve was set to the settlement and the claim moved to the Total Loss and Theft Unit that day. Blank on a total loss not yet valued and on every other feature |
+
+## Added after the realism audit of d79ee54
+
+No table or column was added, renamed or removed. One cause of loss is new:
+
+| Table | Column | Change |
+|---|---|---|
+| `cause_of_loss`, `claim` | `cause_of_loss` | `AF_PED` is new: a pedestrian or bicyclist struck, the insured at fault. A query that lists the at-fault crashes (`AF_MV`, `AF_SV`) by code should add it, or use `claim.at_fault` |

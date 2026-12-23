@@ -161,7 +161,7 @@ class GeneratedBookTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
         cls.tmp = tempfile.TemporaryDirectory()
-        cls.cfg = replace(C.Config(), n_policies=1200, seed=13, out_dir=Path(cls.tmp.name))
+        cls.cfg = replace(C.Config(), n_policies=1200, seed=27, out_dir=Path(cls.tmp.name))
         with contextlib.redirect_stdout(io.StringIO()):
             cls.summary = generate(cls.cfg)
         cls.raw = validate.load(Path(cls.tmp.name))

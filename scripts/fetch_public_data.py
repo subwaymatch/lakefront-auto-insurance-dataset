@@ -135,6 +135,11 @@ def fetch_calendar_sources(cache: Path) -> None:
     get(soql(CRIMES, "csv", select="date_extract_dow(date) as dow,date_extract_hh(date) as hour,count(*) as n",
              where="primary_type='MOTOR VEHICLE THEFT' AND year between 2021 and 2025", group="dow,hour", order="dow,hour",
              limit="1000"), cache / "chi_theft_by_weekday_hour.csv")
+    # crashes that struck a person on foot or on a bicycle, by weekday (1 = Sunday) and hour
+    get(soql(CRASHES, "csv", select="crash_day_of_week as dow,crash_hour as hour,count(*) as n",
+             where="first_crash_type in('PEDESTRIAN','PEDALCYCLIST') AND crash_date >= '2021-01-01T00:00:00' "
+                   "AND crash_date < '2026-01-01T00:00:00'", group="dow,hour", order="dow,hour",
+             limit="1000"), cache / "chi_pedestrian_crashes_by_weekday_hour.csv")
 
 
 def main() -> None:

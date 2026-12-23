@@ -260,7 +260,7 @@ def operations(out: Path) -> None:
 
     print("CALENDAR")
     wd = lambda s_: (pd.to_datetime(s_.dropna()).dt.dayofweek.value_counts(normalize=True).sort_index() * 100).round(1).tolist()
-    crash = clm[clm.cause_of_loss.isin(["AF_MV", "AF_SV", "NAF"])]
+    crash = clm[clm.cause_of_loss.isin(["AF_MV", "AF_SV", "AF_PED", "NAF"])]
     p("crash loss dates, Monday to Sunday (%)", wd(crash.loss_date))
     p("report dates", wd(clm.report_date))
     p("claim payment dates", wd(pay.payment_date))

@@ -295,6 +295,15 @@ LOAN_TERM_P = {36: 0.04, 48: 0.08, 60: 0.22, 72: 0.42, 84: 0.24}
 # be smaller is paid for in cash and owned outright (population.equip_cars).
 LOAN_MAX_TERM_BY_AGE = {0: 84, 5: 72, 8: 60, 10: 48, 13: 36}
 LOAN_MIN_AMOUNT = 5_000
+# What a lender or lessor asks of the cover on its car. The contract sets the highest collision deductible it accepts
+# (ANCHORED: commonly $1,000, on loans and leases alike), and most lessors ask for liability limits well above the state
+# minimum: 100/300/50 is the usual lease (ANCHORED: American Honda Finance's, for one; ValuePenguin's survey), while
+# Toyota Financial Services, which leases Lexus too, asks for no more than the state's. The company names the lender or
+# lessor on the policy and writes the car to those terms, so a deductible is not raised past the first nor the
+# limits lowered past the second while the contract runs (population.contract_deductible, lease_limits).
+LENDER_MAX_DEDUCTIBLE = 1_000
+LESSOR_MIN_LIMITS = (100_000, 300_000)
+LESSORS_AT_STATE_MINIMUM = ("Toyota", "Lexus")
 LEASE_TERM_P = {24: 0.12, 36: 0.58, 39: 0.15, 48: 0.15}
 LEASE_NEW_WITHIN_YEARS = 1.26      # a lease starts on a new car: within this long of its model year going on sale, which
                                    # is to the end of the model year's own calendar year (ASSUMED, as population.draw_ownership)
@@ -305,10 +314,18 @@ LEASE_NEW_WITHIN_YEARS = 1.26      # a lease starts on a new car: within this lo
 # lease back leases again about half the time (LEASE_RETURN_REPLACEMENT): together about this share of the new cars
 # bought are leased, so the share of cars on a lease holds through the extract.
 LEASE_SHARE_NEW = 0.22
-# The annual rate (ASSUMED levels, near the averages lenders reported for 2024-25: under 7% on new cars and 11% to 12%
-# on used ones): by whether the car was new when bought, lower for a better insurance score (the household's score in
-# standard deviations, config's `score_z`, as a stand-in for credit), with lognormal noise, kept within `low` and `high`.
-LOAN_APR = dict(new=0.065, used=0.105, score=-0.30, sigma=0.15, low=0.019, high=0.24)
+# The annual rate follows the day the loan was made: LOAN_APR_AVERAGE is the average rate on new- and used-car loans at
+# mid-year, interpolated between (ANCHORED on Experian's State of the Automotive Finance Market: new 3.95% in Q2 2020, 4.09%
+# in Q2 2021, 5.26% in Q3 2022, 7.03% in Q3 2023, 6.6% in Q3 2024, 6.7% in Q1 2025, 6.35% in Q2 2026; used 9.38% in Q3 2022,
+# 11.35% in Q3 2023, 11.7% in Q3 2024, 11.9% in Q1 2025, 11.19% in Q2 2026; the years before 2020, and used cars' before
+# 2022, ASSUMED, in the shape of the banks' 48-month new-car rate: Federal Reserve G.19, by FRED). Around it, a better insurance score (the household's score in
+# standard deviations, config's `score_z`, as a stand-in for credit) borrows for less, with lognormal noise, kept
+# within `low` and `high`; `norm` brings the average borrower back to the average rate (TUNED).
+LOAN_APR = dict(score=-0.30, sigma=0.15, norm=1.02, low=0.019, high=0.24)
+LOAN_APR_AVERAGE = {"new": {2014: 0.046, 2016: 0.048, 2018: 0.058, 2019: 0.060, 2020: 0.044, 2021: 0.041, 2022: 0.048, 2023: 0.069,
+                            2024: 0.067, 2025: 0.066, 2026: 0.0635},
+                    "used": {2014: 0.088, 2016: 0.086, 2018: 0.094, 2019: 0.096, 2020: 0.086, 2021: 0.084, 2022: 0.090, 2023: 0.114,
+                             2024: 0.118, 2025: 0.116, 2026: 0.112}}
 # The amount borrowed as a share of the car's value on the day it was bought (ASSUMED): a median of 95%, higher for a
 # weaker score, lognormal, between 40% and 130% (about the most lenders advance). Above 100% the loan carries the
 # sales tax, fees and a previous loan's unpaid balance, so the car is worth less than is owed on it from the first day.
@@ -430,6 +447,40 @@ PAPERLESS_AGE_KNOTS, PAPERLESS_BY_AGE = [25, 40, 50, 60, 70, 80], [0.80, 0.74, 0
 PAPERLESS_YEAR, PAPERLESS_PER_YEAR = 2023.5, 0.02
 LOSS_MINUTE_HEAPING = {0: 0.22, 30: 0.14, 15: 0.06, 45: 0.06}   # reported loss times bunch on round minutes
 
+# When in the year, the month and the week a household's life changes (simulate._schedule_events). Each kind of change
+# keeps its yearly rate and falls on the days such things happen: `month` is the relative count of a month's (January
+# first), `week` the relative weight of a day (Monday first), `first` and `last` how much likelier the month's first
+# and last days are; `closed`, if given, is the weight of a day dealers are shut (Sundays and the four major holidays).
+#   move      ANCHORED: the Midwest's movers by season (Census, SIPP 2009: 20.1% in winter, 23.1, 31.0 and 25.8%), June
+#             and August the busiest months; leases turn over on the 1st, and people move at weekends (ASSUMED)
+#   wedding   ANCHORED by month: US marriages in 2007 and 2008 (NCHS, NVSR 57-19). The spouse is put on the policy when
+#             the couple tells the company, on a day like any other change of cover (`office`, ASSUMED)
+#   death     ANCHORED by month: US deaths 2014-2019 (CDC)
+#   buy       a car bought, new or used. ANCHORED by month: US new light-vehicle sales and used-car dealers' sales,
+#             2022-2025 (BEA and Census, by FRED), and shut on Sundays: Illinois dealers may not sell a car that day (625
+#             ILCS 5/5-106). What is left on a Sunday is bought from another household, for cash, used. ASSUMED: Saturday
+#             the busiest day, and how few those are
+#   sell      a car sold and not replaced: by month as used cars sell; from the driveway at weekends too (ASSUMED)
+#   leave     a grown child or another adult leaves home (ASSUMED: late summer, when college and leases start)
+#   court     a divorce is granted on a day the courts sit (ASSUMED: no season)
+#   office    a change of cover is asked for when offices are open, less at weekends (ASSUMED); so is a newly licensed
+#             driver put on the policy
+_MOVE_WEEK = [0.80, 0.75, 0.80, 0.90, 1.35, 1.50, 0.90]
+_OFFICE_WEEK = [1.15, 1.1, 1.0, 1.0, 1.0, 0.35, 0.12]
+_BUY_MONTHS = [0.867, 0.941, 1.136, 1.068, 1.063, 1.011, 1.009, 1.059, 0.980, 0.973, 0.926, 0.967]     # (0.4 new, 0.6 used)
+HOUSEHOLD_CALENDAR = {
+    "move": dict(month=[6.7, 6.6, 7.1, 7.7, 8.3, 11.0, 9.7, 10.3, 9.0, 8.7, 8.1, 6.8], week=_MOVE_WEEK, first=3.0, last=1.8),
+    "wedding": dict(month=[247, 272, 302, 329, 379, 460, 485, 443, 427, 399, 307, 306],
+                    week=_OFFICE_WEEK, holiday=0.12),
+    "death": dict(month=[1_561_701, 1_372_686, 1_470_938, 1_367_462, 1_360_325, 1_293_367, 1_322_206, 1_315_749, 1_291_162,
+                         1_373_290, 1_371_712, 1_490_244], week=[1.0] * 7),
+    "buy": dict(month=_BUY_MONTHS, week=[1.0, 0.95, 0.95, 1.0, 1.15, 1.75, 0.15], closed=0.15),
+    "sell": dict(month=_BUY_MONTHS, week=[0.95, 0.9, 0.9, 0.95, 1.05, 1.35, 0.9]),
+    "leave": dict(month=[0.7, 0.6, 0.7, 0.8, 1.2, 1.3, 1.1, 2.1, 1.3, 0.8, 0.7, 0.7], week=_MOVE_WEEK, first=2.0),
+    "court": dict(month=[1.0] * 12, week=[1.0, 1.0, 1.0, 1.0, 0.8, 0.0, 0.0], holiday=0.0),
+    "office": dict(month=[1.0] * 12, week=_OFFICE_WEEK, holiday=0.12),
+}
+
 # When information reaches the insurer (ASSUMED). Every rating, underwriting and renewal decision uses
 # only what is known on its decision date.
 RENEWAL_OFFER_LEAD_DAYS = (30, 45)   # renewal offers are rated and mailed this many days before the effective date
@@ -487,10 +538,22 @@ P_TOWING = 0.55                      # of vehicles with comprehensive
 TOWING_LIMIT = 100
 RENTAL_USE_P = 0.65                  # covered repairs or replacements where the insured rents a car
 RENTAL_DAILY_COST = dict(median=48.0, sigma=0.20)
-RENTAL_DAYS = {"repair": dict(median=11.0, sigma=0.55), "total": dict(median=21.0, sigma=0.40)}
+# How long the rental car is kept, at 2024's level (lognormal, rounded up to a day). ANCHORED: Enterprise's length of
+# rental for collision claims, paid by insurers direct, averaged about 14.8 days in Illinois in 2024 (its quarterly
+# reports' Illinois column where found, else the national figure at Illinois' usual 0.89 of it), and rentals after a
+# total loss about 5% to 11% fewer days than all rentals (14.8 against 16.5 days nationally in Q4 2024, 14.2 against
+# 15.9 in Q4 2025). So a repair's rental averages about 15 days here and a total loss's about 14; the spreads are ASSUMED.
+RENTAL_DAYS = {"repair": dict(median=12.6, sigma=0.55), "total": dict(median=12.5, sigma=0.40)}
+# The same reports by year, relative to 2024: body shops ran weeks behind after the pandemic, short of parts and people,
+# and a car to replace a wreck was hard to find. Illinois: 11.5 days in Q2 2021, 13.5 in Q3 2021, 15.4 and 16.1 a year
+# later, 16.8 in Q4 2022, 15.7 in Q4 2023, 14.7 in Q4 2024 and 14.6 in Q4 2025 (the quarters between from the national
+# figures; 2026 ASSUMED to continue). Total losses, national: 16.2 days in Q3 2021, 17.6 in Q4 2021, 17.8 and 18.2 a year
+# later, 16.3 in Q4 2023, 14.8 in Q4 2024, 14.2 in Q4 2025.
+RENTAL_DAYS_INDEX = {"repair": {2021: 0.875, 2022: 1.08, 2023: 1.065, 2024: 1.00, 2025: 0.965, 2026: 0.95},
+                     "total": {2021: 1.07, 2022: 1.18, 2023: 1.10, 2024: 1.00, 2025: 0.94, 2026: 0.92}}
 # losses needing a tow: crashes, and cars flooded, burnt or with a tree on them (ASSUMED)
-TOW_P = {"AF_MV": 0.40, "AF_SV": 0.60, "NAF": 0.35, "PARKED": 0.05, "ANIMAL": 0.30, "FLOOD": 0.50, "FLOOD_CAT": 0.50,
-         "FIRE": 0.50, "WIND_CAT": 0.10}
+TOW_P = {"AF_MV": 0.40, "AF_SV": 0.60, "NAF": 0.35, "PARKED": 0.05, "AF_PED": 0.08, "ANIMAL": 0.30, "FLOOD": 0.50,
+         "FLOOD_CAT": 0.50, "FIRE": 0.50, "WIND_CAT": 0.10}
 TOW_COST = dict(median=135.0, sigma=0.40, least=50.0)     # (least: the hook-up charge alone, ASSUMED; never under MIN_CLAIM_PAYMENT)
 # Roadside assistance. Towing and labor also answers a car that will not go without having crashed: a breakdown towed
 # to a shop, a flat tire, a lockout, a jump-start, fuel delivery (cause of loss ROADSIDE: no damage to the car, no
@@ -554,7 +617,7 @@ EMPLOYED_BY_AGE = {16: 0.15, 18: 0.45, 22: 0.78, 60: 0.74, 66: 0.30, 75: 0.05}
 NON_COMMUTE_MILES = 9_000
 MILEAGE_REFERENCE = 15_000
 BUSINESS_USE_FACTOR = 1.10
-ADAS_FREQ_FACTOR = {"AF_MV": 0.86, "AF_SV": 0.95}   # automatic emergency braking (ASSUMED, direction per IIHS)
+ADAS_FREQ_FACTOR = {"AF_MV": 0.86, "AF_SV": 0.95, "AF_PED": 0.80}   # automatic emergency braking (ASSUMED, direction per IIHS)
 # Share of each model year built with automatic emergency braking (ASSUMED, after IIHS's reports on the automakers'
 # voluntary commitment: rare before 2015, about half of 2018 models, nearly all from 2023) and with an engine
 # immobiliser or factory anti-theft system (ASSUMED: spreading through the 1990s, nearly universal by 2015, except
@@ -571,6 +634,7 @@ ZIP_RANDOM_EFFECT_SIGMA = {"crash": 0.12, "theft": 0.20}   # true ZIP hazard the
 BASE_RATE = {
     "AF_MV": 0.0411,        # insured at fault, another vehicle involved
     "AF_SV": 0.0134,        # insured at fault, single vehicle
+    "AF_PED": 0.00125,      # insured at fault, a person on foot or on a bicycle struck (PEDESTRIAN below)
     "NAF": 0.0379,          # insured not at fault
     "PARKED": 0.0166,       # hit while parked / unoccupied
     "GLASS": 0.0400,
@@ -583,6 +647,26 @@ BASE_RATE = {
     "FIRE": 0.0004,
     "OTHER_COMP": 0.0050,
 }
+# People on foot and on bicycles. ANCHORED: 23,402 of the 549,110 crashes Chicago's police recorded in 2021-2025 (4.3%)
+# struck one (13,475 a pedestrian, 9,927 a cyclist: City of Chicago Traffic Crashes), 1.6% of DuPage County's in 2023 and
+# about 1.1% of suburban Cook's (IDOT county crash summaries, less the city's own). The driver fled two in five of
+# the city's, and some were the walker's own doing, so about 2.7% of the at-fault crashes of a car garaged in the city
+# are one here and 0.9% in the suburbs (TUNED: the base rate above, times (people per square mile / `density`) **
+# `power` within `range`). `year`: such crashes in the city by year, relative to 2024, over all crashes' own trend
+# (3,792 in 2021, 4,162, 4,690, 5,374 and 5,384 in 2025; 2026 ASSUMED level). `month` and `weekday` (Monday first): the
+# same 23,402 crashes. The hour comes from them too (reference/hour_of_day.csv, `crash_pedestrian`).
+PEDESTRIAN = dict(density=12_000, power=0.7, range=(0.25, 1.7),
+                  year={2021: 0.74, 2022: 0.79, 2023: 0.86, 2024: 1.00, 2025: 1.01, 2026: 1.01},
+                  month=[1_256, 1_226, 1_441, 1_542, 2_061, 2_336, 2_408, 2_596, 2_571, 2_535, 1_849, 1_581],
+                  weekday=[3_059, 3_644, 3_624, 3_653, 3_821, 3_100, 2_501],
+                  cyclist=0.42,         # the share struck on a bicycle (9,927 of 23,402)
+                  # a damaged bicycle is a property damage claim on this share of the crashes with a cyclist, for this
+                  # part of what a damaged car costs (ASSUMED: several hundred dollars)
+                  p_bicycle=0.45, bicycle_cost=0.14,
+                  # the injuries: BI_SEV's times this. ANCHORED in direction: one in eight of the people struck had an
+                  # incapacitating or fatal injury (3,361 of 24,770), about six times the share of people hurt in
+                  # cars; the policy's limits cap most of the difference (ASSUMED size)
+                  injury=2.3, claimants=[0.96, 0.04, 0.0, 0.0])
 SEGMENT_FREQ = {"economy": 1.05, "mainstream": 1.00, "luxury": 1.00, "truck": 0.97, "sports": 1.25,
                 "ev": 1.05, "minivan": 0.88}
 # Named-driver exclusions. Illinois lets an insurer and its policyholder exclude a named person from a policy (the
@@ -605,6 +689,12 @@ PARKING_HIT_FACTOR = [1.5, 1.0, 0.6]      # hit-while-parked, vandalism
 PARKING_THEFT_FACTOR = [1.3, 1.0, 0.5]
 PARKING_WEATHER_FACTOR = [1.0, 1.0, 0.45]
 ANTI_THEFT_FACTOR = 0.80
+# A storm comes to an address, not to a car. A catastrophe, and hail, wind or water damage outside one, reaches a
+# household's address, and each car it keeps outside there is then damaged with this chance (one in a garage with
+# PARKING_WEATHER_FACTOR of it), so a household with two cars on the drive often has two claims from one storm. ASSUMED:
+# no insurer publishes it. The chance of reaching the address is what leaves each car's own frequency as set (the hit
+# probabilities of CAT_EVENTS, BASE_RATE's WEATHER and FLOOD).
+STORM_CAR_P = {"HAIL_CAT": 0.60, "WIND_CAT": 0.30, "FLOOD_CAT": 0.50, "WEATHER": 0.40, "FLOOD": 0.40}
 
 # Calendar effects. Seasonality and the theft year index come from Chicago police data
 # (reference/month_seasonality.csv, reference/year_indices.csv). The rest is below.
@@ -626,6 +716,19 @@ KIA_HYUNDAI_THEFT = {2021: 1.6, 2022: 10.0, 2023: 16.0, 2024: 7.0, 2025: 4.0, 20
 KIA_HYUNDAI_ATTEMPT_SHARE = 0.30
 # the calendar group each theft peril of an exposed car follows (refdata: theft_kh, theft_kh_attempt)
 KIA_HYUNDAI_PERILS = {"THEFT_TOTAL": "theft_kh", "THEFT_PARTIAL": "theft_kh_attempt"}
+# Catalytic converters. Part of the thefts of parts are of the converter, and the thieves choose the car: a hybrid's holds
+# more precious metal, a truck or a van is easy to crawl under, and an electric car has none. `share`: converters' part
+# of such claims over 2021-2025 (ASSUMED: about 2 to 3 claims per 1,000 covered cars at the 2022 peak, against the 1 to 1.5
+# State Farm's 3,880 Illinois claims come to for its cars across the state, where fewer parts are stolen). `car`: how often a car's is stolen against the average car's (ANCHORED on the Prius: HLDI found
+# theft claims on 2004-09 models went from 1.4 to 58.1 per 1,000 insured years from 2016 to 2020; the rest ASSUMED, in
+# the order HLDI's Bulletin 39(10) ranks them), divided by `norm`, the average over the fleet (TUNED). `year`: the wave
+# as State Farm's Illinois claims ran, relative to their 2021-2025 average (ANCHORED: 1,985 in 2021, 3,880 in 2022,
+# about 1,300 and 540 in the first halves of 2023 and 2024; the later years ASSUMED to go on falling).
+CONVERTER = dict(share=0.20, norm=1.17,
+                 car=dict(electric=0.0, prius_2004_2009=25.0, older_hybrid=6.0, newer_hybrid=2.5, truck_or_van=1.8, luxury=0.7,
+                          other=0.9),
+                 hybrid_from=2016,
+                 year={2020: 0.60, 2021: 1.02, 2022: 2.00, 2023: 1.15, 2024: 0.50, 2025: 0.33, 2026: 0.30})
 KIA_HYUNDAI_MODEL_YEARS = (2011, 2021)   # key-start models; electric models were not affected
 # Which 2011-21 Kias and Hyundais had a passive immobiliser, by series and model year: "std" standard, "opt" optional
 # (on some trims, those with push-button start), "na" not available. A car without one has a steel key and a
@@ -794,7 +897,7 @@ BI_SEV = dict(median=22_850, sigma=1.40)
 UM_SEV = dict(median=9_500, sigma=1.35)
 MED_SEV = dict(median=1_900, sigma=0.95)
 COLL_SEV = dict(median=7_150, sigma=0.90)          # ground-up repair cost for a reference vehicle (TUNED with REPAIR_* below)
-COLL_PERIL_SEV = {"AF_MV": 1.00, "AF_SV": 1.30, "NAF": 0.95, "PARKED": 0.55}
+COLL_PERIL_SEV = {"AF_MV": 1.00, "AF_SV": 1.30, "AF_PED": 0.40, "NAF": 0.95, "PARKED": 0.55}
 # Repair cost by vehicle age and value (truth.context; ASSUMED shape, TUNED to CCC Crash Course 2026 total-loss rates
 # by vehicle age and repair-cost gap between newer and older vehicles). Older, lower-value cars carry simpler parts,
 # fewer sensor calibrations, and far higher aftermarket/recycled (LKQ) part utilization, so their repair costs sit well
@@ -849,14 +952,15 @@ CLAIMANT_HOME_SHARE = (0.147, 0.25, 0.50, 0.75, 0.90, 0.95, 1.0)
 CLAIMANT_HOME_MILES = (0.8, 2.4, 4.6, 9.2, 16.8, 23.2, 40.0)
 CLAIMANT_HOME_RADIUS = dict(people=250_000, city_miles=2.6, power=0.5)
 CLAIMANT_SAME_HOME_P = 0.70           # another person hurt in the crash rode with the first, and lives in their ZIP code (ASSUMED)
-P_BI_GIVEN_AF_MV = 0.26            # TUNED; scaled by ZIP below
+P_BI_GIVEN_AF_MV = 0.252           # TUNED; scaled by ZIP below
 P_BI_GIVEN_AF_SV = 0.03
+P_BI_GIVEN_AF_PED = 0.78           # (people hurt in 82% of Chicago's crashes with one, 96% of Cook County's; not all claim)
 BI_TERRITORY_EXPONENT = 0.6         # injury claims are more common per crash in high-hazard ZIPs
 BI_CLAIMANTS_P = [0.72, 0.20, 0.06, 0.02]
 P_MED = {"AF_MV": 0.12, "AF_SV": 0.15, "NAF": 0.06}
 P_UNINSURED_BASE = 0.16             # other driver uninsured or fled; Chicago hit-and-run share is ~31% of crashes
 P_UM_INJURY = 0.20
-P_FILE_COLL = {"AF_MV": 0.86, "AF_SV": 0.86, "NAF": 0.48, "NAF_UNINSURED": 0.90, "PARKED": 0.70}
+P_FILE_COLL = {"AF_MV": 0.86, "AF_SV": 0.86, "AF_PED": 0.45, "NAF": 0.48, "NAF_UNINSURED": 0.90, "PARKED": 0.70}
 P_SUBROGATION = {"NAF": 0.85, "PARKED": 0.10}
 # Of what the other party owes, the part the company collects (ASSUMED). The other party owes the loss less the
 # insured's own share of fault (FAULT_SHARE below), so the recovery is this times the other party's share
@@ -877,6 +981,9 @@ FAULT_SHARE = {
     "AF_MV": dict(whole=100, p_whole=0.70,
                   split={55: 0.02, 60: 0.18, 65: 0.02, 70: 0.22, 75: 0.16, 80: 0.20, 85: 0.03, 90: 0.16, 95: 0.01}),
     "AF_SV": dict(whole=100, p_whole=1.0, split={100: 1.0}),
+    # a walker who crossed against the light or away from the crosswalk carries part of it more often (ASSUMED)
+    "AF_PED": dict(whole=100, p_whole=0.60,
+                   split={55: 0.03, 60: 0.20, 65: 0.03, 70: 0.22, 75: 0.18, 80: 0.20, 85: 0.02, 90: 0.12}),
     "NAF": dict(whole=0, p_whole=0.80,
                 split={5: 0.02, 10: 0.15, 15: 0.03, 20: 0.22, 25: 0.15, 30: 0.18, 35: 0.03, 40: 0.20, 45: 0.02})}
 # The insured's collision deductible comes back with a subrogation recovery (ANCHORED: 215 ILCS 5/143b: an insurer
@@ -890,7 +997,7 @@ FAULT_SHARE = {
 # days a rental car is kept (RENTAL_DAYS["repair"], drawn for every paid repair, rented car or not). It has none of
 # these losses on those days (truth.off_the_road; ASSUMED which: the ones that happen while it is driven, an animal
 # strike among them; a car at a body shop can still be stolen, vandalized, hit where it stands or caught in a storm)
-OFF_ROAD_PERILS = ("AF_MV", "AF_SV", "NAF", "ANIMAL")
+OFF_ROAD_PERILS = ("AF_MV", "AF_SV", "AF_PED", "NAF", "ANIMAL")
 # How the costs of one crash move together (ASSUMED). Each crash has a severity, a standard normal draw, and each
 # of these draws is correlated with it (a Gaussian copula): the damage to the insured car, the damage to the other
 # car, whether anyone is hurt and how badly, medical payments, whether the car is towed, and the days in a rental
@@ -924,7 +1031,7 @@ CWP = {"PD": 0.05, "BI": 0.14, "UM": 0.14, "MED": 0.05, "COLL": 0.03, "COMP": 0.
 # of closed claims without payment near the 2025 industry figures: about 45% for liability and medical
 # claims and just under 25% for collision and comprehensive (WSJ analysis of insurer filings with the NAIC).
 P_LIABILITY_DENIED = {"PD": 0.45, "BI": 0.12}        # the other driver claims against an insured not at fault
-P_INJURY_NOT_PURSUED = {"AF_MV": 0.55, "AF_SV": 0.08}   # an injury claim is opened but never paid
+P_INJURY_NOT_PURSUED = {"AF_MV": 0.55, "AF_SV": 0.08, "AF_PED": 0.60}   # an injury claim is opened but never paid
 P_FIRST_PARTY_WITHDRAWN = 0.60                       # damage reported, then not pursued (or paid by the other insurer)
 P_COMP_ONLY = 0.29     # vehicles without collision that carry comprehensive (Illinois: 82.6% collision and 87.5%
                        # comprehensive per liability car-year, NAIC Auto Insurance Database 2023)
@@ -962,10 +1069,13 @@ CRASH_TICKET = dict(cited=0.32, convicted=0.50, reported=0.65)
 # following too closely 18%, improper lane changes, passing and turns 27% between cars; too fast for conditions 27% in
 # single-car ones, over-correcting and turning 23%). How many are major, and which, is ASSUMED: drinking behind a good
 # part of single-car crashes, a driver who fled behind some of the others.
-CRASH_TICKET_MAJOR_P = {"AF_MV": 0.10, "AF_SV": 0.35}
+CRASH_TICKET_MAJOR_P = {"AF_MV": 0.10, "AF_SV": 0.35, "AF_PED": 0.12}
 CRASH_TICKET_MINOR_MIX = {"AF_MV": [0.04, 0.02, 0.05, 0.03, 0.28, 0.20, 0.02, 0.36],         # as MINOR_VIOLATIONS
-                          "AF_SV": [0.25, 0.20, 0.03, 0.02, 0.43, 0.00, 0.05, 0.02]}
-CRASH_TICKET_MAJOR_MIX = {"AF_MV": [0.30, 0.20, 0.15, 0.05, 0.30], "AF_SV": [0.55, 0.20, 0.07, 0.08, 0.10]}   # MAJOR_VIOLATIONS
+                          "AF_SV": [0.25, 0.20, 0.03, 0.02, 0.43, 0.00, 0.05, 0.02],
+                          "AF_PED": [0.04, 0.03, 0.08, 0.05, 0.05, 0.00, 0.03, 0.72]}   # (failing to yield, ANCHORED:
+                                            # half of the causes Chicago's police could name in crashes with a walker or cyclist)
+CRASH_TICKET_MAJOR_MIX = {"AF_MV": [0.30, 0.20, 0.15, 0.05, 0.30], "AF_SV": [0.55, 0.20, 0.07, 0.08, 0.10],
+                          "AF_PED": [0.25, 0.25, 0.15, 0.05, 0.30]}   # MAJOR_VIOLATIONS
 # A crash that ends in a DUI is this many times likelier in the hours from 9 PM to 5 AM than the driver's others
 # (ANCHORED: NHTSA's Traffic Safety Facts find drivers in fatal crashes about three times as often alcohol-impaired at
 # night, 6 PM to 6 AM, as by day: 2.8 times in 2021, 3.1 in 2020, 3.5 in 2015; its night is longer than this one)
@@ -1179,6 +1289,7 @@ PAY_PLANS = ["Paid in Full", "Monthly EFT", "Monthly Bill"]
 PERIL_DESCRIPTION = {
     "AF_MV": "Collision with another vehicle - insured at fault",
     "AF_SV": "Single-vehicle collision - insured at fault",
+    "AF_PED": "Pedestrian or bicyclist struck - insured at fault",
     "NAF": "Collision with another vehicle - insured not at fault",
     "PARKED": "Struck while parked or unoccupied",
     "GLASS": "Glass damage", "THEFT_TOTAL": "Theft of vehicle", "THEFT_PARTIAL": "Theft of parts or contents",
