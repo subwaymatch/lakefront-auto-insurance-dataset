@@ -1,6 +1,7 @@
 cause_of_loss,description
 AF_MV,Collision with another vehicle - insured at fault
 AF_SV,Single-vehicle collision - insured at fault
+AF_PED,Pedestrian or bicyclist struck - insured at fault
 NAF,Collision with another vehicle - insured not at fault
 PARKED,Struck while parked or unoccupied
 GLASS,Glass damage

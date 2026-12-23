@@ -1,101 +1,101 @@
 contact_id,contact_method,policy_id,contact_date,purpose
-CM001565802,Email,249214,2022-01-01,Claim Acknowledgment
-CM001565842,Email,256917,2022-01-01,New Business Welcome
-CM001565884,Email,256358,2022-01-01,New Business Welcome
-CM001565921,Email,256966,2022-01-01,New Business Welcome
-CM001565962,Email,256801,2022-01-01,New Business Welcome
-CM001566005,Email,256718,2022-01-01,New Business Welcome
-CM001566049,Email,256250,2022-01-01,New Business Welcome
-CM001566087,Email,256851,2022-01-01,New Business Welcome
-CM001566144,Email,256254,2022-01-01,New Business Welcome
-CM001566191,Email,256725,2022-01-01,New Business Welcome
-CM001566238,Email,256926,2022-01-01,New Business Welcome
-CM001566275,Email,256936,2022-01-01,New Business Welcome
-CM001566316,Email,256875,2022-01-01,New Business Welcome
-CM001566352,Email,256817,2022-01-01,New Business Welcome
-CM001566391,Email,256442,2022-01-01,New Business Welcome
-CM001566434,Email,256821,2022-01-01,New Business Welcome
-CM001566464,Email,256299,2022-01-01,New Business Welcome
-CM001566500,Email,256883,2022-01-01,New Business Welcome
-CM001566544,Email,256509,2022-01-01,New Business Welcome
-CM001566587,Email,256368,2022-01-01,New Business Welcome
-CM001566669,Email,135583,2022-01-02,Claim Acknowledgment
-CM001566754,Email,16058,2022-01-02,Revised Renewal Offer
-CM001566862,Email,256549,2022-01-02,New Business Welcome
-CM001566951,Email,256405,2022-01-02,New Business Welcome
-CM001567038,Email,256428,2022-01-02,New Business Welcome
-CM001567130,Email,256974,2022-01-02,New Business Welcome
-CM001567229,Email,257056,2022-01-02,New Business Welcome
-CM001567323,Email,256508,2022-01-02,New Business Welcome
-CM001567379,Written Letter,236194,2022-01-03,Past Due Notice
-CM001567381,Email,181075,2022-01-03,Renewal Offer
-CM001567386,Written Letter,142360,2022-01-03,Renewal Offer
-CM001567388,Written Letter,216973,2022-01-03,Renewal Offer
-CM001567391,Written Letter,198683,2022-01-03,Renewal Offer
-CM001567394,Email,226108,2022-01-03,Renewal Offer
-CM001567397,Email,215668,2022-01-03,Policy Change Confirmation
-CM001567399,Email,215668,2022-01-03,Revised Renewal Offer
-CM001567402,Written Letter,199094,2022-01-03,Claim Closure Notice
-CM001567403,Written Letter,165322,2022-01-03,Claim Acknowledgment
-CM001567406,Written Letter,165322,2022-01-03,Claim Closure Notice
-CM001567407,Email,227826,2022-01-03,Claim Closure Notice
-CM001567410,Email,187299,2022-01-03,Past Due Notice
-CM001567414,Written Letter,201995,2022-01-03,Claim Acknowledgment
-CM001567417,Written Letter,200268,2022-01-03,Policy Change Confirmation
-CM001567421,Email,244975,2022-01-03,Past Due Notice
-CM001567425,Written Letter,184792,2022-01-03,Notice of Cancellation
-CM001567428,Email,184792,2022-01-03,Returned Payment Notice
-CM001567434,Written Letter,198448,2022-01-03,Renewal Offer
-CM001567438,Written Letter,216889,2022-01-03,Renewal Offer
-CM001567441,Written Letter,225869,2022-01-03,Past Due Notice
-CM001567444,Written Letter,213788,2022-01-03,Claim Acknowledgment
-CM001567448,Written Letter,213788,2022-01-03,Claim Closure Notice
-CM001567454,Email,215514,2022-01-03,Policy Change Confirmation
-CM001567457,Email,215514,2022-01-03,Revised Renewal Offer
-CM001567458,Email,239679,2022-01-03,Claim Acknowledgment
-CM001567463,Email,250524,2022-01-03,Past Due Notice
-CM001567466,Email,226625,2022-01-03,Renewal Offer
-CM001567467,Written Letter,247119,2022-01-03,Notice of Cancellation
-CM001567470,Email,247119,2022-01-03,Returned Payment Notice
-CM001567471,Written Letter,149878,2022-01-03,Renewal Offer
-CM001567475,Written Letter,84937,2022-01-03,Claim Closure Notice
-CM001567480,Phone Call,225809,2022-01-03,Past Due Notice
-CM001567482,Written Letter,225919,2022-01-03,Past Due Notice
-CM001567488,Written Letter,236126,2022-01-03,Notice of Cancellation
-CM001567491,Email,236126,2022-01-03,Returned Payment Notice
-CM001567493,Written Letter,216776,2022-01-03,Claim Acknowledgment
-CM001567495,Written Letter,253686,2022-01-03,Claim Closure Notice
-CM001567498,Written Letter,211413,2022-01-03,Past Due Notice
-CM001567502,Written Letter,230776,2022-01-03,Notice of Cancellation
-CM001567504,Written Letter,236271,2022-01-03,Past Due Notice
-CM001567506,Written Letter,166615,2022-01-03,Policy Change Confirmation
-CM001567507,Email,247951,2022-01-03,Renewal Offer
-CM001567510,Written Letter,211281,2022-01-03,Claim Acknowledgment
-CM001567515,Written Letter,181084,2022-01-03,Renewal Offer
-CM001567519,Email,226786,2022-01-03,Renewal Offer
-CM001567522,Written Letter,207369,2022-01-03,Renewal Offer
-CM001567526,Phone Call,248534,2022-01-03,Claim Acknowledgment
-CM001567529,Written Letter,183278,2022-01-03,Notice of Cancellation
-CM001567534,Written Letter,165276,2022-01-03,Renewal Offer
-CM001567537,Email,252825,2022-01-03,Claim Acknowledgment
-CM001567540,Written Letter,246093,2022-01-03,Notice of Cancellation
-CM001567543,Email,69335,2022-01-03,Renewal Offer
-CM001567546,Written Letter,240245,2022-01-03,Cancellation for Non-Payment
-CM001567548,Email,236866,2022-01-03,Renewal Offer
-CM001567549,Written Letter,174471,2022-01-03,Cancellation for Non-Payment
-CM001567552,Email,193414,2022-01-03,Past Due Notice
-CM001567554,Written Letter,239404,2022-01-03,Notice of Cancellation
-CM001567557,Email,165279,2022-01-03,Renewal Offer
-CM001567560,Written Letter,248096,2022-01-03,Cancellation for Non-Payment
-CM001567564,Email,225922,2022-01-03,Past Due Notice
-CM001567569,Email,199750,2022-01-03,Claim Closure Notice
-CM001567573,Written Letter,223665,2022-01-03,Policy Change Confirmation
-CM001567576,Written Letter,209783,2022-01-03,Notice of Cancellation
-CM001567577,Written Letter,209783,2022-01-03,Returned Payment Notice
-CM001567580,Written Letter,122348,2022-01-03,Renewal Offer
-CM001567583,Email,176399,2022-01-03,Policy Change Confirmation
-CM001567586,Email,237296,2022-01-03,Renewal Offer
-CM001567590,Written Letter,246822,2022-01-03,Notice of Cancellation
-CM001567591,Written Letter,244296,2022-01-03,Cancellation for Non-Payment
-CM001567593,Phone Call,236346,2022-01-03,Past Due Notice
-CM001567597,Written Letter,236912,2022-01-03,Renewal Offer
+CM001554691,Email,247163,2022-01-01,Claim Acknowledgment
+CM001554716,Email,256917,2022-01-01,New Business Welcome
+CM001554753,Email,256358,2022-01-01,New Business Welcome
+CM001554798,Email,256966,2022-01-01,New Business Welcome
+CM001554836,Email,256801,2022-01-01,New Business Welcome
+CM001554883,Email,256718,2022-01-01,New Business Welcome
+CM001554929,Email,256250,2022-01-01,New Business Welcome
+CM001554959,Email,256851,2022-01-01,New Business Welcome
+CM001554990,Email,256254,2022-01-01,New Business Welcome
+CM001555043,Email,256725,2022-01-01,New Business Welcome
+CM001555080,Email,256926,2022-01-01,New Business Welcome
+CM001555124,Email,256936,2022-01-01,New Business Welcome
+CM001555175,Email,256875,2022-01-01,New Business Welcome
+CM001555223,Email,256817,2022-01-01,New Business Welcome
+CM001555262,Email,256442,2022-01-01,New Business Welcome
+CM001555310,Email,256821,2022-01-01,New Business Welcome
+CM001555345,Email,256299,2022-01-01,New Business Welcome
+CM001555381,Email,256883,2022-01-01,New Business Welcome
+CM001555429,Email,256509,2022-01-01,New Business Welcome
+CM001555461,Email,256368,2022-01-01,New Business Welcome
+CM001555534,Email,70559,2022-01-02,Claim Acknowledgment
+CM001555658,Email,236491,2022-01-02,Claim Acknowledgment
+CM001555756,Email,256549,2022-01-02,New Business Welcome
+CM001555873,Email,256405,2022-01-02,New Business Welcome
+CM001555957,Email,256428,2022-01-02,New Business Welcome
+CM001556044,Email,256974,2022-01-02,New Business Welcome
+CM001556143,Email,257056,2022-01-02,New Business Welcome
+CM001556236,Email,256508,2022-01-02,New Business Welcome
+CM001556294,Written Letter,236194,2022-01-03,Past Due Notice
+CM001556295,Email,198290,2022-01-03,Renewal Offer
+CM001556299,Written Letter,135510,2022-01-03,Renewal Offer
+CM001556303,Email,187299,2022-01-03,Past Due Notice
+CM001556305,Email,149642,2022-01-03,Renewal Offer
+CM001556308,Email,244975,2022-01-03,Past Due Notice
+CM001556311,Email,226192,2022-01-03,Renewal Offer
+CM001556315,Written Letter,165229,2022-01-03,Renewal Offer
+CM001556318,Email,198298,2022-01-03,Renewal Offer
+CM001556322,Written Letter,184792,2022-01-03,Notice of Cancellation
+CM001556325,Email,184792,2022-01-03,Returned Payment Notice
+CM001556326,Written Letter,225869,2022-01-03,Past Due Notice
+CM001556328,Written Letter,216827,2022-01-03,Renewal Offer
+CM001556331,Email,250524,2022-01-03,Past Due Notice
+CM001556335,Written Letter,64370,2022-01-03,Policy Change Confirmation
+CM001556336,Written Letter,64370,2022-01-03,Renewal Offer
+CM001556338,Written Letter,247119,2022-01-03,Notice of Cancellation
+CM001556341,Email,247119,2022-01-03,Returned Payment Notice
+CM001556346,Email,157407,2022-01-03,Renewal Offer
+CM001556350,Email,198542,2022-01-03,Renewal Offer
+CM001556354,Written Letter,247770,2022-01-03,Renewal Offer
+CM001556356,Phone Call,97308,2022-01-03,Claim Acknowledgment
+CM001556358,Email,239984,2022-01-03,Claim Acknowledgment
+CM001556361,Phone Call,225809,2022-01-03,Past Due Notice
+CM001556365,Email,225501,2022-01-03,Policy Change Confirmation
+CM001556374,Email,225501,2022-01-03,Revised Renewal Offer
+CM001556379,Written Letter,225919,2022-01-03,Past Due Notice
+CM001556382,Email,239220,2022-01-03,Claim Acknowledgment
+CM001556385,Written Letter,236126,2022-01-03,Notice of Cancellation
+CM001556389,Email,236126,2022-01-03,Returned Payment Notice
+CM001556391,Written Letter,29777,2022-01-03,Renewal Offer
+CM001556393,Written Letter,211413,2022-01-03,Past Due Notice
+CM001556397,Written Letter,230776,2022-01-03,Notice of Cancellation
+CM001556400,Email,177983,2022-01-03,Policy Change Confirmation
+CM001556404,Written Letter,236271,2022-01-03,Past Due Notice
+CM001556412,Written Letter,203906,2022-01-03,Claim Acknowledgment
+CM001556417,Written Letter,149510,2022-01-03,Renewal Offer
+CM001556421,Phone Call,176217,2022-01-03,Claim Closure Notice
+CM001556423,Written Letter,183278,2022-01-03,Notice of Cancellation
+CM001556424,Phone Call,202464,2022-01-03,Claim Acknowledgment
+CM001556426,Email,198546,2022-01-03,Renewal Offer
+CM001556432,Email,198505,2022-01-03,Renewal Offer
+CM001556435,Written Letter,122113,2022-01-03,Renewal Offer
+CM001556437,Written Letter,246093,2022-01-03,Notice of Cancellation
+CM001556439,Email,50476,2022-01-03,Renewal Offer
+CM001556441,Email,197035,2022-01-03,Claim Closure Notice
+CM001556444,Email,246762,2022-01-03,Renewal Offer
+CM001556447,Written Letter,240245,2022-01-03,Cancellation for Non-Payment
+CM001556451,Written Letter,174471,2022-01-03,Cancellation for Non-Payment
+CM001556456,Email,193414,2022-01-03,Past Due Notice
+CM001556462,Written Letter,239404,2022-01-03,Notice of Cancellation
+CM001556464,Written Letter,248096,2022-01-03,Cancellation for Non-Payment
+CM001556467,Email,225922,2022-01-03,Past Due Notice
+CM001556470,Written Letter,209783,2022-01-03,Notice of Cancellation
+CM001556474,Written Letter,209783,2022-01-03,Returned Payment Notice
+CM001556476,Written Letter,181268,2022-01-03,Renewal Offer
+CM001556481,Email,247261,2022-01-03,Renewal Offer
+CM001556482,Written Letter,236426,2022-01-03,Renewal Offer
+CM001556484,Email,149803,2022-01-03,Renewal Offer
+CM001556488,Written Letter,246822,2022-01-03,Notice of Cancellation
+CM001556490,Email,181454,2022-01-03,Renewal Offer
+CM001556492,Email,135832,2022-01-03,Renewal Offer
+CM001556494,Email,216921,2022-01-03,Renewal Offer
+CM001556496,Written Letter,244296,2022-01-03,Cancellation for Non-Payment
+CM001556499,Email,181188,2022-01-03,Renewal Offer
+CM001556504,Phone Call,236346,2022-01-03,Past Due Notice
+CM001556506,Phone Call,216143,2022-01-03,Past Due Notice
+CM001556509,Email,164677,2022-01-03,Claim Closure Notice
+CM001556511,Email,164884,2022-01-03,Renewal Offer
+CM001556514,Email,236073,2022-01-03,Past Due Notice
+CM001556516,Email,207467,2022-01-03,Renewal Offer
+CM001556521,Email,248025,2022-01-03,Renewal Offer

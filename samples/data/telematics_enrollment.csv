@@ -1,101 +1,101 @@
 enrollment_id,policy_id,program,device_type,enrollment_date,participation_discount_pct,end_date,end_reason
-2,179850,Lakefront DriveCheck,Plug-in Device,2018-01-09,5,2024-01-09,Policy Ended
-5,180115,Lakefront DriveCheck,Plug-in Device,2018-01-15,5,2025-01-15,Policy Ended
-6,29388,Lakefront DriveCheck,Plug-in Device,2018-01-18,5,2024-01-18,Policy Ended
-7,121617,Lakefront DriveCheck,Mobile App,2018-01-22,5,2023-02-10,Opted Out
-8,180470,Lakefront DriveCheck,Bluetooth Beacon,2018-01-23,5,2022-01-23,Policy Ended
-9,180682,Lakefront DriveCheck,Mobile App,2018-01-27,5,2026-08-26,Opted Out
-10,121938,Lakefront DriveCheck,Plug-in Device,2018-01-31,5,2023-01-31,Policy Ended
-12,180917,Lakefront DriveCheck,Plug-in Device,2018-02-01,5,2025-12-15,Opted Out
+1,179850,Lakefront DriveCheck,Plug-in Device,2018-01-09,5,2023-11-10,Policy Canceled
+2,180115,Lakefront DriveCheck,Plug-in Device,2018-01-15,5,2025-01-15,Policy Ended
+7,29388,Lakefront DriveCheck,Plug-in Device,2018-01-18,5,2022-10-11,Opted Out
+8,121617,Lakefront DriveCheck,Mobile App,2018-01-22,5,2024-03-29,Opted Out
+10,180470,Lakefront DriveCheck,Bluetooth Beacon,2018-01-23,5,2022-01-23,Policy Ended
+11,180682,Lakefront DriveCheck,Mobile App,2018-01-27,5,2024-07-05,Policy Canceled
+13,121938,Lakefront DriveCheck,Plug-in Device,2018-01-31,5,2023-01-31,Policy Ended
+14,180917,Lakefront DriveCheck,Plug-in Device,2018-02-01,5,,
 15,180920,Lakefront DriveCheck,Mobile App,2018-02-01,5,2023-02-01,Policy Ended
-16,164704,Lakefront DriveCheck,Mobile App,2018-02-04,5,2023-02-04,Policy Ended
-18,109220,Lakefront DriveCheck,Plug-in Device,2018-02-07,5,2022-02-07,Policy Ended
-20,149642,Lakefront DriveCheck,Mobile App,2018-02-07,5,2023-02-07,Policy Ended
+16,164704,Lakefront DriveCheck,Mobile App,2018-02-04,5,2022-10-08,Opted Out
+17,109220,Lakefront DriveCheck,Plug-in Device,2018-02-07,5,,
+18,149642,Lakefront DriveCheck,Mobile App,2018-02-07,5,2023-02-07,Policy Ended
 21,164932,Lakefront DriveCheck,Mobile App,2018-02-09,5,,
-24,165445,Lakefront DriveCheck,Plug-in Device,2018-02-19,5,2022-02-17,Opted Out
-26,109755,Lakefront DriveCheck,Plug-in Device,2018-02-23,5,2025-02-23,Policy Ended
-27,182013,Lakefront DriveCheck,Plug-in Device,2018-02-26,5,2025-05-07,Policy Canceled
-28,75472,Lakefront DriveCheck,Plug-in Device,2018-03-02,5,2024-04-16,Opted Out
-29,182391,Lakefront DriveCheck,Mobile App,2018-03-06,5,,
-31,16708,Lakefront DriveCheck,Plug-in Device,2018-03-08,5,,
-35,150956,Lakefront DriveCheck,Bluetooth Beacon,2018-03-10,5,2022-05-01,Policy Canceled
-36,136683,Lakefront DriveCheck,Bluetooth Beacon,2018-03-11,5,2024-03-11,Policy Ended
-38,86673,Lakefront DriveCheck,Bluetooth Beacon,2018-03-14,5,,
-39,182778,Lakefront DriveCheck,Plug-in Device,2018-03-15,5,2022-12-17,Opted Out
-41,182864,Lakefront DriveCheck,Bluetooth Beacon,2018-03-17,5,2022-03-17,Policy Ended
-42,151285,Lakefront DriveCheck,Plug-in Device,2018-03-18,5,,
-43,75966,Lakefront DriveCheck,Plug-in Device,2018-03-19,5,,
-44,123602,Lakefront DriveCheck,Mobile App,2018-03-19,5,2023-02-01,Opted Out
-46,183395,Lakefront DriveCheck,Bluetooth Beacon,2018-03-28,5,2022-01-30,Opted Out
-48,183460,Lakefront DriveCheck,Mobile App,2018-03-30,5,2022-02-01,Opted Out
-50,23843,Lakefront DriveCheck,Bluetooth Beacon,2018-04-01,5,,
-85,183670,Lakefront DriveCheck,Mobile App,2018-04-03,5,2022-06-30,Policy Canceled
-157,137732,Lakefront DriveCheck,Plug-in Device,2018-04-07,5,2024-07-18,Opted Out
-173,66087,Lakefront DriveCheck,Mobile App,2018-04-08,5,2025-05-31,Opted Out
-186,167624,Lakefront DriveCheck,Mobile App,2018-04-09,5,2023-07-30,Policy Canceled
-248,99152,Lakefront DriveCheck,Mobile App,2018-04-13,5,,
-259,76734,Lakefront DriveCheck,Mobile App,2018-04-14,5,,
-405,47713,Lakefront DriveCheck,Bluetooth Beacon,2018-04-23,5,2022-05-07,Opted Out
-433,11566,Lakefront DriveCheck,Mobile App,2018-04-24,5,,
-448,111879,Lakefront DriveCheck,Plug-in Device,2018-04-25,5,2025-04-25,Policy Ended
-468,152829,Lakefront DriveCheck,Plug-in Device,2018-04-26,5,2024-04-26,Policy Ended
-484,168410,Lakefront DriveCheck,Mobile App,2018-04-26,5,2023-04-26,Policy Ended
-516,184835,Lakefront DriveCheck,Bluetooth Beacon,2018-04-28,5,2025-04-28,Policy Ended
-577,77203,Lakefront DriveCheck,Mobile App,2018-05-01,5,2023-05-26,Policy Canceled
-599,47940,Lakefront DriveCheck,Mobile App,2018-05-02,5,,
-617,125170,Lakefront DriveCheck,Plug-in Device,2018-05-03,5,,
-632,31615,Lakefront DriveCheck,Plug-in Device,2018-05-04,5,2022-12-09,Opted Out
-731,168954,Lakefront DriveCheck,Plug-in Device,2018-05-10,5,2022-08-20,Opted Out
-751,39586,Lakefront DriveCheck,Bluetooth Beacon,2018-05-11,5,,
-775,39600,Lakefront DriveCheck,Plug-in Device,2018-05-12,5,,
-790,153509,Lakefront DriveCheck,Plug-in Device,2018-05-13,5,2025-09-21,Policy Canceled
-848,139139,Lakefront DriveCheck,Plug-in Device,2018-05-16,5,2025-05-06,Opted Out
-870,112685,Lakefront DriveCheck,Plug-in Device,2018-05-17,5,,
-942,185905,Lakefront DriveCheck,Plug-in Device,2018-05-21,5,,
-961,100408,Lakefront DriveCheck,Plug-in Device,2018-05-22,5,,
-986,48431,Lakefront DriveCheck,Plug-in Device,2018-05-24,5,,
-992,153992,Lakefront DriveCheck,Mobile App,2018-05-24,5,2022-12-03,Policy Canceled
-999,169596,Lakefront DriveCheck,Plug-in Device,2018-05-24,5,2024-05-24,Policy Ended
-1106,100688,Lakefront DriveCheck,Plug-in Device,2018-05-30,5,2023-04-30,Policy Canceled
-1168,89164,Lakefront DriveCheck,Mobile App,2018-06-02,5,,
-1302,186855,Lakefront DriveCheck,Plug-in Device,2018-06-10,5,2023-06-10,Policy Ended
-1542,68186,Lakefront DriveCheck,Plug-in Device,2018-06-24,5,2023-06-24,Policy Ended
-1562,187591,Lakefront DriveCheck,Mobile App,2018-06-25,5,2022-06-25,Policy Ended
-1778,90151,Lakefront DriveCheck,Mobile App,2018-07-05,5,,
-1835,188162,Lakefront DriveCheck,Plug-in Device,2018-07-08,5,2023-07-08,Policy Ended
-1853,12749,Lakefront DriveCheck,Bluetooth Beacon,2018-07-09,5,,
-1861,171547,Lakefront DriveCheck,Plug-in Device,2018-07-09,5,2022-09-28,Opted Out
-1865,179875,Lakefront DriveCheck,Plug-in Device,2018-07-09,5,2022-01-12,Opted Out
-1876,188257,Lakefront DriveCheck,Plug-in Device,2018-07-10,5,2026-01-10,Policy Ended
-1907,37006,Lakefront DriveCheck,Plug-in Device,2018-07-13,5,2022-10-25,Opted Out
-1915,96215,Lakefront DriveCheck,Mobile App,2018-07-13,5,,
-1930,171748,Lakefront DriveCheck,Plug-in Device,2018-07-14,5,,
-1946,90441,Lakefront DriveCheck,Mobile App,2018-07-15,5,2025-08-26,Opted Out
-1986,171913,Lakefront DriveCheck,Plug-in Device,2018-07-17,5,,
-2047,114951,Lakefront DriveCheck,Mobile App,2018-07-20,5,2023-03-04,Opted Out
-2058,172050,Lakefront DriveCheck,Plug-in Device,2018-07-20,5,2023-07-20,Policy Ended
-2070,180390,Lakefront DriveCheck,Plug-in Device,2018-07-21,5,2024-04-13,Policy Canceled
-2104,156454,Lakefront DriveCheck,Mobile App,2018-07-23,5,,
-2111,180478,Lakefront DriveCheck,Plug-in Device,2018-07-23,5,2024-02-27,Opted Out
-2125,180517,Lakefront DriveCheck,Bluetooth Beacon,2018-07-23,5,2026-01-23,Policy Ended
-2129,102531,Lakefront DriveCheck,Mobile App,2018-07-24,5,2026-08-31,Opted Out
-2137,188960,Lakefront DriveCheck,Plug-in Device,2018-07-24,5,2023-12-16,Opted Out
-2155,90779,Lakefront DriveCheck,Bluetooth Beacon,2018-07-25,5,2022-01-30,Opted Out
-2167,102588,Lakefront DriveCheck,Mobile App,2018-07-26,5,,
-2180,156560,Lakefront DriveCheck,Plug-in Device,2018-07-26,5,,
-2186,90836,Lakefront DriveCheck,Bluetooth Beacon,2018-07-27,5,2023-06-12,Opted Out
-2199,149215,Lakefront DriveCheck,Plug-in Device,2018-07-27,5,2026-03-07,Opted Out
-2210,128217,Lakefront DriveCheck,Mobile App,2018-07-28,5,,
-2279,13125,Lakefront DriveCheck,Plug-in Device,2018-08-01,5,,
-2283,115421,Lakefront DriveCheck,Plug-in Device,2018-08-01,5,2025-10-02,Policy Canceled
-2286,142073,Lakefront DriveCheck,Mobile App,2018-08-01,5,2024-01-07,Opted Out
-2294,189341,Lakefront DriveCheck,Mobile App,2018-08-01,5,2023-07-06,Opted Out
-2300,142126,Lakefront DriveCheck,Plug-in Device,2018-08-02,5,2025-09-05,Opted Out
-2314,149485,Lakefront DriveCheck,Mobile App,2018-08-03,5,2022-09-22,Policy Canceled
-2324,64346,Lakefront DriveCheck,Mobile App,2018-08-04,5,2025-05-29,Policy Canceled
-2334,156953,Lakefront DriveCheck,Plug-in Device,2018-08-04,5,2022-08-04,Policy Ended
-2362,33526,Lakefront DriveCheck,Mobile App,2018-08-06,5,2023-02-06,Policy Ended
-2371,96947,Lakefront DriveCheck,Plug-in Device,2018-08-06,5,,
-2408,128612,Lakefront DriveCheck,Mobile App,2018-08-08,5,2023-02-22,Opted Out
-2428,26256,Lakefront DriveCheck,Bluetooth Beacon,2018-08-09,5,2022-10-05,Opted Out
-2464,165035,Lakefront DriveCheck,Mobile App,2018-08-11,5,,
+22,165445,Lakefront DriveCheck,Plug-in Device,2018-02-19,5,,
+23,109755,Lakefront DriveCheck,Plug-in Device,2018-02-23,5,2024-11-20,Policy Canceled
+24,182013,Lakefront DriveCheck,Plug-in Device,2018-02-26,5,,
+27,75472,Lakefront DriveCheck,Plug-in Device,2018-03-02,5,2024-06-02,Opted Out
+28,182391,Lakefront DriveCheck,Mobile App,2018-03-06,5,,
+30,16708,Lakefront DriveCheck,Plug-in Device,2018-03-08,5,,
+31,150956,Lakefront DriveCheck,Bluetooth Beacon,2018-03-10,5,2024-05-23,Opted Out
+32,136683,Lakefront DriveCheck,Bluetooth Beacon,2018-03-11,5,2025-05-30,Policy Canceled
+34,86673,Lakefront DriveCheck,Bluetooth Beacon,2018-03-14,5,2024-12-17,Opted Out
+35,182778,Lakefront DriveCheck,Plug-in Device,2018-03-15,5,2024-10-29,Opted Out
+37,182864,Lakefront DriveCheck,Bluetooth Beacon,2018-03-17,5,2022-03-17,Policy Ended
+39,151285,Lakefront DriveCheck,Plug-in Device,2018-03-18,5,2022-10-08,Opted Out
+40,75966,Lakefront DriveCheck,Plug-in Device,2018-03-19,5,,
+42,123602,Lakefront DriveCheck,Mobile App,2018-03-19,5,,
+44,183395,Lakefront DriveCheck,Bluetooth Beacon,2018-03-28,5,2023-03-28,Policy Ended
+46,183460,Lakefront DriveCheck,Mobile App,2018-03-30,5,2022-01-12,Opted Out
+47,23843,Lakefront DriveCheck,Bluetooth Beacon,2018-04-01,5,2022-12-25,Opted Out
+71,183670,Lakefront DriveCheck,Mobile App,2018-04-03,5,2022-09-25,Policy Canceled
+143,137732,Lakefront DriveCheck,Plug-in Device,2018-04-07,5,2023-02-07,Opted Out
+162,66087,Lakefront DriveCheck,Mobile App,2018-04-08,5,2022-11-09,Opted Out
+181,167624,Lakefront DriveCheck,Mobile App,2018-04-09,5,2022-10-27,Policy Canceled
+254,99152,Lakefront DriveCheck,Mobile App,2018-04-13,5,2023-12-01,Opted Out
+268,76734,Lakefront DriveCheck,Mobile App,2018-04-14,5,,
+419,47713,Lakefront DriveCheck,Bluetooth Beacon,2018-04-23,5,2023-06-16,Policy Canceled
+445,11566,Lakefront DriveCheck,Mobile App,2018-04-24,5,2023-05-19,Opted Out
+460,111879,Lakefront DriveCheck,Plug-in Device,2018-04-25,5,2023-10-09,Opted Out
+477,152829,Lakefront DriveCheck,Plug-in Device,2018-04-26,5,2023-12-08,Policy Canceled
+482,168410,Lakefront DriveCheck,Mobile App,2018-04-26,5,2023-04-26,Policy Ended
+508,184835,Lakefront DriveCheck,Bluetooth Beacon,2018-04-28,5,2024-04-28,Policy Ended
+564,77203,Lakefront DriveCheck,Mobile App,2018-05-01,5,,
+581,47940,Lakefront DriveCheck,Mobile App,2018-05-02,5,2025-09-24,Policy Canceled
+602,125170,Lakefront DriveCheck,Plug-in Device,2018-05-03,5,2025-04-21,Opted Out
+618,31615,Lakefront DriveCheck,Plug-in Device,2018-05-04,5,,
+713,168954,Lakefront DriveCheck,Plug-in Device,2018-05-10,5,2023-05-10,Policy Ended
+732,39586,Lakefront DriveCheck,Bluetooth Beacon,2018-05-11,5,,
+752,39600,Lakefront DriveCheck,Plug-in Device,2018-05-12,5,,
+765,153509,Lakefront DriveCheck,Plug-in Device,2018-05-13,5,2023-06-25,Opted Out
+830,139139,Lakefront DriveCheck,Plug-in Device,2018-05-16,5,,
+853,112685,Lakefront DriveCheck,Plug-in Device,2018-05-17,5,2024-08-31,Opted Out
+922,185905,Lakefront DriveCheck,Plug-in Device,2018-05-21,5,2024-11-10,Opted Out
+938,100408,Lakefront DriveCheck,Plug-in Device,2018-05-22,5,,
+980,48431,Lakefront DriveCheck,Plug-in Device,2018-05-24,5,,
+987,153992,Lakefront DriveCheck,Mobile App,2018-05-24,5,,
+996,169596,Lakefront DriveCheck,Plug-in Device,2018-05-24,5,2024-05-24,Policy Ended
+1113,100688,Lakefront DriveCheck,Plug-in Device,2018-05-30,5,,
+1175,89164,Lakefront DriveCheck,Mobile App,2018-06-02,5,,
+1308,186855,Lakefront DriveCheck,Plug-in Device,2018-06-10,5,,
+1565,68186,Lakefront DriveCheck,Plug-in Device,2018-06-24,5,2023-06-24,Policy Ended
+1584,187591,Lakefront DriveCheck,Mobile App,2018-06-25,5,2024-09-17,Opted Out
+1799,90151,Lakefront DriveCheck,Mobile App,2018-07-05,5,,
+1855,188162,Lakefront DriveCheck,Plug-in Device,2018-07-08,5,2023-07-08,Policy Ended
+1877,12749,Lakefront DriveCheck,Bluetooth Beacon,2018-07-09,5,2024-07-09,Policy Ended
+1879,171547,Lakefront DriveCheck,Plug-in Device,2018-07-09,5,2024-05-27,Opted Out
+1884,179875,Lakefront DriveCheck,Plug-in Device,2018-07-09,5,2024-01-09,Policy Ended
+1894,188257,Lakefront DriveCheck,Plug-in Device,2018-07-10,5,2026-01-10,Policy Ended
+1950,37006,Lakefront DriveCheck,Plug-in Device,2018-07-13,5,2022-02-07,Policy Canceled
+1960,96215,Lakefront DriveCheck,Mobile App,2018-07-13,5,,
+1980,171748,Lakefront DriveCheck,Plug-in Device,2018-07-14,5,,
+1997,90441,Lakefront DriveCheck,Mobile App,2018-07-15,5,2023-01-17,Opted Out
+2040,171913,Lakefront DriveCheck,Plug-in Device,2018-07-17,5,,
+2087,114951,Lakefront DriveCheck,Mobile App,2018-07-20,5,2023-07-20,Policy Ended
+2097,172050,Lakefront DriveCheck,Plug-in Device,2018-07-20,5,2023-07-20,Policy Ended
+2110,180390,Lakefront DriveCheck,Plug-in Device,2018-07-21,5,2023-01-30,Opted Out
+2157,156454,Lakefront DriveCheck,Mobile App,2018-07-23,5,,
+2168,180478,Lakefront DriveCheck,Plug-in Device,2018-07-23,5,2023-08-10,Opted Out
+2175,180517,Lakefront DriveCheck,Bluetooth Beacon,2018-07-23,5,2026-01-23,Policy Ended
+2186,102531,Lakefront DriveCheck,Mobile App,2018-07-24,5,2024-07-11,Policy Canceled
+2194,188960,Lakefront DriveCheck,Plug-in Device,2018-07-24,5,,
+2210,90779,Lakefront DriveCheck,Bluetooth Beacon,2018-07-25,5,,
+2222,102588,Lakefront DriveCheck,Mobile App,2018-07-26,5,2023-11-21,Opted Out
+2234,156560,Lakefront DriveCheck,Plug-in Device,2018-07-26,5,2026-01-19,Opted Out
+2247,90836,Lakefront DriveCheck,Bluetooth Beacon,2018-07-27,5,,
+2253,149215,Lakefront DriveCheck,Plug-in Device,2018-07-27,5,,
+2267,128217,Lakefront DriveCheck,Mobile App,2018-07-28,5,,
+2324,13125,Lakefront DriveCheck,Plug-in Device,2018-08-01,5,,
+2328,115421,Lakefront DriveCheck,Plug-in Device,2018-08-01,5,2024-04-03,Opted Out
+2330,142073,Lakefront DriveCheck,Mobile App,2018-08-01,5,2022-06-01,Opted Out
+2340,189341,Lakefront DriveCheck,Mobile App,2018-08-01,5,,
+2357,142126,Lakefront DriveCheck,Plug-in Device,2018-08-02,5,2022-03-18,Opted Out
+2377,149485,Lakefront DriveCheck,Mobile App,2018-08-03,5,,
+2391,64346,Lakefront DriveCheck,Mobile App,2018-08-04,5,,
+2404,156953,Lakefront DriveCheck,Plug-in Device,2018-08-04,5,2022-08-04,Policy Ended
+2426,33526,Lakefront DriveCheck,Mobile App,2018-08-06,5,,
+2438,96947,Lakefront DriveCheck,Plug-in Device,2018-08-06,5,,
+2474,128612,Lakefront DriveCheck,Mobile App,2018-08-08,5,2023-08-08,Policy Ended
+2494,26256,Lakefront DriveCheck,Bluetooth Beacon,2018-08-09,5,,
+2534,165035,Lakefront DriveCheck,Mobile App,2018-08-11,5,,
