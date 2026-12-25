@@ -140,6 +140,14 @@ def fetch_calendar_sources(cache: Path) -> None:
              where="first_crash_type in('PEDESTRIAN','PEDALCYCLIST') AND crash_date >= '2021-01-01T00:00:00' "
                    "AND crash_date < '2026-01-01T00:00:00'", group="dow,hour", order="dow,hour",
              limit="1000"), cache / "chi_pedestrian_crashes_by_weekday_hour.csv")
+    # what the police say each driver did, and in what state they were, by sex and age; and the impaired by weekday (0 = Sunday)
+    drivers = "person_type='DRIVER' AND crash_date >= '2021-01-01T00:00:00' AND crash_date < '2026-01-01T00:00:00'"
+    for what in ("driver_action", "physical_condition"):
+        get(soql(PEOPLE, "csv", select=f"{what},sex,age,count(*) as n", where=drivers, group=f"{what},sex,age",
+                 order=f"{what},sex,age", limit="100000"), cache / f"chi_{what}_by_driver.csv")
+    get(soql(PEOPLE, "csv", select="date_extract_dow(crash_date) as dow,physical_condition,count(*) as n", where=drivers,
+             group="dow,physical_condition", order="dow,physical_condition", limit="10000"),
+        cache / "chi_physical_condition_by_weekday.csv")
 
 
 def main() -> None:

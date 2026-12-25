@@ -8,14 +8,40 @@ one of v1.1.13 on 29 November, one of v1.1.14 on 30 November, one of v1.1.15 on 
 and v1.1.17 on 2 December, one of v1.1.18 on 4 December, one of v1.1.19 on 5 December, one of `main` at
 `a43648e` (after the fixes for that audit) the same day, one of `main` at `cdb508f` on 6 December, one of
 `main` at `f737a00` on 13 December, one of `main` at `4920d6b` on 18 December, with a case-study readiness
-review of the same release that day, one of `main` at `b189d01` on 22 December, and one of `main` at
-`d79ee54` on 23 December. The newest is answered first, then the audit of `b189d01`, the case-study review
-and the audit of `4920d6b`, then the earlier ones in reverse order: the audits of `f737a00`, `cdb508f`,
-`a43648e`, v1.1.19, v1.1.18, v1.1.17, v1.1.16, v1.1.15, v1.1.14, v1.1.13, v1.1.12, v1.1.11, v1.1.10, v1.1.9,
-v1.1.8 and v1.1.7, the follow-up checks, the two audits, the 20 November audit at commit `03c2634` and the
+review of the same release that day, one of `main` at `b189d01` on 22 December, one of `main` at
+`d79ee54` on 23 December, and one of `main` at `d5fdc35` on 25 December. The newest is answered first, then
+the audits of `d79ee54` and `b189d01`, the case-study review and the audit of `4920d6b`, then the earlier
+ones in reverse order: the audits of `f737a00`, `cdb508f`, `a43648e`, v1.1.19, v1.1.18, v1.1.17, v1.1.16,
+v1.1.15, v1.1.14, v1.1.13, v1.1.12, v1.1.11, v1.1.10, v1.1.9, v1.1.8 and v1.1.7, the follow-up checks, the two audits, the 20 November audit at commit `03c2634` and the
 third review at `9fe6062`; the first two follow. Each finding is answered: **confirmed and fixed**,
 **already addressed**, **not adopted** (a suggestion outside this dataset's scope, now listed in
 [limitations.md](limitations.md)), or **agreed, already documented**.
+
+## Audit of d5fdc35 (25 December 2026)
+
+An audit of `main` at `d5fdc35` (after PR #43; report in [realism-audit-d5fdc35.md](realism-audit-d5fdc35.md)) rebuilt
+the default run, verified its hash, and compared how the parts of a claim, a driver's record and an account fit together
+with Chicago's crash records, FBI arrest tables, NHTSA's roadside observations, and Illinois' statutes and claim rules.
+It reported seven findings, all **confirmed and fixed**. Rebuilding the seeds turned up two latent generator faults and
+two validator checks that sound books can fail (8 to 11), fixed too.
+
+"After" figures are from the default run after these changes (content hash `947608e5031080fb`) and seed 101
+(`0836a73957aa3020`). Both, and seeds 7, 11, 23 and 42, pass all 482 checks with zero warnings, every calibration band
+included. `tests/test_audit_d5fdc35.py` tests every fix, with a negative control for each of the validator's new checks.
+
+| # | Finding | What it changes | Before (default; seed 101) | After (default; seed 101) |
+|---|---|---|---|---|
+| 1 | A hard crash is not hard on everyone | Tows, injuries and repairs follow one severity more closely; a police report is likelier after a tow or an injury | Injury paid in the end after a tow 32.7% / 30.6%, without one 17.0% / 17.5%; police report 70.9% and 67.1% / 71.1% and 68.4% | 38.9% / 34.8% and 15.9% / 14.0%; 83.5% and 59.4% / 83.2% and 59.6% |
+| 2 | People are hurt at noon as often as at midnight | Crashes that hurt someone come later in the day | Injury paid at night 27.2% / 27.2%, by day 27.4% / 26.9% | 36.4% / 37.4% and 27.5% / 24.7% |
+| 3 | Convictions fit anybody | Offenses by sex and age from the city's crash records; DUIs by age, sex and weekday | DUIs: men 59.3% / 61.1%, Friday to Sunday 47.9% / 43.8%; speeding 47.0% / 46.9% of tickets from 65 | 66.5% / 66.9%, 54.4% / 57.5%; 35.0% / 35.5% |
+| 4 | The old use the phone at the wheel | Phone use and night driving by age and sex, at the same average | 2.35 / 2.33 minutes per 100 miles from 75, 1.95 / 1.94 at 35 to 49 | 0.47 / 0.48 and 2.42 / 2.34 |
+| 5 | Nobody watches the two-year deadline | A quarter of suits wait for the last months; unsued claims settle before it | 3 of 254 / 1 of 228 suits in the last six months; 42 / 52 unsued claims paid after it | 58 of 262 / 67 of 252; none first settled after it |
+| 6 | No one explains a delay | A letter after 40 days, as Illinois requires | None | 1,656 / 1,628 |
+| 7 | Every refund is a check | Refunds go to the card or account that paid | 100% / 100% checks | 44.7% / 44.5% checks, 36.0% / 35.8% card, 19.4% / 19.7% account |
+| 8 | A renewal is written with a discount the company had not heard of (latent) | The multi-policy discount comes from the company's books, as the rest of the renewal does | One renewal of a 3,000-policy test book: offered at $1,652.80, written at $1,521.75 | Written at $1,652.80 |
+| 9 | A conviction counts in the premium and is missing from the record (latent) | `driver_incident` holds what a late re-rating read | One driver of an interim default build | None |
+| 10 | A check mistakes a customer's own cancellation for a lost car's | It leaves out cancellations processed before the loss was known | One policy of an interim default build | Passes on all six |
+| 11 | A check mistakes a shared limit for a lawyer ignored | It allows a reserve cut that only gives way to the accident's limit | One reserve of an interim default build | Passes on all six |
 
 ## Audit of d79ee54 (23 December 2026)
 

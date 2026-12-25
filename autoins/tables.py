@@ -239,7 +239,11 @@ def build(cfg: C.Config, ref, pop, res, dev) -> tuple[dict, dict]:
     # a violation, or a loss with a previous insurer, reaches the insurer only through a report it orders (a driving
     # record, a prior-carrier claims report) while the driver is insured here
     ordered = records.source.isin(["Motor Vehicle Record", "Prior Carrier Report"]).to_numpy()
-    records = records[~ordered | (records.known.to_numpy() <= drv_end[records.drv.to_numpy()])]
+    # (or on the day a row of theirs was rated again after that, back to a loss reported late: what they did before they left)
+    rated_last = drv_end.copy()
+    np.maximum.at(rated_last, rows.drv.to_numpy(), rows.rated_on.to_numpy())
+    who, known = records.drv.to_numpy(), records.known.to_numpy()
+    records = records[~ordered | (known <= drv_end[who]) | ((known <= rated_last[who]) & (records.day.to_numpy() <= drv_end[who]))]
     records = records.sort_values(["day", "drv"], kind="stable").reset_index(drop=True)
     T["driver_incident"] = pd.DataFrame({
         "incident_id": np.arange(1, len(records) + 1), "driver_id": records.drv + 1, "incident_date": D(records.day),
@@ -436,7 +440,7 @@ def build(cfg: C.Config, ref, pop, res, dev) -> tuple[dict, dict]:
     cd_ = claims.drv.to_numpy()
     next_day_death = crash & (cd_ >= 0) & (died[np.maximum(cd_, 0)] == claims.day.to_numpy() + 1)
     police = claims.police_report.to_numpy().astype(bool) | next_day_death
-    loss_times = _loss_times(cfg, cal, claims, drv, inc[inc.description == "DUI"])
+    loss_times = _loss_times(cfg, cal, claims, drv, inc[inc.description == "DUI"], worst_injury(claims, feats))
     T["claim"] = pd.DataFrame({
         "claim_id": claims.claim_id, "policy_id": polno(claims.pol), "policy_term_id": claims.term + 1,
         "exposure_id": claims.row + 1, "involved_driver_id": claimant, "insured_vehicle_id": claims.veh + 1,
@@ -498,7 +502,7 @@ def build(cfg: C.Config, ref, pop, res, dev) -> tuple[dict, dict]:
         inv, rec, notices, owed, crumbs = billing.build(cfg, cal, pol, terms, ledger)
     T["billing_invoice"], T["billing_receipt"] = _billing_tables(inv, rec, terms, D, polno)
     T["customer_contact"] = _communications(cfg, cal, pol, terms, rows, claims, cg, known_veh, of, notices, D, polno, ledger,
-                                            unclaimed, transfers=getattr(res, "transfers", None))
+                                            unclaimed, transfers=getattr(res, "transfers", None), delays=claim_delays(cal, claims, feats))
 
     # ---- answer key ---------------------------------------------------------------------------------
     exp_cols = [f"exp_{c}" for c in C.COVERAGES]
@@ -608,11 +612,19 @@ def with_excluded(pop) -> tuple[pd.DataFrame, pd.DataFrame, np.ndarray]:
     return both, pd.concat([inc, xi[inc.columns]], ignore_index=True), np.arange(len(both)) >= n
 
 
-def _loss_times(cfg, cal, claims: pd.DataFrame, drv: pd.DataFrame, dui: pd.DataFrame) -> np.ndarray:
+def worst_injury(claims: pd.DataFrame, feats: pd.DataFrame) -> np.ndarray:
+    """What each loss did to people, for Calendar.loss_hour: 0 no one hurt, 1 someone, 2 a fracture or worse. A claim for an
+    injury with no damages (one never pursued) hurt no one that is known of."""
+    f = feats[feats.cvg.isin(["BI", "UM", "MED"]).to_numpy() & (feats.gross.to_numpy() > 0)]
+    level = np.where(f.injury_type.isin(["Fracture", "Head or Spinal Injury", "Fatality"]), 2, 1)
+    return pd.Series(level, index=f.claim_id.to_numpy()).groupby(level=0).max().reindex(claims.claim_id).fillna(0).to_numpy().astype(np.int64)
+
+
+def _loss_times(cfg, cal, claims: pd.DataFrame, drv: pd.DataFrame, dui: pd.DataFrame, hurt=None) -> np.ndarray:
     """Time of day of each loss as the insured reported it (HH:MM). The hour follows the peril's profile for
     that weekday (crashes and thefts from Chicago's records, refdata._hour_profiles) and, for a crash, the sex and age
     of the driver (the young crash late at night more, the old less: Calendar.loss_hour) and whether it ended in a DUI
-    (`dui`: the drivers' DUI convictions, dated the day of the offense); the minute bunches on the
+    (`dui`: the drivers' DUI convictions, dated the day of the offense) or hurt someone (`hurt`: worst_injury); the minute bunches on the
     hour and the half hour, as reported times do. A catastrophe claim's falls in its storm's hours. A descriptive
     attribute: nothing else depends on it."""
     R = stream(cfg.seed, "loss time")
@@ -626,7 +638,7 @@ def _loss_times(cfg, cal, claims: pd.DataFrame, drv: pd.DataFrame, dui: pd.DataF
         & pd.MultiIndex.from_arrays([who, day]).isin(pd.MultiIndex.from_arrays([dui.drv, dui.day]))
     for g in np.unique(group):
         m = group == g
-        hour[m] = cal.loss_hour(g, day[m], u[m], driver[m], drunk[m])
+        hour[m] = cal.loss_hour(g, day[m], u[m], driver[m], drunk[m], 0 if hurt is None else hurt[m])
     heaps = list(C.LOSS_MINUTE_HEAPING)
     p = np.array(list(C.LOSS_MINUTE_HEAPING.values()))
     k = R.choice(len(heaps) + 1, n, p=np.r_[p, 1 - p.sum()])
@@ -970,14 +982,29 @@ def _transactions(cfg, cal, policies, agencies, terms, rows, veh, D, polno, sett
     return table, tx[["term", "kind", "day", "processed", "amount", "lapse"]]
 
 
+def claim_delays(cal, claims: pd.DataFrame, feats: pd.DataFrame) -> pd.DataFrame:
+    """The letters that explain a delay: when a claim for damage to the insured's own car is unresolved more than
+    config.DELAY_LETTER_DAYS days after it was reported, the company tells the insured why, in writing (50 Ill. Adm. Code
+    919.80(b)(2)), on the first business day after. Unresolved: the feature was set up by then, is still open, and nothing has
+    been paid on it. One letter a claim. The same rule's letter to another party whose property the insured damaged, after
+    60 days, goes to someone who is no customer (docs/limitations.md). Returns (pol, day)."""
+    f = feats[feats.cvg.isin(["COLL", "COMP", "UMPD"]).to_numpy()]
+    at = pd.Index(claims.claim_id).get_indexer(f.claim_id)
+    day = cal.next_business(claims.report_day.to_numpy()[at] + C.DELAY_LETTER_DAYS + 1)
+    paid = f.paid_day.to_numpy()
+    waiting = (f.open_day.to_numpy() < day) & (f.close_day.to_numpy() > day) & ((paid == NO_DAY) | (paid > day)) & (day <= cal.valuation_day)
+    return pd.DataFrame(dict(pol=claims.pol.to_numpy()[at], day=day, claim=f.claim_id.to_numpy()))[waiting].drop_duplicates("claim")[["pol", "day"]]
+
+
 def _communications(cfg, cal, pol, terms, rows, claims, cg, veh, offers, notices, D, polno, ledger=None, unclaimed=None,
-                    transfers=None) -> pd.DataFrame:
+                    transfers=None, delays=None) -> pd.DataFrame:
     """Customer contacts tied to real events in the data (welcome kits, renewals, billing, claims). `notices` are
     the notices billing sent (billing._notices: term, day, purpose); `ledger` the premium transactions as booked
     (term, kind, day, processed): a change is confirmed, and a cancellation, when it is booked. `unclaimed`: the
     notices to insureds whose claim cheque is about to be reported as unclaimed property (payments.details: claim_id,
     day). `transfers`: the policies the pre-renewal review moved to another of the group's companies (simulate.
-    _renewal_review: pol, day), each told in a notice of transfer on its review day."""
+    _renewal_review: pol, day), each told in a notice of transfer on its review day. `delays`: the claims whose delay
+    is explained in writing (claim_delays: pol, day)."""
     # each draw is keyed to its policy, or to the contact itself (purpose, policy, day: refdata.keyed), so a contact
     # added later (a notice for a later bill, say) leaves how the others were made as it was
     key = lambda name, *k: refdata.keyed(cfg.seed, "communications:" + name, *k)
@@ -1038,6 +1065,8 @@ def _communications(cfg, cal, pol, terms, rows, claims, cg, veh, offers, notices
     add(claims.pol, claims.report_day, "Claim Acknowledgment", phone=0.45)
     closed = ~cg.open.to_numpy()
     add(claims.pol[closed], cg.close_day.to_numpy()[closed], "Claim Closure Notice", phone=0.10)
+    if delays is not None and len(delays):
+        add(delays.pol.to_numpy(), delays.day.to_numpy(), "Claim Delay Explanation", digital_ok=False)
     if unclaimed is not None and len(unclaimed):
         add(claims.pol.to_numpy()[unclaimed.claim_id.to_numpy() - 1], unclaimed.day.to_numpy(), "Unclaimed Property Notice", digital_ok=False)
     if transfers is not None and len(transfers):

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import zlib
 from dataclasses import dataclass, field
+from functools import lru_cache
 from statistics import NormalDist
 
 import numpy as np
@@ -263,16 +264,21 @@ class Calendar:
         pick = (np.asarray(u)[:, None] * cum[:, -1:] > cum).sum(axis=1).clip(0, len(leads) - 1)
         return leads[np.where(cum[:, -1] > 0, pick, 0)]
 
-    def loss_hour(self, group: str, day, u, driver=ANY_DRIVER, drunk=False) -> np.ndarray:
+    def loss_hour(self, group: str, day, u, driver=ANY_DRIVER, drunk=False, hurt=0) -> np.ndarray:
         """Hour of day (0-23) of losses on the given days, from the group's hour profile for that weekday; a crash's
         also goes with who was driving (`driver`: driver_group, or ANY_DRIVER), and with whether they were convicted of
-        driving under the influence (`drunk`: likelier at night, config.DUI_NIGHT_FACTOR)."""
+        driving under the influence (`drunk`: likelier at night, config.DUI_NIGHT_FACTOR), and with whether it hurt
+        anyone (`hurt`: 0 no one, 1 someone, 2 a fracture or worse; likelier at night too, config.INJURY_NIGHT_FACTOR)."""
         share = self.hours[group][self.weekday(day)]
         if group in self.driver_hours:
             share = share * self.driver_hours[group][np.broadcast_to(driver, len(share))]
         hour = np.arange(24)
         late = np.where((hour >= 21) | (hour < 5), C.DUI_NIGHT_FACTOR, 1.0)
-        cum = np.cumsum(np.where(np.broadcast_to(drunk, len(share))[:, None], share * late, share), axis=1)
+        share = np.where(np.broadcast_to(drunk, len(share))[:, None], share * late, share)
+        if group in C.INJURY_NIGHT_FACTOR:
+            f = np.array(C.INJURY_NIGHT_FACTOR[group])[np.broadcast_to(hurt, len(share))]
+            share = np.where((hour >= 22) | (hour < 5), share * f[:, None], share)
+        cum = np.cumsum(share, axis=1)
         return (np.asarray(u)[:, None] * cum[:, -1:] > cum).sum(axis=1).clip(0, 23)
 
     def day_of(self, months, dom) -> np.ndarray:
@@ -536,6 +542,15 @@ def _hour_by_driver() -> dict:
     cols = [f"{s}_{b}" for s in DRIVER_SEXES for b in DRIVER_BANDS]
     return {g: np.vstack([d.assign(cell=d.sex + "_" + d.age_band).pivot(index="cell", columns="hour", values="lift").loc[cols].to_numpy(),
                           np.ones(24)]) for g, d in t.groupby("group")}
+
+
+@lru_cache(maxsize=1)
+def offense_lifts() -> dict:
+    """Offense -> how much more or less often each driver group commits it than all drivers do
+    (reference/offense_by_driver.csv), with a last entry of one for ANY_DRIVER."""
+    t = pd.read_csv(C.REFERENCE_DIR / "offense_by_driver.csv")
+    cols = [f"{s}_{b}" for s in DRIVER_SEXES for b in DRIVER_BANDS]
+    return {o: np.r_[d.assign(cell=d.sex + "_" + d.age_band).set_index("cell").lift.loc[cols].to_numpy(), 1.0] for o, d in t.groupby("offense")}
 
 
 def driver_group(male, age) -> np.ndarray:

@@ -1958,7 +1958,9 @@ class PairedRenewalTest(unittest.TestCase):
             self.assertEqual(car["coverage_end_date"].max(), self.date(loss + 1), case)
             self.assertEqual(exp["cancel_date"], self.date(loss + 1), case)
             tx = T["premium_transaction"]
-            back = tx[(tx["policy_term_id"] == exp["policy_term_id"]) & (tx["transaction_type"] == "Cancellation")].iloc[0]
+            # (not a cancellation for non-payment earlier in the term that a reinstatement reversed)
+            back = tx[(tx["policy_term_id"] == exp["policy_term_id"]) & (tx["transaction_type"] == "Cancellation")
+                      & (tx["change_reason"] == "Insured Request")].iloc[0]
             known = self.date(c.cancel_known) if case == "control" else notice
             self.assertGreaterEqual(back["processed_date"], known, case)
             if case == "control":
@@ -2366,7 +2368,14 @@ class ClaimEconomicsTest(unittest.TestCase):
         self.assertGreater(int((pd_ & (fault < 100)).sum()), 30)
         owed_pd = np.maximum(f.gross * fault / 100, np.minimum(f.gross, C.MIN_CLAIM_PAYMENT))     # never a few dollars
         want = np.minimum(owed_pd, ctx["pd_lim"][f.vrow.to_numpy()])
-        self.assertTrue(np.allclose(f.paid[pd_], want[pd_]))
+        # (a crash that damages a second other car pays both from the one limit: the second gets what the first left)
+        two = f[pd_ & (f.cvg == "PD")].assign(want=want[pd_], lim=ctx["pd_lim"][f.vrow.to_numpy()][pd_])
+        alone = ~two.occ.duplicated(keep=False)
+        self.assertTrue(np.allclose(two.paid[alone], two.want[alone]))
+        each = two[~alone].groupby("occ")
+        self.assertGreater(len(each), 5)
+        self.assertTrue(np.allclose(each.paid.sum(), np.minimum(each.want.sum(), each.lim.first())))
+        self.assertTrue((two.paid <= two.want + 0.005).all())
         # bodily injury: never more than the damages times the share (the per-person and per-accident limits cut it)
         bi = (f.cvg == "BI") & (f.paid > 0)
         self.assertGreater(int((bi & (fault < 100)).sum()), 10)

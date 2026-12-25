@@ -393,6 +393,11 @@ def build(cfg: C.Config, cal, pol: pd.DataFrame, terms: pd.DataFrame, tx: pd.Dat
     ref_id = (ref.term.to_numpy(), ref.settle.to_numpy().astype(np.int64), ref.src.to_numpy())
     ref["day"] = cal.spread_business(ref.day.to_numpy() + 3 + np.floor(8 * key("refund-lag", *ref_id)).astype(np.int64),
                                      key("refund-day", *ref_id))
+    # A refund goes back the way the premium came: to the card, or to the account the plan drafts. It is a check where that
+    # cannot be done: to a household that pays by check, at the agency, or from its bank's own web page (the bank sends that
+    # money, and the company cannot call on the account), to one whose last draft came back, and to an estate
+    refund_method = np.where(plan == 1, "EFT", np.where(np.array(METHODS)[own[tp]] == "Credit Card", "Credit Card", "Check"))
+    refund_method = np.where(np.isin(reason, ["Non-Payment", "Insured Deceased"]), "Check", refund_method).astype(object)
 
     # ---- what the extract shows: nothing after the valuation date
     inv = inv[inv.issue <= V].sort_values(["issue", "term", "inst"], kind="stable").reset_index(drop=True)
@@ -408,7 +413,7 @@ def build(cfg: C.Config, cal, pol: pd.DataFrame, terms: pd.DataFrame, tx: pd.Dat
         pd.DataFrame(dict(term=ok.term, invoice=ok.invoice, day=ok.paid_day, kind="Payment", method=ok.method, cents=ok.total)),
         pd.DataFrame(dict(term=rt.term, invoice=rt.invoice, day=rt.try_day, kind="Payment", method="EFT", cents=rt.prem + rt.fee)),
         pd.DataFrame(dict(term=rt.term, invoice=rt.invoice, day=rt.bounce_day, kind="Returned Payment", method="EFT", cents=-(rt.prem + rt.fee))),
-        pd.DataFrame(dict(term=ref.term, invoice=-1, day=ref.day, kind="Refund", method="Check", cents=-ref.cents))], ignore_index=True)
+        pd.DataFrame(dict(term=ref.term, invoice=-1, day=ref.day, kind="Refund", method=refund_method[ref.term.to_numpy()], cents=-ref.cents))], ignore_index=True)
     rec = rec[rec.day <= V].sort_values(["day", "term", "invoice", "kind"], kind="stable").reset_index(drop=True)
     rec["receipt"] = np.arange(len(rec))
     # a draft taken by the valuation date whose return has not yet come back looks paid on that date, a bill cancelled
