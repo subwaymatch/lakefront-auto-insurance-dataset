@@ -706,8 +706,8 @@ def _unbooked_changes(sim: Sim, T: Term, pols: np.ndarray, kept: np.ndarray, los
 def _as_booked(sim: Sim, T: Term, V: np.ndarray, books: pd.DataFrame = None, chosen: tuple = None) -> tuple[dict, dict]:
     """The household and cover (rating.codes, rating.limit_factors) that cars V of renewals issued before a loss was
     reported (_issued_before_known) are written with: each car as the books held it on the renewal's rating day, its
-    expiring term's row then (`books`, from _unbooked_changes: its driver, the address, its use and mileage, its cover
-    and deductibles, the policy's limits), not as the live state now has it after losses the company has not heard of
+    expiring term's row then (`books`, from _unbooked_changes: its driver, the address, the household's other policies, its
+    use and mileage, its cover and deductibles, the policy's limits), not as the live state now has it after losses the company has not heard of
     (a loan the total loss paid off and the gap cover with it, a spare taken over as a main car, a kept wreck's cover
     run without it). What the company did learn by the renewal comes from the policy as it now stands: a car joining
     with the renewal, the household's own changes at it (against `chosen`, its terms before them: _chosen_terms), and
@@ -720,6 +720,7 @@ def _as_booked(sim: Sim, T: Term, V: np.ndarray, books: pd.DataFrame = None, cho
     d = v["primary_drv"][V]
     house = {"drv": d.astype(np.int64), "zi": np.asarray(v["zi"][V]).copy(),
              "married": (drv.marital.to_numpy()[d] == "M").astype(int), "homeowner": p["homeowner"][pol].astype(int),
+             "multi_policy": np.asarray(p["multi_policy"][pol]).astype(int),
              "reported_miles": v["reported_miles"][V].astype(float), "use": v["use"][V].astype(object)}
     cover = {k: np.asarray(p[k][pol]).copy() for k in ("bi_opt", "um_opt", "med_opt")}
     cover.update({k: np.asarray(v[k][V]).copy() for k in ("has_coll", "coll_ded_opt", "has_comp", "comp_ded_opt", "full_glass",
@@ -730,7 +731,7 @@ def _as_booked(sim: Sim, T: Term, V: np.ndarray, books: pd.DataFrame = None, cho
         b = books.set_index("veh")
         on = np.isin(V, b.index.to_numpy())
         rb = b.loc[V[on]]
-        for k in ("drv", "zi", "married", "homeowner", "reported_miles", "use"):
+        for k in ("drv", "zi", "married", "homeowner", "multi_policy", "reported_miles", "use"):
             house[k][on] = rb[k].to_numpy()
         bc = _cover_of_rows(rb)
         for k in cover:
@@ -757,9 +758,9 @@ def _as_booked(sim: Sim, T: Term, V: np.ndarray, books: pd.DataFrame = None, cho
             now[at] = car0[c][j[at]] != car1[c][j[at]]
             for k in keys:
                 (house if k in house else cover)[k][now] = v[k][V[now]]
-        for c in ("bi_opt", "um_opt", "med_opt"):
+        for c in ("bi_opt", "um_opt", "med_opt", "multi_policy"):
             now = pol0[c][pol] != pol1[c][pol]
-            cover[c][now] = p[c][pol[now]]
+            (house if c in house else cover)[c][now] = p[c][pol[now]]
     # (a car joining with the renewal: the cars written decide the multi-car discount)
     joins = np.bincount(pol, ~on, n) > 0
     n_cars = np.bincount(pol, minlength=n)
@@ -829,7 +830,7 @@ def _issued_before_known(sim: Sim, T: Term, P: np.ndarray, salvage: np.ndarray =
         term=T.term_of_pol[p_], pol=p_, veh=V, drv=house["drv"], s=s, x=s,
         gone_known=np.where(T.voided[p_], T.cancel_known[p_], -1), rated_on=T.rate_day[p_],
         issued=True,
-        zi=house["zi"], married=cd["married"], homeowner=cd["homeowner"], multi_car=cd["multi_car"],
+        zi=house["zi"], married=cd["married"], homeowner=cd["homeowner"], multi_policy=cd["multi_policy"], multi_car=cd["multi_car"],
         occasional_youthful=cd["occasional_youthful"], reported_miles=house["reported_miles"], use=house["use"],
         bi_opt=cover["bi_opt"], um_opt=cover["um_opt"], med_opt=cover["med_opt"],
         coll_ded=np.where(cover["has_coll"], np.array(C.COLL_DEDUCTIBLES)[cover["coll_ded_opt"]], 0),
@@ -1455,7 +1456,8 @@ def _note_claims(sim: Sim, occ: pd.DataFrame) -> None:
     if getattr(sim, "R_ticket", None) is not None:
         fatal = occ.fatal_crash.fillna(False).to_numpy().astype(bool) if "fatal_crash" in occ else np.zeros(len(occ), dtype=bool)
         cited = occ[af & (occ.drv.to_numpy() >= 0) & (occ.excl.fillna(-1).to_numpy() < 0) & ~fatal]
-        tickets = population.crash_tickets(sim.R_ticket, cited.drv, cited.day, cited.peril, cited.police_report, sim.ref.cal)
+        tickets = population.crash_tickets(sim.R_ticket, cited.drv, cited.day, cited.peril, cited.police_report, sim.ref.cal,
+                                           _driver_group(sim, cited.drv.to_numpy(), cited.day.to_numpy()))
         if len(tickets):
             _add_incidents(sim, tickets, sim.R_ticket)
 
@@ -1560,7 +1562,8 @@ def _measure(sim: Sim, car, d, s, e):
     mid = (s + e) // 2
     dens = sim.ref.zips.population_density_sqmi.to_numpy()[sim.assign.at(car, mid)[1]]
     mt = telematics.metrics(sim.tele.R, truth.driver_multiplier(_drivers_then(sim, d, mid), mid, sim.ref.cal),
-                            (mid - sim.pop.drv.dob_day.to_numpy()[d]) / 365.25, _miles_then(sim, car, s, e), dens, e - s)
+                            (mid - sim.pop.drv.dob_day.to_numpy()[d]) / 365.25, _miles_then(sim, car, s, e), dens, e - s,
+                            sim.pop.drv.male.to_numpy()[d].astype(bool))
     plug_in = sim.tele.device[sim.st.v["pol"][car]] == telematics.DEVICE_TYPES.index("Plug-in Device")
     mt["phone_minutes"] = np.where(plug_in, np.nan, mt["phone_minutes"])     # an OBD dongle cannot see the phone
     return mt, telematics.score(mt, e - s)
@@ -1884,14 +1887,14 @@ def evaluate_offers(sim: Sim, pols, exp_term, offer_day, eff, since, tenure_year
     r, i = r[snap], i[snap]
     V, dr, e_ = r.veh.to_numpy(), r.drv.to_numpy(), eff[i]
     points, _, acc = sim.recs.for_rows(dr, e_, offer_day[i])
-    house = {"drv": dr, **{c: r[c].to_numpy() for c in ("married", "zi", "homeowner", "multi_car", "reported_miles", "use")}}
+    house = {"drv": dr, **{c: r[c].to_numpy() for c in ("married", "zi", "homeowner", "multi_policy", "multi_car", "reported_miles", "use")}}
     house["occasional_youthful"] = _occasional_youthful(sim, i_of, offer_day, eff, i, V, dr)
-    # the account as it stood on the offer day (the score and the company the pre-renewal review settled, the plan and
-    # the other policies the household then had)
+    # the account as it stood on the offer day (the score and the company the pre-renewal review settled, and the plan;
+    # the household's other policies are in its rows: a home bought, and insured, with a move the books do not show yet
+    # brings its discount only when they do)
     score_then, tier_then = sim.account_score.at(pols, offer_day)
     plan_then, multi_then = sim.account_plan.at(pols, offer_day)
-    house.update(insurance_score=np.where(score_then < 0, np.nan, score_then)[i], tier=tier_then[i], pay_plan=plan_then[i],
-                 multi_policy=multi_then[i])
+    house.update(insurance_score=np.where(score_then < 0, np.nan, score_then)[i], tier=tier_then[i], pay_plan=plan_then[i])
     cover = _cover_of_rows(r)
     # a car its owner kept after a total loss before the renewal, known by the offer day (the claim reported by then), is
     # on a salvage title: the renewal is offered without its physical damage cover, as it will be written
@@ -2622,7 +2625,7 @@ def _new_drivers(sim: Sim, pol, day, role, age, male, licensed, marital) -> np.n
     if role != 3:      # an adult joining arrives with accidents from a previous insurer
         hazard = sim.pop.zip_truth.true_crash_hazard.to_numpy()[p["zi"][pol]]
         inc.append(population.prior_accidents(R, new.assign(assigned=True), t0, day, day, hazard, cal))
-        inc.append(population.prior_tickets(sim.R_ticket, inc[-1], cal))
+        inc.append(population.prior_tickets(sim.R_ticket, inc[-1], cal, new))
     _add_incidents(sim, pd.concat(inc, ignore_index=True), sim.R_conv)
     return ids
 

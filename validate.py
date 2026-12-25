@@ -69,6 +69,7 @@ MIN_CLAIM_PAYMENT = 25.00                           # no loss payment is smaller
 REINSTATEMENT_FEE = 25.00                           # on the missed bill of a reinstated policy (config.REINSTATEMENT)
 # the insured's collision deductible passed on out of a subrogation recovery (claims.DEDUCTIBLE_REIMBURSEMENT; 215 ILCS 5/143b)
 DEDUCTIBLE_REIMBURSEMENT = "Deductible Reimbursement"
+DELAY_LETTER_DAYS = 40                              # a delay in a first-party damage claim is explained after (50 Ill. Adm. Code 919.80)
 OFF_ROAD_CAUSES = ["AF_MV", "AF_SV", "AF_PED", "NAF", "ANIMAL"]   # losses a car in the shop cannot have (config.OFF_ROAD_PERILS)
 UMPD_LIMIT, UMPD_DEDUCTIBLE = 15_000, 250           # uninsured motorist property damage (215 ILCS 5/143a(2); config.UMPD)
 # Assumptions the generator makes about what it added from docs/limitations.md (config.ROADSIDE, UMPD, EXCLUDED),
@@ -1402,7 +1403,7 @@ def integrity_records(rep, risk, veh, pay, stmt, quotes, inv, rec, vend, feat, r
               (paid_in.reindex(can).fillna(0).abs() < 0.005).all(), f"{len(can):,} canceled bills")
 
 
-def integrity_people(rep, pol, term, drv, inc) -> None:
+def integrity_people(rep, pol, term, drv, inc, risk) -> None:
     """Who is on a policy, and what the insurer learns about them, while they are on it."""
     d = drv.merge(pol[["policy_id", "named_insured_driver_id"]], on="policy_id")
     current = d[(d["driver_role"] == "Named Insured") & d["removed_date"].isna()]
@@ -1428,10 +1429,14 @@ def integrity_people(rep, pol, term, drv, inc) -> None:
     end = np.where(a < b, a, b)
     end = pd.Series(end, index=drv["driver_id"].to_numpy())
     mvr = inc[inc["source"].isin(["Motor Vehicle Record", "Prior Carrier Report"])]
-    late = mvr["known_date"].to_numpy().astype(str) > end.reindex(mvr["driver_id"]).to_numpy()
+    # (or when a row of theirs is rated again after that, on the late report of a car's loss: what they did before they left)
+    over = end.reindex(mvr["driver_id"]).to_numpy()
+    again = risk.groupby("driver_id")["rating_date"].max().reindex(mvr["driver_id"]).fillna("").to_numpy().astype(str)
+    late = (mvr["known_date"].to_numpy().astype(str) > over) & ~((mvr["known_date"].to_numpy().astype(str) <= again)
+                                                                & (mvr["incident_date"].to_numpy().astype(str) <= over))
     sr = drv[drv["sr22_filed_date"].notna()]
     rep.check("violations and prior-carrier losses reach the insurer, and SR-22s are filed, only while the driver is "
-              "insured here", not late.any() and (sr["sr22_filed_date"].to_numpy().astype(str) <= end.reindex(sr["driver_id"]).to_numpy()).all(),
+              "insured here (or are read when a row of theirs is rated again later)", not late.any() and (sr["sr22_filed_date"].to_numpy().astype(str) <= end.reindex(sr["driver_id"]).to_numpy()).all(),
               f"{len(mvr):,} driving-record violations and prior-carrier losses, {len(sr):,} SR-22 filings")
 
 
@@ -2326,6 +2331,9 @@ def integrity_audit_v1112(rep, t: dict, valuation) -> None:
     cancelled_on = standing_cancellations(ledger).drop_duplicates("policy_term_id").set_index("policy_term_id")["processed_date"]
     emptied = ew[(ew["known"] > ew["cancel_date"])
                  & (ew["known"].to_numpy() == cancelled_on.reindex(ew["policy_term_id"]).to_numpy())]
+    # (a customer can also give up the policy of their own accord on the very day after a car was wrecked, another car still
+    # on it: that cancellation was processed before anyone knew of the wreck, and is no consequence of it)
+    lc = lc[~(cancelled_on.reindex(lc["policy_term_id"]).to_numpy().astype(str) < lc["known"].to_numpy().astype(str))]
     lc = pd.concat([lc, emptied[lc.columns]], ignore_index=True)
     lc = lc.drop_duplicates("policy_term_id").assign(known=lambda d: known.reindex(d["policy_term_id"]).to_numpy())
     late = lc[lc["known"] > lc["expiration_date"]]
@@ -3917,24 +3925,31 @@ def integrity_audit_v1119_claims(rep, t: dict, valuation) -> None:
     still = open_then[~(open_then["claim_feature_id"].map(most) > NOMINAL_INJURY_RESERVE_MOST)]
     # (one whose accident has used up its per-accident limit by then cannot be raised: the other claimants' payments and
     # this reserve take all of it, so the reserve is what is left: claims._share_accident_limit)
-    if len(still):
-        ex_lim = t["exposure"].set_index("exposure_id")["bi_limit"]
-        per_acc = clm.set_index("claim_id")["exposure_id"].map(ex_lim).str.split("/").str[1].astype(float) * 1000
-        on_claim = feat.loc[feat["coverage_code"] == "BI", ["claim_feature_id", "claim_id"]]
+    ex_lim = t["exposure"].set_index("exposure_id")["bi_limit"]
+    per_acc = clm.set_index("claim_id")["exposure_id"].map(ex_lim).str.split("/").str[1].astype(float) * 1000
+    on_claim = feat.loc[feat["coverage_code"] == "BI", ["claim_feature_id", "claim_id"]]
+
+    def at_accident_limit(claims, days) -> np.ndarray:
+        """Whether what has been paid and is reserved on each accident by each day takes up its whole limit."""
         held = []
-        for _, r in still.iterrows():
-            mine = on_claim.loc[on_claim["claim_id"] == r["claim_id"], "claim_feature_id"]
+        for claim, day in zip(claims, days):
+            mine = on_claim.loc[on_claim["claim_id"] == claim, "claim_feature_id"]
             paid_by = pay.loc[(pay["payment_type"] == "Loss") & pay["claim_feature_id"].isin(mine)
-                              & (pay["payment_date"] <= r["by"]), "amount"].sum()
-            out = loss[loss["claim_feature_id"].isin(mine) & (loss["transaction_date"] <= r["by"])].groupby(
+                              & (pay["payment_date"] <= day), "amount"].sum()
+            out = loss[loss["claim_feature_id"].isin(mine) & (loss["transaction_date"] <= day)].groupby(
                 "claim_feature_id")["outstanding_reserve"].last().sum()
-            held.append(paid_by + out >= per_acc.get(r["claim_id"], np.inf) - 1.0)
-        still = still[~np.array(held, dtype=bool)]
+            held.append(paid_by + out >= per_acc.get(claim, np.inf) - max(len(mine), 1))      # (shares are whole dollars)
+        return np.array(held, dtype=bool)
+    if len(still):
+        still = still[~at_accident_limit(still["claim_id"], still["by"])]
     prior = lr.groupby("claim_feature_id")["outstanding_reserve"].shift()
     # (closed without payment: a feature still open may yet be paid a small sum, its reserve developing down to it)
     unpaid = lr["first_paid"].isna() & lr["claim_feature_id"].map(bi.set_index("claim_feature_id")["feature_status"]).eq("Closed")
     cut = lr[unpaid & (lr["transaction_type"] == "Reserve Review") & (lr["transaction_date"] > lr["by"])
              & (lr["outstanding_reserve"] <= NOMINAL_INJURY_RESERVE_MOST) & (prior > NOMINAL_INJURY_RESERVE_MOST)]
+    # (nor is one cut that only gives way to the others under the accident's limit)
+    if len(cut):
+        cut = cut[~at_accident_limit(cut["claim_feature_id"].map(on_claim.set_index("claim_feature_id")["claim_id"]), cut["transaction_date"])]
     rep.check("an injury feature on an at-fault crash is raised off the nominal reserve (or opened above it) within three "
               "business days of an attorney's letter of representation or a suit, while the file is open and unpaid, and "
               "one closed without payment was not cut back to the nominal reserve while represented",
@@ -6595,6 +6610,118 @@ def integrity_audit_d79ee54(rep, t: dict, valuation, vehicle_truth=None) -> None
               f"{off.mean():.2%} of {len(k):,} loans dated a day they are shut", statistical=True)
 
 
+def integrity_audit_d5fdc35(rep, t: dict, valuation, start="2022-01-01") -> None:
+    """Checks added for the audit of d5fdc35 (tests/test_audit_d5fdc35.py):
+    1. A hard crash is hard on everyone: a car towed or written off, people hurt and a police report go together.
+    2. Crashes that hurt people come at night more often than the others.
+    3. Convictions fit the driver and the day: DUIs are men's, young adults' and the weekend's, speeding the young's.
+    4. Phone use and late-night driving seen by the telematics program fall with age.
+    5. A bodily injury claim is settled or sued within two years of the accident, some suits just before (735 ILCS 5/13-202).
+    6. An insured whose own damage claim is unresolved after 40 days is told why in writing (50 Ill. Adm. Code 919.80(b)(2)).
+    7. A refund goes back the way the premium was paid, by check where it cannot."""
+    V = pd.Timestamp(valuation)
+    dt = pd.to_datetime
+    clm, feat, risk, pay, inc, drv = t["claim"], t["claim_feature"], t["exposure"], t["claim_payment"], t["driver_incident"], t["driver"]
+
+    # ---- 1. how hard a crash was. Towing is seen where the car carries the cover
+    paid_bi = feat.loc[(feat["coverage_code"] == "BI") & (feat["paid_loss"] > 0), "claim_id"]
+    x = clm[(clm["cause_of_loss"] == "AF_MV") & (clm["denial_reason"].isna())].merge(risk[["exposure_id", "towing_and_labor"]], on="exposure_id")
+    x["hurt"], x["towed"] = x["claim_id"].isin(paid_bi), x["claim_id"].isin(feat.loc[feat["coverage_code"] == "TOW", "claim_id"])
+    x["written_off"] = x["claim_id"].isin(feat.loc[(feat["coverage_code"] == "COLL") & (feat["total_loss"] == "Y"), "claim_id"])
+    x["police"] = x["police_report"] == "Y"
+    g = x[x["towing_and_labor"] == "Y"]
+    share = lambda col, by: [float(g.loc[g[by] == v, col].mean()) if (g[by] == v).any() else np.nan for v in (True, False)]
+    hurt, off, police = share("hurt", "towed"), share("towed", "written_off"), share("police", "towed")
+    rep.check("an at-fault crash whose car is towed more often ends in a bodily injury payment, by two to five times",
+              bool(2.0 <= hurt[0] / max(hurt[1], 1e-9) <= 5.0),
+              f"{hurt[0]:.1%} of crashes with a tow, {hurt[1]:.1%} of those without ({len(g):,} crashes of cars with towing cover)", statistical=True)
+    rep.check("a car written off in an at-fault crash is usually towed, a repaired one less often",
+              bool(off[0] >= 0.62 and off[1] <= 0.45), f"{off[0]:.1%} of cars written off, {off[1]:.1%} of the others", statistical=True)
+    rep.check("the police write up a crash more often when a car had to be towed",
+              bool(police[0] - police[1] >= 0.08), f"{police[0]:.1%} of crashes with a tow, {police[1]:.1%} of those without", statistical=True)
+
+    # ---- 2. the hour of a crash that hurt someone
+    hour = clm["loss_time"].str[:2].astype(int)
+    night = pd.Series(((hour >= 22) | (hour < 5)).to_numpy(), index=clm["claim_id"].to_numpy())
+    injured = feat.loc[feat["coverage_code"].isin(["BI", "UM", "MED"]) & (feat["paid_loss"] > 0), "claim_id"]
+    y = clm[clm["cause_of_loss"].isin(["AF_MV", "AF_SV", "NAF"])]
+    late, harm = night.reindex(y["claim_id"]).to_numpy(), y["claim_id"].isin(injured).to_numpy()
+    odds = lambda m: m.mean() / max(1 - m.mean(), 1e-9) if len(m) else np.nan
+    ratio = odds(late[harm]) / max(odds(late[~harm]), 1e-9)
+    rep.check("crashes in which someone is hurt come from 10 PM to 5 AM more often than the others",
+              bool(1.10 <= ratio <= 2.6), f"{late[harm].mean():.1%} of crashes with an injury paid, {late[~harm].mean():.1%} of the others", statistical=True)
+
+    # ---- 3. convictions
+    rec = inc.merge(drv[["driver_id", "date_of_birth", "gender"]], on="driver_id")
+    rec["day"] = dt(rec["incident_date"])
+    rec["age"] = (rec["day"] - dt(rec["date_of_birth"])).dt.days / 365.25
+    dui = rec[rec["description"] == "DUI"]
+    men, weekend = float((dui["gender"] == "M").mean()), float((dui["day"].dt.dayofweek >= 4).mean())
+    rep.check("most DUI convictions are men's, and more than half are for a Friday, Saturday or Sunday",
+              bool(0.62 <= men <= 0.80 and 0.50 <= weekend <= 0.65), f"{len(dui):,} DUIs: {men:.1%} men, {weekend:.1%} from Friday to Sunday", statistical=True)
+    minor = rec[rec["incident_type"] == "Minor Violation"]
+    speeding = minor["description"].str.startswith("Speeding")
+    young, old = (float(speeding[m].mean()) for m in (minor["age"] < 25, minor["age"] >= 65))
+    rep.check("speeding is a larger part of young drivers' tickets than of older drivers', failing to yield a smaller one",
+              bool(young / old >= 1.3 and (minor["description"] == "Failure to yield")[minor["age"] >= 65].mean()
+                   > (minor["description"] == "Failure to yield")[minor["age"] < 25].mean()),
+              f"speeding {young:.1%} of tickets under 25, {old:.1%} from 65", statistical=True)
+
+    # ---- 4. telematics
+    s = t["telematics_score"].merge(drv[["driver_id", "date_of_birth", "gender"]], on="driver_id")
+    s["age"] = (dt(s["period_start_date"]) - dt(s["date_of_birth"])).dt.days / 365.25
+    mid, old = s[s["age"].between(35, 50)], s[s["age"] >= 65]
+    phone, dark = "phone_use_minutes_per_100_miles", "night_driving_pct"
+    rep.check("older drivers in the telematics program use the phone less at the wheel and drive less late at night",
+              bool(old[phone].mean() <= 0.65 * mid[phone].mean() and old[dark].mean() <= 0.75 * mid[dark].mean()),
+              f"65 and over against 35 to 49: {old[phone].mean():.2f} and {mid[phone].mean():.2f} phone minutes per 100 miles, "
+              f"{old[dark].mean():.2f}% and {mid[dark].mean():.2f}% at night", statistical=True)
+
+    # ---- 5. the two-year deadline
+    day = clm.set_index("claim_id")["loss_date"]
+    f = feat[feat["coverage_code"].isin(["BI", "UM"])]
+    lag = (dt(f["suit_date"]) - dt(f["claim_id"].map(day))).dt.days
+    bi = feat[(feat["coverage_code"] == "BI") & feat["suit_date"].isna()]
+    limit = dt(bi["claim_id"].map(day)) + pd.DateOffset(years=2)
+    final = pay[pay["transaction_type"] == "Final Payment"].groupby("claim_feature_id")["payment_date"].min()
+    after = dt(bi["claim_feature_id"].map(final)) > limit
+    rep.check("a bodily injury claim is settled within two years of the accident, or a suit is filed by then",
+              bool(not after.any() and (lag.dropna() <= 731).all()),
+              f"{int(after.sum()):,} of {len(bi):,} claims with no suit settled later; the last suit came {lag.max():.0f} days after its accident")
+    near = float((lag.dropna() >= 731 - 183).mean()) if lag.notna().any() else np.nan
+    rep.check("some injury suits are filed in the last six months before the two-year deadline", bool(0.05 <= near <= 0.45),
+              f"{near:.1%} of {int(lag.notna().sum()):,} suits", statistical=True)
+
+    # ---- 6. the letter that explains a delay (the contacts begin with the extract)
+    own = feat[feat["coverage_code"].isin(["COLL", "COMP", "UMPD"])].merge(clm[["claim_id", "policy_id", "report_date"]], on="claim_id")
+    first = pay[(pay["payment_type"] == "Loss") & (pay["amount"] > 0) & ~pay["transaction_type"].isin(["Reissue"])].groupby("claim_feature_id")["payment_date"].min()
+    done = pd.concat([dt(own["claim_feature_id"].map(first)), dt(own["close_date"])], axis=1).min(axis=1).fillna(pd.Timestamp("2200-01-01"))
+    after = (dt(own["report_date"]) + pd.Timedelta(days=DELAY_LETTER_DAYS + 1)).dt.strftime("%Y-%m-%d")
+    due = pd.Series(dt(on_or_after_business_day(after)), index=own.index)
+    owed = own.assign(due=due)[(done > due) & (dt(own["open_date"]) < due) & due.between(pd.Timestamp(start), V)].drop_duplicates("claim_id")
+    con = t["customer_contact"]
+    sent = con[con["purpose"] == "Claim Delay Explanation"]
+    a = pd.MultiIndex.from_arrays([owed["policy_id"], owed["due"]]).value_counts().sort_index()
+    b = pd.MultiIndex.from_arrays([sent["policy_id"], dt(sent["contact_date"])]).value_counts().sort_index()
+    rep.check("an insured whose claim for their own car is unresolved 40 days after its report gets a letter that says why, "
+              "on the next business day",
+              bool(len(owed) and len(a) == len(b) and (a.index == b.index).all() and (a.to_numpy() == b.to_numpy()).all()
+                   and (sent["contact_method"] == "Written Letter").all()),
+              f"{len(owed):,} claims past {DELAY_LETTER_DAYS} days, {len(sent):,} letters")
+
+    # ---- 7. refunds
+    rec = t["billing_receipt"]
+    back, came = rec[rec["receipt_type"] == "Refund"], rec[rec["receipt_type"] == "Payment"]
+    drafted = set(t["policy_term"].loc[t["policy_term"]["payment_plan"].str.contains("EFT"), "policy_term_id"])
+    by_card = set(came.loc[came["payment_method"] == "Credit Card", "policy_id"])
+    wrong = int((~back.loc[back["payment_method"] == "Credit Card", "policy_id"].isin(by_card)).sum()
+                + (~back.loc[back["payment_method"] == "EFT", "policy_term_id"].isin(drafted)).sum())
+    mix = back["payment_method"].value_counts(normalize=True)
+    rep.check("a refund goes to the card or the account the premium came from, or is a check",
+              bool(wrong == 0 and set(mix.index) <= {"Credit Card", "EFT", "Check"} and mix.get("Credit Card", 0) >= 0.15 and mix.get("EFT", 0) >= 0.08),
+              f"{len(back):,} refunds: " + ", ".join(f"{k} {v:.1%}" for k, v in mix.items()))
+
+
 def calendar_year_loss_ratios(rep, t: dict, start, valuation) -> None:
     """Statutory calendar-year direct pure loss ratios (direct losses incurred excl. LAE / direct premiums earned)
     rebuilt from gl_journal and split into Liability (BI, PD, UM, MED) and Physical Damage (COLL, COMP, RENT, TOW,
@@ -6789,7 +6916,7 @@ def main() -> None:
     integrity_limits(rep, cov_ok)
     integrity_reserve_sharing(rep, cov_ok, pay, reserves)
     integrity_records(rep, risk, veh, pay, stmt, quotes, inv, rec, vend, feat, reserves, offers, term)
-    integrity_people(rep, pol, term, drv, inc)
+    integrity_people(rep, pol, term, drv, inc, risk)
     age = (pd.to_datetime(drv["added_date"]) - pd.to_datetime(drv["date_of_birth"])).dt.days.to_numpy() / 365.25
     rep.check("all drivers are 16 or older when first insured", age.min() >= 16, f"youngest {age.min():.1f}, oldest {age.max():.1f}")
     integrity_lifecycle(rep, risk, term, pol, veh, drv, clm, feat, pay, inc, r_start, r_end, valuation)
@@ -6908,6 +7035,7 @@ def main() -> None:
     integrity_audit_4920d6b(rep, t, valuation)
     integrity_audit_b189d01(rep, t, valuation)
     integrity_audit_d79ee54(rep, t, valuation, pd.read_csv(vt) if vt.exists() else None)
+    integrity_audit_d5fdc35(rep, t, valuation, start)
     filed = plan["filed_discounts"]
     rep.check("the rating plan charges the filed discounts and surcharges, on the coverages they are filed for",
               all(list(plan["relativities"][cov][k].values()) == (list(d["factors"].values()) if cov in d["coverages"]

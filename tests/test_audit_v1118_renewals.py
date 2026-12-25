@@ -230,7 +230,7 @@ class AsBookedTest(unittest.TestCase):
     def books(self) -> pd.DataFrame:
         # the expiring term's rows on the rating day: both cars, car 1 on its loan's gap cover, declared at 4,500 miles
         return pd.DataFrame({"veh": [0, 1], "drv": [0, 1], "zi": [7, 7], "married": [1, 1], "homeowner": [1, 1],
-                             "reported_miles": [12_000.0, 4_500.0], "use": ["Commute", "Pleasure"], "multi_car": [1, 1],
+                             "multi_policy": [1, 1], "reported_miles": [12_000.0, 4_500.0], "use": ["Commute", "Pleasure"], "multi_car": [1, 1],
                              "coll_ded": [500, 500], "comp_ded": [250, 250], "rent_opt": [-1, -1], "full_glass": [False, False],
                              "has_tow": [False, False], "has_umpd": [False, False], "has_gap": [False, True],
                              "bi_opt": [2, 2], "um_opt": [2, 2], "med_opt": [1, 1], "rated_on": [10, 10]})
@@ -243,6 +243,7 @@ class AsBookedTest(unittest.TestCase):
         self.assertEqual(house["reported_miles"].tolist(), [12_000.0, 4_500.0])
         self.assertEqual(list(house["use"]), ["Commute", "Pleasure"])
         self.assertEqual(house["multi_car"].tolist(), [1, 1])
+        self.assertEqual(house["multi_policy"].tolist(), [1, 1])             # (the live policy has dropped its other one)
         # the live state alone (the defect) would drop the gap cover before the company knew of the loss
         self.assertFalse(sim.st.v["has_gap"][1])
 

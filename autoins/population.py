@@ -651,13 +651,16 @@ def excluded_members(cfg, ref, pol: pd.DataFrame, drv: pd.DataFrame, zt: pd.Data
     # (an accident reached the record from another insurer's report, before the member was listed here)
     inc = [violations(ex, t0, quote, r, cal),
            prior_accidents(r, ex.assign(assigned=True), t0, np.minimum(quote, added), first, hazard, cal)]
-    inc.append(prior_tickets(stream(cfg.seed, "excluded crash tickets" + tag), inc[-1], cal))
+    inc.append(prior_tickets(stream(cfg.seed, "excluded crash tickets" + tag), inc[-1], cal, ex))
+    group = refdata.driver_group(male, age)
     bad = np.flatnonzero(~young)
     for kind, mean, least, labels, probs in (("major", E["majors"], 1, C.MAJOR_VIOLATIONS, C.MAJOR_VIOLATION_P),
                                               ("minor", E["minors"], 0, C.MINOR_VIOLATIONS, C.MINOR_VIOLATION_P)):
         d = np.repeat(bad, least + r.poisson(mean, len(bad)))
         span = np.maximum(quote[d] - 150 - t0[d], 1)           # early enough for the conviction to have posted
         day = (t0[d] + r.random(len(d)) * span).astype(int)
+        what = pick_offense(labels, offense_weights(labels, probs, group[d]), r.random(len(d)))
+        day = np.where(what == "DUI", dui_day(r, cal, day, t0[d], t0[d] + span), day)
         known = cal.spread_business(day + draw_lag(r, len(d), **C.MVR_POSTING_LAG), r.random(len(d)))
         if least:
             # (the major violation each such adult has was on the record by the quote day: one that would have posted
@@ -665,7 +668,7 @@ def excluded_members(cfg, ref, pol: pd.DataFrame, drv: pd.DataFrame, zt: pd.Data
             one = np.r_[True, d[1:] != d[:-1]] & (known > quote[d])
             known[one] = cal.prev_business(quote[d[one]])
             day[one] = np.maximum(np.minimum(day[one], known[one] - C.MVR_POSTING_LAG["min_days"]), t0[d[one]])
-        inc.append(pd.DataFrame(dict(drv=d, day=day, kind=kind, description=r.choice(labels, len(d), p=probs), known_day=known)))
+        inc.append(pd.DataFrame(dict(drv=d, day=day, kind=kind, description=what, known_day=known)))
     inc = pd.concat(inc, ignore_index=True)
     inc = inc[(inc.known_day.to_numpy() <= quote[inc.drv.to_numpy()]) & (inc.day.to_numpy() >= t0[inc.drv.to_numpy()])].reset_index(drop=True)
     inc["pol"] = idx[inc.drv.to_numpy()]
@@ -1329,49 +1332,91 @@ def usage_table(veh_id, veh_pol, veh_primary, veh_extra, drv_id, drv_pol) -> tup
     return usage[["veh", "drv", "weight"]], assigned
 
 
+def offense_weights(labels: list, probs, group, weekday=None) -> np.ndarray:
+    """What each conviction is for: one row per conviction, the weight of each offense in `labels`. The average driver's
+    shares `probs`, times how much more or less often the driver's group (refdata.driver_group) commits it
+    (config.OFFENSE_OF) and, for a DUI on a known `weekday`, how common they are on it (config.DUI_WEEKDAY). The rows
+    average the sum of `probs`, not 1, over all drivers."""
+    group = np.asarray(group, dtype=np.int64)
+    lift = refdata.offense_lifts()
+    w = np.stack([p * (lift[C.OFFENSE_OF[x]][group] if x in C.OFFENSE_OF else np.ones(len(group))) for x, p in zip(labels, probs)], axis=1)
+    if weekday is not None and "DUI" in labels:
+        w[:, labels.index("DUI")] *= np.array(C.DUI_WEEKDAY)[np.asarray(weekday)]
+    return w
+
+
+def pick_offense(labels: list, w: np.ndarray, u) -> np.ndarray:
+    """The offense of each conviction, from its row of weights and a uniform draw."""
+    cum = np.cumsum(w, axis=1)
+    return np.array(labels, dtype=object)[(np.asarray(u)[:, None] * cum[:, -1:] >= cum).sum(axis=1).clip(0, len(labels) - 1)]
+
+
+def dui_day(r: np.random.Generator, cal, day, lo, hi) -> np.ndarray:
+    """Move each DUI to a day of its week, from Monday, that people drink and drive on (config.DUI_WEEKDAY), if that day is
+    from `lo` to before `hi`; otherwise it stays."""
+    p = np.array(C.DUI_WEEKDAY) / sum(C.DUI_WEEKDAY)
+    moved = day - cal.weekday(day) + r.choice(7, len(day), p=p)
+    return np.where((moved >= lo) & (moved < hi), moved, day)
+
+
 def violations(drv: pd.DataFrame, t0: np.ndarray, t1: np.ndarray, r: np.random.Generator, cal) -> pd.DataFrame:
-    """Moving violations for each driver between day t0 and day t1. A conviction posts to the driving record
-    on a business day."""
+    """Moving violations for each driver between day t0 and day t1: how often goes with the driver's hidden risk, sex and
+    age, and what for with their sex and age (offense_weights). DUIs have a curve and weekdays of their own
+    (config.DUI_BY_AGE, DUI_WEEKDAY). A conviction posts to the driving record on a business day."""
     years = (t1 - t0).clip(0) / 365.25
-    behaviour = drv.latent.to_numpy() ** C.VIOLATION_LATENT_EXPONENT * np.where(drv.male, 1.25, 0.80) \
-        * np.interp(drv.age.to_numpy(), [16, 20, 30, 50, 70], [1.9, 1.8, 1.25, 0.85, 0.5])
+    latent, male, age = drv.latent.to_numpy() ** C.VIOLATION_LATENT_EXPONENT, drv.male.to_numpy().astype(bool), drv.age.to_numpy()
+    behaviour = latent * np.where(male, 1.25, 0.80) * np.interp(age, [16, 20, 30, 50, 70], [1.9, 1.8, 1.25, 0.85, 0.5])
+    group = refdata.driver_group(male, age)
     ids, out = drv.drv.to_numpy(), []
-    for kind, rate, names, probs in [("minor", C.VIOLATION_RATE, C.MINOR_VIOLATIONS, C.MINOR_VIOLATION_P),
-                                     ("major", C.MAJOR_VIOLATION_RATE, C.MAJOR_VIOLATIONS, C.MAJOR_VIOLATION_P)]:
-        k = r.poisson(rate * behaviour ** (1.4 if kind == "major" else 1.0) * years)
+    other = [x for x in C.MAJOR_VIOLATIONS if x != "DUI"]
+    p_other = [p for x, p in zip(C.MAJOR_VIOLATIONS, C.MAJOR_VIOLATION_P) if x != "DUI"]
+    p_dui = C.MAJOR_VIOLATION_P[C.MAJOR_VIOLATIONS.index("DUI")]
+    drinks = latent ** 1.4 * np.where(male, *C.DUI_BY_SEX) * np.interp(age, C.DUI_AGE_KNOTS, C.DUI_BY_AGE)
+    for kind, lam, labels, probs in [("minor", C.VIOLATION_RATE * behaviour, C.MINOR_VIOLATIONS, C.MINOR_VIOLATION_P),
+                                     ("major", C.MAJOR_VIOLATION_RATE * (1 - p_dui) * behaviour ** 1.4, other, p_other),
+                                     ("major", C.MAJOR_VIOLATION_RATE * p_dui * drinks, ["DUI"], [1.0])]:
+        k = r.poisson(lam * years)
         d = np.repeat(np.arange(len(drv)), k)
         day = (t0[d] + r.random(len(d)) * (t1[d] - t0[d])).astype(int)
+        if labels == ["DUI"]:
+            day = dui_day(r, cal, day, t0[d], t1[d])
         known = cal.spread_business(day + draw_lag(r, len(d), **C.MVR_POSTING_LAG), r.random(len(d)))     # on the driving record once the conviction posts
-        out.append(pd.DataFrame(dict(drv=ids[d], day=day, kind=kind, description=r.choice(names, len(d), p=probs),
-                                     known_day=known)))
-    return pd.concat(out, ignore_index=True)
+        out.append(pd.DataFrame(dict(drv=ids[d], day=day, kind=kind, known_day=known,
+                                     description=pick_offense(labels, offense_weights(labels, probs, group[d]), r.random(len(d))))))
+    return pd.concat(out, ignore_index=True)[["drv", "day", "kind", "description", "known_day"]]
 
 
-def crash_tickets(r: np.random.Generator, drv, day, cause, reported, cal) -> pd.DataFrame:
+def crash_tickets(r: np.random.Generator, drv, day, cause, reported, cal, group=None) -> pd.DataFrame:
     """The convictions at-fault crashes bring (config.CRASH_TICKET): for drivers `drv` who caused a crash on `day`
     (`cause`: "AF_MV" with another car, "AF_SV" alone, "AF_PED" with a person on foot or on a bicycle), the chance `reported` that the police wrote it up. Dated the day of the crash,
-    as a violation is, and on the driving record once the conviction posts."""
+    as a violation is, and on the driving record once the conviction posts. `group`: each driver's (refdata.driver_group;
+    default ANY_DRIVER), which, with the weekday for a DUI, decides how likely each offense is (offense_weights)."""
     drv, day, cause = np.asarray(drv, dtype=np.int64), np.asarray(day, dtype=np.int64), np.asarray(cause, dtype=object)
     u = r.random((len(drv), 5))
     CT = C.CRASH_TICKET
     hit = np.flatnonzero(u[:, 0] < CT["cited"] * CT["convicted"] * np.asarray(reported, dtype=float))
     kind = cause[hit]
-    major = u[hit, 1] < pd.Series(C.CRASH_TICKET_MAJOR_P).reindex(kind).to_numpy()
-    what = np.empty(len(hit), dtype=object)
+    who = np.broadcast_to(refdata.ANY_DRIVER if group is None else group, len(drv))[hit]
+    major, what = np.zeros(len(hit), dtype=bool), np.empty(len(hit), dtype=object)
     for k in C.CRASH_TICKET_MAJOR_P:
-        for big, labels, mix in ((True, C.MAJOR_VIOLATIONS, C.CRASH_TICKET_MAJOR_MIX), (False, C.MINOR_VIOLATIONS, C.CRASH_TICKET_MINOR_MIX)):
-            m = (kind == k) & (major == big)
-            at = np.searchsorted(np.cumsum(mix[k]), u[hit[m], 2], side="right").clip(0, len(labels) - 1)
-            what[m] = np.array(labels, dtype=object)[at]
+        m = np.flatnonzero(kind == k)
+        # (a driver, or a day, with more DUIs than the average has more major convictions by as many)
+        big = offense_weights(C.MAJOR_VIOLATIONS, C.CRASH_TICKET_MAJOR_MIX[k], who[m], cal.weekday(day[hit[m]]))
+        major[m] = u[hit[m], 1] < np.minimum(C.CRASH_TICKET_MAJOR_P[k] * big.sum(axis=1), 0.9)
+        small = offense_weights(C.MINOR_VIOLATIONS, C.CRASH_TICKET_MINOR_MIX[k], who[m])
+        what[m] = np.where(major[m], pick_offense(C.MAJOR_VIOLATIONS, big, u[hit[m], 2]), pick_offense(C.MINOR_VIOLATIONS, small, u[hit[m], 2]))
     known = cal.spread_business(day[hit] + draw_lag(r, len(hit), **C.MVR_POSTING_LAG), r.random(len(hit)))
     return pd.DataFrame(dict(drv=drv[hit], day=day[hit], kind=np.where(major, "major", "minor"), description=what, known_day=known))
 
 
-def prior_tickets(r: np.random.Generator, accidents: pd.DataFrame, cal) -> pd.DataFrame:
+def prior_tickets(r: np.random.Generator, accidents: pd.DataFrame, cal, drv: pd.DataFrame) -> pd.DataFrame:
     """The convictions of drivers' accidents before this company's own claims (prior_accidents): how many of them were
-    single-car crashes and how many had a police report are taken from the rates of the company's own."""
+    single-car crashes and how many had a police report are taken from the rates of the company's own. `drv`: the drivers
+    the accidents are of."""
+    at = pd.Index(drv.drv.to_numpy()).get_indexer(accidents.drv.to_numpy())
+    group = refdata.driver_group(drv.male.to_numpy()[at], (accidents.day.to_numpy() - drv.dob_day.to_numpy()[at]) / 365.25)
     single = r.random(len(accidents)) < C.BASE_RATE["AF_SV"] / (C.BASE_RATE["AF_MV"] + C.BASE_RATE["AF_SV"])
-    return crash_tickets(r, accidents.drv, accidents.day, np.where(single, "AF_SV", "AF_MV"), C.CRASH_TICKET["reported"], cal)
+    return crash_tickets(r, accidents.drv, accidents.day, np.where(single, "AF_SV", "AF_MV"), C.CRASH_TICKET["reported"], cal, group)
 
 
 def prior_accidents(r: np.random.Generator, drv: pd.DataFrame, t0, t1, joined, crash_hazard, cal) -> pd.DataFrame:
@@ -1400,7 +1445,7 @@ def _driver_records(cfg, ref, pol, drv, zt, r) -> pd.DataFrame:
     # the start of the in-force book's current term when the warm-up reaches back to it: config.warm_up_days)
     t1 = np.where(pol.is_initial.to_numpy()[p_], np.maximum(first_day, -C.warm_up_days(cfg)), first_day)
     out.append(prior_accidents(r, drv, t0, t1, first_day, zt.true_crash_hazard.to_numpy()[pol.zi.to_numpy()[p_]], cal))
-    out.append(prior_tickets(stream(cfg.seed, "crash tickets, earlier accidents"), out[-1], cal))
+    out.append(prior_tickets(stream(cfg.seed, "crash tickets, earlier accidents"), out[-1], cal, drv))
     inc = pd.concat(out, ignore_index=True)
     inc["pol"] = p_[inc.drv.to_numpy()]
     inc["conviction_day"] = conviction_days(stream(cfg.seed, "convictions"), cal, inc)

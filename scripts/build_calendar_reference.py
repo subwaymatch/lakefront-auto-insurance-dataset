@@ -5,7 +5,7 @@
     python scripts/fetch_public_data.py --only drivers
     python scripts/build_calendar_reference.py
 
-Writes three small files the generator reads, so the simulated calendar has real days and hours in it:
+Writes four small files the generator reads, so the simulated calendar has real days and hours in it:
 
   reference/daily_index.csv   one row per day: that day's count of crashes, and of vehicle thefts, relative to
                               the average day of its month. Weekends, holidays, snow days and quiet days are
@@ -22,6 +22,11 @@ Writes three small files the generator reads, so the simulated calendar has real
                               for the first three kinds, how much more or less often a driver of each sex and age
                               band crashes in each hour than all drivers do: the young crash late at night, above
                               all on their own, and the old in the middle of the day.
+
+  reference/offense_by_driver.csv
+                              how much more or less often than all drivers each sex and age band does what a ticket is
+                              written for: each offense's share of the driving errors the police named in 2021-2025, and
+                              `dui`, the share of drivers in crashes found impaired by alcohol or drugs.
 
 The hours of a driver's crash are those of drivers whose sex and age the police recorded, who stayed or were found.
 
@@ -43,6 +48,11 @@ MULTI = ["REAR END", "SIDESWIPE SAME DIRECTION", "SIDESWIPE OPPOSITE DIRECTION",
          "REAR TO SIDE", "REAR TO REAR"]
 PARKED = "PARKED MOTOR VEHICLE"
 SHRINK = 25                   # drivers' worth of all drivers' pattern each driver group's hour starts with
+# the police's word for what the driver did -> the offense a ticket would name
+OFFENSE = {"TOO FAST FOR CONDITIONS": "speeding", "DISREGARDED CONTROL DEVICES": "signal", "IMPROPER TURN": "lane",
+           "IMPROPER LANE CHANGE": "lane", "IMPROPER PASSING": "lane", "WRONG WAY/SIDE": "lane", "FOLLOWED TOO CLOSELY": "following",
+           "TEXTING": "phone", "CELL PHONE USE OTHER THAN TEXTING": "phone", "FAILED TO YIELD": "yield"}
+IMPAIRED = ["IMPAIRED - ALCOHOL", "IMPAIRED - DRUGS", "IMPAIRED - ALCOHOL AND DRUGS", "HAD BEEN DRINKING"]
 
 
 def daily(path: Path) -> pd.Series:
@@ -110,6 +120,36 @@ def hour_by_driver(d: pd.DataFrame) -> pd.DataFrame:
     return pd.DataFrame(rows)
 
 
+def offense_by_driver(cache: Path) -> pd.DataFrame:
+    """For each offense and driver group: the offense's share of the group's named driving errors over its share of all
+    drivers'; for `dui`, the group's share of drivers impaired over all drivers'. Each starts with SHRINK expected cases'
+    worth of all drivers' pattern."""
+    def counts(name: str) -> pd.DataFrame:
+        d = pd.read_csv(cache / f"chi_{name}_by_driver.csv", dtype={"sex": str})
+        d = d[d.sex.isin(["M", "F"]) & d.age.between(AGE_FROM[0], AGE_TO)]
+        return d.assign(cell=np.where(d.sex == "M", 0, len(AGE_FROM)) + np.searchsorted(AGE_FROM, d.age.to_numpy(), side="right") - 1)
+    act, state = counts("driver_action"), counts("physical_condition")
+    act = act.assign(offense=act.driver_action.map(OFFENSE)).dropna(subset=["offense"])
+    state = state.assign(offense=np.where(state.physical_condition.isin(IMPAIRED), "dui", "sober"))
+    rows = []
+    for d, names in ((act, list(dict.fromkeys(OFFENSE.values()))), (state, ["dui"])):
+        t = d.pivot_table(index="cell", columns="offense", values="n", aggfunc="sum", fill_value=0).reindex(range(len(cells())), fill_value=0)
+        share = t.sum(axis=0) / t.to_numpy().sum()
+        for o in names:
+            expected = t.sum(axis=1) * share[o]
+            rows += [dict(offense=o, sex=cells()[i][0], age_band=cells()[i][2:], lift=round((t.at[i, o] + SHRINK) / (expected[i] + SHRINK), 3))
+                     for i in t.index]
+    return pd.DataFrame(rows)
+
+
+def impaired_by_weekday(cache: Path) -> pd.Series:
+    """Share of crash drivers found impaired by weekday (0 = Monday) over all days' (config.DUI_WEEKDAY)."""
+    d = pd.read_csv(cache / "chi_physical_condition_by_weekday.csv")
+    d = d.assign(weekday=(d.dow + 6) % 7, bad=d.physical_condition.isin(IMPAIRED))          # the source's 0 is Sunday
+    n = d[d.bad].groupby("weekday").n.sum()
+    return (n / n.mean()).round(2)
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--cache", type=Path, default=Path("reference/_cache"))
@@ -125,6 +165,8 @@ def main() -> None:
                        theft_hours(a.cache / "chi_theft_by_weekday_hour.csv").assign(group="theft")])
     hours[["group", "weekday", "hour", "share"]].to_csv(a.out / "hour_of_day.csv", index=False, lineterminator="\n")
     hour_by_driver(drivers).to_csv(a.out / "crash_hour_by_driver.csv", index=False, lineterminator="\n")
+    offense_by_driver(a.cache).to_csv(a.out / "offense_by_driver.csv", index=False, lineterminator="\n")
+    print("impaired drivers by weekday, against the average day: " + ", ".join(map(str, impaired_by_weekday(a.cache))))
     night = drivers.assign(night=(drivers.hour >= 21) | (drivers.hour < 5))
     print("crashes from 9 PM to 5 AM, by kind: " + ", ".join(
         f"{k} {np.average(g.night, weights=g.n):.1%} of {g.n.sum():,.0f}" for k, g in night.groupby("kind")))

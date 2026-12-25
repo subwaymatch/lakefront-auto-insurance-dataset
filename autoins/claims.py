@@ -156,16 +156,25 @@ NEVER = 10 ** 9                      # a day that never comes (a car never value
 # Claim detail (ASSUMED shapes). Bodily injury attorney involvement was 57% in 2022 and the litigation rate
 # 10% to 18% (Insurance Research Council, 2026); about half of represented claimants hire an attorney
 # within days of the accident and 80% within weeks (IRC survey, 2026). Suits are filed within the
-# two-year statute of limitations (735 ILCS 5/13-202). Illinois bars recovery by a party more than 50%
+# two-year statute of limitations (735 ILCS 5/13-202: an action for damages for an injury to the person is commenced
+# within two years). Illinois bars recovery by a party more than 50%
 # at fault (735 ILCS 5/2-1116), so an insured paying a liability claim is 51% to 100% at fault.
 ATTORNEY_LAG_DAYS = ((0.5, 1, 8), (0.3, 8, 31), (0.2, 31, 181))   # (share, from, before) days after the accident
 SUIT_LAG_DAYS = (60, 421)            # from the later of retaining an attorney and presenting the claim to filing suit
 SUIT_LIMIT_DAYS = 729                # suits are filed inside the two-year statute
+# The deadline shapes what happens before it. Talks go on until it is near, and then the claim is sued or settled, as a
+# claimant who does neither loses it: this share of suits comes in the last months (ASSUMED), and a bodily injury claim that
+# would have been paid after the deadline with no suit is settled before it. How long before is exponential, with this mean
+DEADLINE_SUIT_P, DEADLINE_MEAN_DAYS, DEADLINE_MOST_DAYS = 0.25, 40.0, 180
 SUIT_TO_CLOSE = dict(min_days=30, mean_extra=90.0)   # a filed suit runs at least this long before the feature closes
 POLICE_REPORT_P = {"AF_MV": 0.60, "AF_SV": 0.55, "AF_PED": 0.95, "NAF": 0.60, "PARKED": 0.35, "THEFT_TOTAL": 0.97,
                    "THEFT_PARTIAL": 0.85, "VANDALISM": 0.60, "FIRE": 0.70, "ANIMAL": 0.15, "GLASS": 0.02,
                    "WEATHER": 0.05, "FLOOD": 0.10, "OTHER_COMP": 0.20, "HAIL_CAT": 0.01, "WIND_CAT": 0.03, "FLOOD_CAT": 0.05,
                    "ROADSIDE": 0.0}
+# The police write up a crash that hurt someone, or whose car could not be driven away, more often than another (ASSUMED sizes;
+# in Illinois a crash with an injury, or with over $1,500 of damage, must be reported). POLICE_REPORT_P is before an injury, over
+# cars towed and not
+POLICE_REPORT_INJURED, POLICE_REPORT_TOWED = 0.30, 0.20
 SIU_REFERRAL_P = 0.012               # base rate of referral to the special investigations unit
 INJURY_TYPES = ["Soft Tissue", "Laceration", "Fracture", "Head or Spinal Injury", "Fatality"]
 # "No such day" for a claim's optional dates (attorney, suit, reopening, fraud referral, chargeable). Not -1: claims
@@ -476,13 +485,21 @@ def _injury_detail(f: pd.DataFrame, cal, R: np.random.Generator) -> pd.DataFrame
     (p1, a1, b1), (p2, a2, b2), (_, a3, b3) = ATTORNEY_LAG_DAYS
     lag = np.where(u < p1, R.integers(a1, b1, n), np.where(u < p1 + p2, R.integers(a2, b2, n), R.integers(a3, b3, n)))
     run = SUIT_TO_CLOSE["min_days"] + np.floor(R.exponential(SUIT_TO_CLOSE["mean_extra"], n)).astype(int)
-    att_lit, suit, cd_lit = litigation_timeline(day, od, cd, lag, R.integers(*SUIT_LAG_DAYS, n), run)
+    ready = np.maximum(day + lag, od)
+    before = np.minimum(np.floor(R.exponential(DEADLINE_MEAN_DAYS, n)), DEADLINE_MOST_DAYS).astype(np.int64)
+    suit_lag = R.integers(*SUIT_LAG_DAYS, n)
+    suit_lag = np.where(R.random(n) < DEADLINE_SUIT_P, np.maximum(day + SUIT_LIMIT_DAYS - before - ready, suit_lag), suit_lag)
+    att_lit, suit, cd_lit = litigation_timeline(day, od, cd, lag, suit_lag, run)
     # courts sit on business days: the suit is filed on one, still inside the statute and after the attorney and
     # the claim; the feature then closes (on a business day) no sooner than `run` days after the suit
-    ready = np.maximum(att_lit, od)
     suit = cal.business_between(suit, ready, day + SUIT_LIMIT_DAYS, R.random(n))
     cd_lit = cal.spread_business(np.maximum(cd, suit + run), R.random(n))
     cd = np.where(lit, cd_lit, cd)
+    # a claimant who has not sued settles before the deadline (a claim against an insured: their own uninsured motorist claim
+    # is on the policy's contract)
+    unsued = (cvg == "BI") & (paid > 0) & ~lit & (cd > day + SUIT_LIMIT_DAYS)
+    last = day + SUIT_LIMIT_DAYS
+    cd = np.where(unsued, cal.business_between(np.maximum(last - before, np.minimum(od + 1, last)), od, last, R.random(n)), cd)
     # without a suit the attorney is simply retained before the feature closes
     att = np.where(lit, att_lit, np.minimum(day + lag, np.maximum(cd - 1, day)))
     f["close_day"] = cd
@@ -503,7 +520,13 @@ def _claim_detail(occ: pd.DataFrame, f: pd.DataFrame, R: np.random.Generator, ca
     fatal = occ.occ.isin(f.occ[f.injury_type.to_numpy() == "Fatality"]).to_numpy() if "injury_type" in f else np.zeros(n, dtype=bool)
     if "fatal_crash" in occ:                  # an insured killed with no claim of their own (no medical payments)
         fatal = fatal | occ.fatal_crash.fillna(False).to_numpy().astype(bool)
-    occ["police_report"] = fatal | (R.random(n) < np.clip(occ.peril.map(POLICE_REPORT_P).fillna(0.1).to_numpy() + 0.30 * injured, 0, 0.98))
+    # (the chance of a tow comes off, so the average over cars towed and not is POLICE_REPORT_P)
+    towed = np.zeros(n)
+    if "towed" in occ:
+        crash = np.isin(peril, ["AF_MV", "AF_SV", "NAF"])
+        towed = np.where(crash, occ.towed.to_numpy().astype(float) - occ.peril.map(C.TOW_P).fillna(0.0).to_numpy(), 0.0)
+    p_report = occ.peril.map(POLICE_REPORT_P).fillna(0.1).to_numpy() + POLICE_REPORT_INJURED * injured + POLICE_REPORT_TOWED * towed
+    occ["police_report"] = fatal | (R.random(n) < np.clip(p_report, 0, 0.98))
     # The share of fault is part of the crash: truth.simulate draws it (occ.fault), and what liability pays and
     # subrogation recovers follow from it. Claims handed in without one are given one here, as it was once drawn for
     # all (still drawn either way, so the draws after it do not move)

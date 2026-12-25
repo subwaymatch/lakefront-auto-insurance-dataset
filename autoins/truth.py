@@ -999,6 +999,7 @@ def simulate(c: dict, st: Static, cal: Calendar, rng: np.random.Generator, occ_o
     n_occ = occ_offset
     side = rng if side is None else side
     severity = []                                      # each occurrence's severity (config.CRASH_SEVERITY_CORR)
+    towed = []                                         # the occurrences whose car had to be towed, with the cover or without
     rho = C.CRASH_SEVERITY_CORR
 
     def sev(ids, key):
@@ -1291,7 +1292,9 @@ def simulate(c: dict, st: Static, cal: Calendar, rng: np.random.Generator, occ_o
         return kept
 
     def tow(ids, vi, peril, share=None):
-        m = c["has_tow"][vi] & happens(ids, "TOW", C.TOW_P.get(peril, 0.0))
+        needed = happens(ids, "TOW", C.TOW_P.get(peril, 0.0))
+        towed.append(ids[needed])
+        m = c["has_tow"][vi] & needed
         cost = tow_cost(rng.standard_normal(m.sum()))
         paid, cwp = np.minimum(cost, C.TOWING_LIMIT), rng.random(m.sum()) < C.CWP["TOW"]
         back = 0.0 if share is None else np.where(cwp, 0.0, share[m] * paid)
@@ -1568,6 +1571,8 @@ def simulate(c: dict, st: Static, cal: Calendar, rng: np.random.Generator, occ_o
                 cap=c["bi_pp"][vi[o]], room=c["bi_pa"][vi[o]])
 
     occ = pd.concat(occs, ignore_index=True) if occs else pd.DataFrame()
+    if len(occ):
+        occ["towed"] = np.isin(occ.occ.to_numpy(), np.concatenate(towed) if towed else [])
     feat = number_claimants(pd.concat(feats, ignore_index=True)) if feats else pd.DataFrame()
     wrecks = pd.concat(wrecks, ignore_index=True)
     # a car in the shop for a paid repair is not on the road: the crashes drawn for those days do not happen (nor

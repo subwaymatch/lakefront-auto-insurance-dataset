@@ -690,3 +690,12 @@ No table or column was added, renamed or removed. One cause of loss is new:
 | Table | Column | Change |
 |---|---|---|
 | `cause_of_loss`, `claim` | `cause_of_loss` | `AF_PED` is new: a pedestrian or bicyclist struck, the insured at fault. A query that lists the at-fault crashes (`AF_MV`, `AF_SV`) by code should add it, or use `claim.at_fault` |
+
+## Added after the realism audit of d5fdc35
+
+No table or column was added, renamed or removed. Two columns have new values:
+
+| Table | Column | Change |
+|---|---|---|
+| `customer_contact` | `purpose` | `Claim Delay Explanation` is new: the letter that tells an insured why the claim for their own car is still unresolved more than 40 days after its report (50 Ill. Adm. Code 919.80(b)(2)) |
+| `billing_receipt` | `payment_method` | A refund can now be `Credit Card` or `EFT`; all were `Check`. A query that finds refunds by their method should use `receipt_type = 'Refund'` |

@@ -998,13 +998,18 @@ FAULT_SHARE = {
 # these losses on those days (truth.off_the_road; ASSUMED which: the ones that happen while it is driven, an animal
 # strike among them; a car at a body shop can still be stolen, vandalized, hit where it stands or caught in a storm)
 OFF_ROAD_PERILS = ("AF_MV", "AF_SV", "AF_PED", "NAF", "ANIMAL")
-# How the costs of one crash move together (ASSUMED). Each crash has a severity, a standard normal draw, and each
+# How the costs of one crash move together. Each crash has a severity, a standard normal draw, and each
 # of these draws is correlated with it (a Gaussian copula): the damage to the insured car, the damage to the other
 # car, whether anyone is hurt and how badly, medical payments, whether the car is towed, and the days in a rental
 # car (with the repair). Every coverage keeps its own distribution. An injury or medical payment is likelier in a
 # severe crash and costlier there, so the claims that happen would cost more on average than calibrated: their
-# costs are scaled back by that selection's known lift (truth.selection_lift), keeping expected costs unchanged.
-CRASH_SEVERITY_CORR = {"COLL": 0.6, "PD": 0.5, "INJURY": 0.45, "INJURY_SEV": 0.35, "MED": 0.4, "TOW": 0.6, "RENT_DAYS": 0.5,
+# costs are scaled back by that selection's known lift (truth.selection_lift), keeping expected costs unchanged
+# (before policy limits, which raise what is paid by 1% to 2% on bodily injury and 2% to 4% on medical payments).
+# Two draws are correlated by the product of their two figures here. Towing and injury are ANCHORED (City of Chicago Traffic
+# Crashes, 33,632 crashes of two moving cars, January to June 2024): someone in the other car is hurt in 25.5% of crashes
+# whose car is towed and 6.3% of the others (a correlation of 0.46 behind the two: TOW x INJURY), someone in the car itself
+# in 31.4% and 5.5% (0.58: TOW x MED, a little lower here, as few claim medical payments). The rest are ASSUMED.
+CRASH_SEVERITY_CORR = {"COLL": 0.75, "PD": 0.6, "INJURY": 0.62, "INJURY_SEV": 0.35, "MED": 0.68, "TOW": 0.75, "RENT_DAYS": 0.5,
                        "DEATH": 0.8}
 # A crash can kill the insured at the wheel (ASSUMED, sized on NHTSA's counts: about 20,000 drivers die a year in
 # some 10 million vehicles in police-reported crashes, 0.2%; an insurance claim is often a smaller crash than a
@@ -1056,6 +1061,23 @@ MAJOR_VIOLATIONS = ["DUI", "Reckless driving", "Driving while suspended", "Speed
                     "Leaving the scene"]
 # (no one is convicted of leaving the scene without a crash: those come only from CRASH_TICKET_MAJOR_MIX)
 MAJOR_VIOLATION_P = [0.43, 0.20, 0.185, 0.185, 0.0]
+# Who is convicted of what. The offenses above are the average driver's; each sex and age band has its own mix (ANCHORED:
+# reference/offense_by_driver.csv, what Chicago's police say drivers in crashes did wrong, 2021-2025: the young drive too
+# fast and look at the phone, the old fail to yield). The offense each conviction follows; those not listed are the same
+# for all.
+OFFENSE_OF = {"Speeding 1-14 mph over": "speeding", "Speeding 15-25 mph over": "speeding", "Speeding 26+ mph over": "speeding",
+              "Reckless driving": "speeding", "Disobeyed traffic signal": "signal", "Disobeyed stop sign": "signal",
+              "Improper lane usage": "lane", "Following too closely": "following", "Using phone while driving": "phone",
+              "Failure to yield": "yield", "DUI": "dui"}
+# Driving under the influence has its own curve by age and sex, and its own days (ANCHORED). By age: arrests per 1,000 people
+# (FBI, Crime in the United States 2019, table 38; Census population of 2019), highest from 21 to 34, here over the average
+# driver-year of the book, so the number of DUI convictions stays as tuned. By sex: men are 74% of those arrested (tables 39, 40)
+# and 71% of the impaired drivers in Chicago's crashes. By weekday, from Monday: the impaired drivers in Chicago's crashes of
+# 2021-2025 against the average day's (4,292 drivers). They are few on a Tuesday and twice as many at the weekend.
+DUI_AGE_KNOTS = [16, 17, 19.5, 23, 27.5, 32.5, 37.5, 42.5, 47.5, 52.5, 57.5, 62.5, 72]
+DUI_BY_AGE = [0.12, 0.18, 1.00, 2.20, 2.12, 1.81, 1.53, 1.26, 1.02, 0.86, 0.69, 0.45, 0.14]
+DUI_BY_SEX = (1.48, 0.52)           # men, women
+DUI_WEEKDAY = [0.87, 0.64, 0.74, 0.80, 1.05, 1.38, 1.52]
 # Tickets at crashes. When the police write up a crash, they cite about a third of the drivers whose driving caused it
 # (ANCHORED: 32.2% of crash-involved drivers with a contributing driver action were cited for a moving violation, New
 # Jersey 2010-2011: Curry et al. 2014), and about half of those end as a conviction on the driving record an insurer
@@ -1080,6 +1102,12 @@ CRASH_TICKET_MAJOR_MIX = {"AF_MV": [0.30, 0.20, 0.15, 0.05, 0.30], "AF_SV": [0.5
 # (ANCHORED: NHTSA's Traffic Safety Facts find drivers in fatal crashes about three times as often alcohol-impaired at
 # night, 6 PM to 6 AM, as by day: 2.8 times in 2021, 3.1 in 2020, 3.5 in 2015; its night is longer than this one)
 DUI_NIGHT_FACTOR = 3.0
+# Crashes that hurt people come at night more often than those that do not (ANCHORED: Chicago 2021-2025, 10 PM to 5 AM against
+# the rest of the day: someone is hurt in 22.3% against 14.2% of crashes between moving cars, and killed or badly hurt in 2.69%
+# against 1.09%; in single-car crashes 23.6% against 17.3%, and 5.21% against 3.04%). How much likelier those hours are than
+# in the hour profile (reference/hour_of_day.csv, all crashes) for a crash with no one hurt, with someone hurt, and with a
+# fracture or worse; the first is under 1, so that all crashes together keep the profile.
+INJURY_NIGHT_FACTOR = {"crash_at_fault": (0.84, 1.35, 1.75), "crash": (0.94, 1.50, 1.95), "crash_single": (0.93, 1.30, 1.65)}
 LOOKBACK_DAYS = 3 * 365
 
 # --------------------------------------------------------------------------
@@ -1179,6 +1207,8 @@ NONPAY_GRACE_DAYS = (21, 28)         # from the missed due date to the cancellat
 REINSTATEMENT = dict(p=0.30, window_days=30, mean_days=7.0, fee=25.00)
 UW_CANCEL_NEW_BUSINESS_P = 0.008
 UW_CANCEL_DAYS = (36, 60)            # an underwriting cancellation takes effect this many days after inception
+DELAY_LETTER_DAYS = 40               # a claim for damage to the insured's own car unresolved this many days after its report is
+                                     # explained to the insured in writing (ANCHORED: 50 Ill. Adm. Code 919.80(b)(2))
 UW_NOTICE_DAYS = 31                  # its notice of cancellation is mailed at least this many days before
 CANCEL_KEYING_MAX_DAYS = 10                # an insured-request cancellation is keyed within two weeks of taking effect
 

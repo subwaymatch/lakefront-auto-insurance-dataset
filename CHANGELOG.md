@@ -176,6 +176,11 @@ v1.1.0. Figures for stages 1 to 4 are for the default run at the time (seed 2025
    calendar; lenders and lessors set the least cover they accept; converters are stolen from the cars that have the
    good ones; an insured can hit a pedestrian or a cyclist (a new cause of loss, `AF_PED`); and rentals and loan rates
    follow 2021 to 2026 as they went.
+34. **Unreleased, An audit of d5fdc35: one crash, one severity.**
+   A crash that leaves a car on a tow truck hurts people more often, and one at night more often still; convictions
+   for speeding, failing to yield and driving under the influence go to the drivers who do it; older drivers put the
+   phone away and stay home at night; claimants sue or settle before the two-year deadline; a letter explains a claim
+   that takes over 40 days; and a refund goes back to the card or account that paid.
 
 ### Releases
 
@@ -208,6 +213,43 @@ published files; it is given where the changelog recorded it.
 
 Every release is seed 20250101 from 1 January 2022, and the same seed and options always produce
 byte-identical files with the pinned library versions (`requirements.txt`).
+
+## Unreleased: An audit of d5fdc35
+
+An audit of `main` at `d5fdc35` ([docs/realism-audit-d5fdc35.md](docs/realism-audit-d5fdc35.md)) asked whether the
+parts of one claim, one driver's record and one account fit each other. Its main finding: a crash hard enough for a tow
+truck was barely harder on the people in it. Seven findings are fixed, with two latent generator faults and two
+validator checks that a sound book can fail. No table or column changed; `customer_contact.purpose` has one new value
+(`Claim Delay Explanation`), and refunds in `billing_receipt` are no longer all checks.
+
+Figures are for the default run after these changes (content hash `947608e5031080fb`): 30,350 claims (6,738 roadside
+calls, 5,871 with a dispatch record), an overall accident-year loss ratio of 72.7%, and 482 validation checks. The
+default and seeds 101, 7, 11, 23 and 42 pass them all. The loss ratio is 4.6 points higher than before, nearly
+all by claim luck: the expected one moved by 0.6 of a point at most in any year. `docs/review_response.md` answers each
+finding with before and after figures.
+
+- **One crash, one severity.** When an at-fault crash with another car needs a tow, someone in the other car is in the
+  end paid for an injury 39% of the time, against 16% when it does not (33% and 17% before), and the police write it up 84%
+  of the time against 59% (`CRASH_SEVERITY_CORR`). 66% of cars written off in such a crash were towed (57% before).
+- **Injuries at night.** Such a crash between 10 PM and 5 AM brings a paid injury 36% of the time, against 28% at
+  other hours (27% each before) (`INJURY_NIGHT_FACTOR`).
+- **Who is convicted of what.** The new `reference/offense_by_driver.csv` gives each sex and age its own mix of
+  offenses. Speeding is 50% of minor convictions under 25 and 35% from 65 (46% and 47% before). DUIs peak from 21 to
+  34, not under 18; 67% are men's and 54% fall from Friday to Sunday (59% and 48% before).
+- **Telematics by age.** Drivers of 75 and over handle the phone for 0.47 minutes per 100 miles, against 2.42 at 35 to 49
+  (2.35 and 1.95 before), and drive least at night. The average driver's figures are as they were.
+- **The two-year deadline.** 58 of 262 injury suits come in the last six months before it (3 of 254 before), and no
+  claim is first settled after it without a suit (`claims._injury_detail`).
+- **Delay letters.** 1,656 claims for the insured's own car that were unresolved after 40 days have the letter Illinois
+  requires.
+- **Refunds.** 36% of refunds go to the card that paid and 19% to the bank account; the rest are checks.
+- **Latent faults.** A renewal is issued with the multi-policy discount the company knew of when it was offered. A
+  conviction read when a car is rated again after the policy ended is in `driver_incident`.
+- **Validator.** 11 new checks, with negative controls in `tests/test_audit_d5fdc35.py`. One check no longer mistakes a
+  customer's own cancellation for a lost car's, and another no longer mistakes a shared accident limit for a reserve cut
+  behind a lawyer's back.
+- **For contributors.** A new `AGENTS.md` tells coding agents how to generate images: OpenAI's GPT Image 2.6 through the
+  Batch API, at low quality, on a transparent background.
 
 ## Unreleased: An audit of d79ee54
 
