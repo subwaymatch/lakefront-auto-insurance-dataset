@@ -260,19 +260,24 @@ class EquipCarsTest(unittest.TestCase):
 
 class PlateTest(unittest.TestCase):
     def test_formats(self) -> None:
-        self.assertEqual(identifiers.plate_text(0), "AA 00000")
-        self.assertEqual(identifiers.plate_text(100_000), "AB 00000")
-        self.assertEqual(identifiers.plate_text(2_612_345), "BA 12345")
-        self.assertEqual(identifiers.plate_text(26 ** 2 * 100_000 - 1), "ZZ 99999")
-        self.assertEqual(identifiers.plate_text(0, older=True), "A00 0000")
-        self.assertEqual(identifiers.plate_text(15_123_456, older=True), "P12 3456")
-        for text, ok in (("AB 12345", True), ("P12 3456", True), ("AB12345", False), ("ab 12345", False), ("ABC 1234", False),
+        self.assertEqual(identifiers.plate_text(0), "AA 00001")
+        self.assertEqual(identifiers.plate_text(99_999), "AB 00001")
+        self.assertEqual(identifiers.plate_text(24 * 99_999 + 12_344), "BA 12345")
+        self.assertEqual(identifiers.plate_text(24 ** 2 * 99_999 - 1), "ZZ 99999")
+        self.assertEqual(identifiers.plate_text(0, older=True), "A00 0001")
+        self.assertEqual(identifiers.plate_text(13 * 999_999 + 123_455, older=True), "Q12 3456")
+        self.assertEqual(identifiers.truck_plate_text(0), "1200000B")
+        self.assertEqual(identifiers.ev_plate_text(0), "10001 EL")
+        self.assertEqual(identifiers.ev_plate_text(identifiers.EV_NUM_CAPACITY), "A1001 EL")
+        for text, ok in (("AB 12345", True), ("P12 3456", True), ("1234567B", True), ("12345 EL", True), ("A1234 EL", True),
+                         ("AI 12345", False), ("AO 12345", False), ("AA 00000", False), ("M12 3456", False),
+                         ("AB12345", False), ("ab 12345", False), ("ABC 1234", False),
                          ("A1 23456", False), ("AB 123456", False), ("", False)):
             self.assertEqual(identifiers.plate_is_valid(text), ok, text)
 
     def test_one_number_one_plate(self) -> None:
         r = np.random.default_rng(2)
-        for older, most in ((False, 26 ** 2 * 100_000), (True, 26 * 1_000_000)):
+        for older, most in ((False, 24 ** 2 * 99_999), (True, 21 * 999_999)):
             serial = np.unique(r.integers(0, most, 50_000))
             plates = [identifiers.plate_text(k, older) for k in serial]
             self.assertEqual(len(set(plates)), len(serial))

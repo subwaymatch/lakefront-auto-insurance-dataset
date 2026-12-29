@@ -19,7 +19,7 @@ Two more coverages are tied to that liability policy:
 - **Uninsured motorist (UM) bodily injury is mandatory**, including hit-and-run, at no less than 25/50. By default it equals the policy’s bodily injury limits; the named insured can reject, in writing, only the part above the minimum. ([215 ILCS 5/143a](https://www.ilga.gov/Documents/legislation/ilcs/documents/021500050K143a.htm), [143a-2](https://www.ilga.gov/Documents/legislation/ilcs/documents/021500050K143a-2.htm))
 - **Underinsured motorist (UIM) coverage is required when UM limits exceed the minimum**, at the same limits as the UM coverage. A policy with only 25/50 UM need not include it. (143a-2(4))
 
-**Uninsured motorist property damage** must be offered but need not be bought. It has a deductible of at most $250 and pays nothing if the at-fault driver can’t be identified. (143a(2))
+**Uninsured motorist property damage** must be offered but need not be bought. It has a deductible of at most $250 and pays nothing if the at-fault driver can’t be identified. (143a-2(7))
 
 **Nothing else is required.** Illinois has no no-fault law, so personal injury protection (PIP) isn’t required, and neither is medical payments coverage. Collision and comprehensive are optional by law, though lenders require them on financed cars. ([IDOI shopping guide](https://idoi.illinois.gov/consumers/consumerinsurance/auto-insurance-shopping-guide.html))
 

@@ -177,10 +177,21 @@ v1.1.0. Figures for stages 1 to 4 are for the default run at the time (seed 2025
    good ones; an insured can hit a pedestrian or a cyclist (a new cause of loss, `AF_PED`); and rentals and loan rates
    follow 2021 to 2026 as they went.
 34. **Unreleased, An audit of d5fdc35: one crash, one severity.**
-   A crash that leaves a car on a tow truck hurts people more often, and one at night more often still; convictions
-   for speeding, failing to yield and driving under the influence go to the drivers who do it; older drivers put the
-   phone away and stay home at night; claimants sue or settle before the two-year deadline; a letter explains a claim
-   that takes over 40 days; and a refund goes back to the card or account that paid.
+    A crash that leaves a car on a tow truck hurts people more often, and one at night more often still; convictions
+    for speeding, failing to yield and driving under the influence go to the drivers who do it; older drivers put the
+    phone away and stay home at night; claimants sue or settle before the two-year deadline; a letter explains a claim
+    that takes over 40 days; and a refund goes back to the card or account that paid.
+35. **Unreleased, An audit of 030dd84: operational, statutory, and financial realism across all tables.**
+    EVs no longer receive fuel-delivery dispatches and roadside app adoption tracks age and year; telematics speeding
+    and acceleration decline past 65 while owner-retained salvage stops emitting scores; represented injury claims wait
+    for counsel, negotiate within a bounded window, and carry stochastic defense billing with a $500 expense-reserve
+    floor; SIU holds post-referral loss payments until close and targets fires and early-inception claims; struck
+    pedestrians get trauma codes, hospitals and ERs handle serious medical bills, and third-party claims keep coherent
+    shops, claimants, and counsel; total-loss sales tax is capped at replacement value and total thefts follow recovery
+    windows; billing receipts peak on the due date with realistic mail transit, open past-due fees, and estate checks;
+    Illinois plates follow EV (`EL`) and pickup (`B`) classes without `I`/`O`, VIN WMIs are unique per make, GL line
+    IDs are contiguous, vehicle acquisition/demographics/leasing/EV parking match public patterns, and cash yields
+    follow monthly `TB3MS`.
 
 ### Releases
 
@@ -213,6 +224,71 @@ published files; it is given where the changelog recorded it.
 
 Every release is seed 20250101 from 1 January 2022, and the same seed and options always produce
 byte-identical files with the pinned library versions (`requirements.txt`).
+
+## Unreleased: An audit of 030dd84
+
+An audit of `main` at `030dd84` ([docs/realism-audit-030dd84.md](docs/realism-audit-030dd84.md)) reviewed cross-table
+operational, statutory, demographic, and financial realism across all 44 operating tables and 9 answer-key tables. Ten
+findings are fixed, together with one latent hindsight fault in total-loss tax reconciliation and two latent validator
+edge cases caught during six-seed verification. No table or column changed; `vendor.vendor_type` adds `Hospital/ER`
+(30 regional hospitals and emergency departments, expanding `vendor` from 685 to 715 rows), `insured_vehicle.license_plate`
+now emits Illinois `EL` electric-vehicle plates and Class `B` pickup plates without `I`/`O`, and `site/content/illinois.md`
+fixes the `215 ILCS 5/143a-2(7)` UMPD citation.
+
+Figures are for the default run after these changes (content hash `73bca2455acfa3cd`): 30,581 claims (6,704 roadside
+calls, 5,802 with a dispatch record), an overall accident-year loss ratio of 69.0% (non-catastrophe losses against
+expected 0.974; six-seed mean 0.980, SE 0.005), and 516 validation checks. The default and seeds 101, 7, 11, 23 and 42
+pass all 516 checks with zero warnings, and a repeat default build is bit-for-bit identical across all 53 CSVs.
+`docs/review_response.md` answers each finding with before and after figures.
+
+- **Roadside dispatch.** Electric vehicles never receive `Fuel Delivery` dispatches (`0/70`, down from `5/54`; weight
+  shifted to `Tow`), `ROADSIDE` is added to `OFF_ROAD_PERILS` (`0` roadside calls while in a repair shop, down from
+  `3`), and `Mobile App` request share falls with driver age (`71.8%` under 35 vs `22.5%` at 70+) while
+  growing from 2022 to 2026 (`44.2%` to `53.5%`).
+- **Telematics.** Speeding and rapid acceleration now decline past age 65 (50–64 vs 75+: speeding `1.52%` vs `0.89%`,
+  acceleration `0.45` vs `0.29`) with higher adult male speeding (`2.12%` vs `1.61%`), and owner-retained salvage
+  vehicles stop generating telematics score periods while off-road (`0/177` overlaps, down from `32/162`).
+- **Injury and litigation.** Non-advance loss payments never precede `attorney_date` (`0`, down from `17`), non-litigated
+  represented claims follow a bounded negotiation window (`0.00%` 1-day close-attorney pile-up, down from `5.14%`),
+  defense counsel bills on stochastic quarterly intervals (`14.4%` 3-bill closed suits vs `100%`, bill-count/duration
+  correlation `0.98`), and litigated Expense reserves undergo 180-day reviews with a `$500` floor (`0` mid-suit `$0`
+  drops, down from `89`).
+- **SIU workflow.** Post-referral loss payments wait until `siu_referral.closed_date` (`0/535` paid mid-investigation,
+  down from `243/388`), and `FIRE` (`10.8%`) and first-30-day (`8.2%`) claims draw materially higher referral rates than
+  baseline (`1.8%`).
+- **Medical, vendors, and claimants.** Struck pedestrians (`AF_PED`) use a pedestrian trauma ICD-10-CM distribution (`0`
+  seat-belt/dashboard codes; `85.9%` lower extremity/head vs `3.5%` whiplash), 30 `Hospital/ER` vendors receive serious
+  and fatal medical bills (`0/41` fatal MED to chiropractors/PT, down from `15/28`), single-vehicle `AF_SV` claims no
+  longer merge PD property owners with BI passengers (`0`, down from `29`), 3P PD body shops sit near the claimant's ZIP
+  (median `7.6 mi` to claimant vs `18.7 mi` to insured), multi-BI co-claimants share counsel (`66.7%` same firm, up from
+  `0%`), and co-represented MED+UM features link counsel (`0/14` missing MED attorney, down from `9/9`).
+- **Total-loss tax cap and total thefts.** `Tax and Fees` caps sales tax reimbursement at `min(totaled_acv, replacement_acv)`
+  per `215 ILCS 5/154.9` (using each replacement vehicle's immutable inception odometer `odo0`, max excess over cap
+  `$0.36` vs `$1,444.98`). Unrecovered `THEFT_TOTAL` claims value in 10–18 business days (median `21` calendar days, `0`
+  outside window), recovered repairable thefts close normally (median `20d` vs `47d`), and stripped recovered total
+  thefts yield salvage (`$70,706` vs `$0`).
+- **Billing.** Non-EFT receipts peak on the due date rather than the day before (`34,261` on due date vs `80`), mailed
+  paper checks on billed invoices require at least 3 days transit (`0` fast `<3d` checks, down from `4,558`), open
+  past-due invoices accrue their `$10` late fee (`0/39` missing, down from `35/35`), post-death receipts on deceased
+  policies arrive by estate check (`0/38` non-Check, down from `22/29`), and reinstated bills falling due during the
+  lapse carry no extra late fee (`0/551`, down from `203/541`).
+- **Identifiers and general ledger.** Illinois plates use `EL` for EVs (`100%`) and Class `B` for pickups (`100%`) with
+  no `I`/`O`/`Q` (`0`, down from `9,864`); every make has a unique synthetic WMI (`0` collisions, down from `2`); and
+  `gl_journal.journal_line_id` is contiguous within every journal entry (`0` gaps, down from `529`).
+- **Acquisition, mileage, demographics, leasing, and parking.** Pre-2022 owned vehicle dates follow a smooth curve
+  (`0.52%` on Oct 1–2, down from `7.07%`); `Business` use requires age ≥21 and non-good-student (`0` ineligible, down
+  from `334`) with higher true miles than `Commute` (`17,474` vs `14,601`); `Address Change` preserves commute share
+  (`34.2%`→`34.4%`); adult mortality extends to age 16 (`543` deaths `<65` vs `12`) and divorce declines with age
+  (`4.13%` `<45` vs `0.88%` `60+`); leased vehicles never leave as `Sold` (`0`, down from `162`); EV street parking drops
+  to `3.3%` vs `20.2%` for gas; and new-car leasing tilts toward EVs (`34.7%`), luxury (`32.1%`), and prime credit
+  (`25.7%` vs `3.6%` subprime).
+- **Monthly Treasury yields.** General ledger cash investment income tracks monthly `TB3MS × 85%` (2022–2026) smoothly
+  (`0.13%` in Jan 2022 → `3.61%` in Dec 2022 → `3.86%` in Jan 2023; max step `0.63 pp`), eliminating the flat-annual
+  `+2.00 pp` cliff on January 1, 2023.
+- **Latent faults and validator.** Fixed hindsight odometer mutation in `reconcile_tax_fees` (caught on seed 42), same-day
+  payment double-counting in the UIM per-person reserve check (caught on seed 11), and co-policy late-write-off removal
+  counting in the voided renewal-offer check (caught on seed 42). Added 34 new checks (`integrity_audit_030dd84`, total
+  `516`) and 20 unit tests with negative controls in `tests/test_audit_030dd84.py`.
 
 ## Unreleased: An audit of d5fdc35
 

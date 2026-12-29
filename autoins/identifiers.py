@@ -51,19 +51,29 @@ VIN_VALUE = {**{str(d): d for d in range(10)},
              **dict(zip("STUVWXYZ", range(2, 10)))}
 VIN_WEIGHT = np.array([8, 7, 6, 5, 4, 3, 2, 10, 0, 9, 8, 7, 6, 5, 4, 3, 2])
 PLANT_CODES = "ABCDEFGHJKLMNPRSTUVWXYZ"
-# Licence plates, in Illinois' standard passenger formats: the current series, two letters and five digits
-# (`AB 12345`, issued since the 2017 plate design), and the one before it, a letter and six digits (`A12 3456`).
-# The formats are Illinois'; everything else is ASSUMED: each series is issued in order from the day it began
-# (PLATE_SERIES: older series or not -> first day, numbers in the series), PLATES_PER_DAY numbers a day statewide,
-# so a plate number rises with the day the plate was issued, with gaps for the state's other cars. A car's plate
-# was issued the day its household bought it. Illinois has been replacing its older plates since 2017: a car bought
-# before then still carries its older-series plate with probability PLATE_KEPT_OLDER_P, and otherwise was given a
-# current-series one some day from 2017 to PLATE_REPLACED_BY.
-PLATE_SERIES = {False: ("2017-01-01", 26 ** 2 * 100_000), True: ("2006-01-01", 26 * 1_000_000)}
+# Licence plates, in Illinois' standard passenger, Class B truck (625 ILCS 5/3-815) and electric-vehicle (625 ILCS
+# 5/3-805) formats:
+# - Current passenger series (2017+): `AB 12345`, omitting letters I and O (24 letters) and 00000.
+# - Older passenger series (2006-2016): `A12 3456`, omitting I, O, M, U, W (21 letters) and 00 0000.
+# - Class B truck (pickups <= 8,000 lbs): `1234567B` (seven digits + B, starting near 1,800,000B).
+# - Electric vehicle: `12345 EL` (10001-99999 EL) rolling over to `A1001 EL` (24 letters excluding I/O, 1001-9999).
+# The formats and letter exclusions are Illinois'; rates per day statewide are ASSUMED so numbers rise with issue date.
+PLATE_LETTERS = "ABCDEFGHJKLMNPQRSTUVWXYZ"                  # 24 letters (Illinois excludes I and O)
+PLATE_LETTERS_OLDER = "ABCDEFGHJKLNPQRSTVXYZ"               # 21 letters (2006 series also reserved M, U, W)
+PLATE_SERIES = {False: ("2017-01-01", 24 ** 2 * 99_999), True: ("2006-01-01", 21 * 999_999)}
 PLATES_PER_DAY = 4_000.0
+TRUCK_B_START_DATE, TRUCK_B_BASE, TRUCK_B_PER_DAY = "2006-01-01", 1_200_000, 450.0
+EV_PLATE_START_DATE, EV_PLATES_PER_DAY = "2017-01-01", 32.0
+EV_NUM_CAPACITY = 89_999                                    # 10001 EL .. 99999 EL before rolling to A1001 EL
+EV_ALPHA_SPAN = 8_999                                       # 1001 .. 9999 per prefix letter
 PLATE_KEPT_OLDER_P = 0.40
 PLATE_REPLACED_BY = "2021-12-31"
-PLATE_FORMAT = re.compile(r"[A-Z]{2} \d{5}|[A-Z]\d{2} \d{4}")
+PLATE_FORMAT = re.compile(
+    r"[A-HJ-NP-Z]{2} (?!00000)\d{5}"
+    r"|[A-HJ-LNP-TV-Z](?!00 0000)\d{2} \d{4}"
+    r"|[1-9]\d{6}B"
+    r"|(?:[1-9]\d{4}|[A-HJ-NP-Z][1-9]\d{3}) EL"
+)
 
 
 # table: (the column dating each record's creation, the day the system that keys it went live). ASSUMED history:
@@ -140,24 +150,44 @@ def full_vins(patterns: np.ndarray, makes: np.ndarray, group: np.ndarray, rng: n
 
 
 def plate_text(serial: int, older: bool = False) -> str:
-    """The plate with this number in its series' sequence: `AB 12345` in the current series (the letters turn over
-    every 100,000 plates), `A12 3456` in the older one (the letter every million). One number, one plate."""
+    """The passenger plate with this number in its series' sequence: `AB 12345` in the current series (24 letters
+    excluding I and O; digits 00001..99999), `A12 3456` in the older one (21 letters excluding I, O, M, U, W; digits
+    00 0001..99 9999). One number, one plate."""
     serial = int(serial) % PLATE_SERIES[bool(older)][1]
-    letter = lambda k: chr(65 + k)
     if older:
-        return f"{letter(serial // 1_000_000)}{serial // 10_000 % 100:02d} {serial % 10_000:04d}"
-    return f"{letter(serial // 2_600_000)}{letter(serial // 100_000 % 26)} {serial % 100_000:05d}"
+        num = (serial % 999_999) + 1
+        return f"{PLATE_LETTERS_OLDER[serial // 999_999]}{num // 10_000:02d} {num % 10_000:04d}"
+    num = (serial % 99_999) + 1
+    prefix = serial // 99_999
+    return f"{PLATE_LETTERS[prefix // 24]}{PLATE_LETTERS[prefix % 24]} {num:05d}"
+
+
+def truck_plate_text(serial: int) -> str:
+    """An Illinois Class B truck plate (`1234567B`, 625 ILCS 5/3-815) for pickups up to 8,000 lbs."""
+    num = TRUCK_B_BASE + int(serial) % (9_999_999 - TRUCK_B_BASE)
+    return f"{num:07d}B"
+
+
+def ev_plate_text(serial: int) -> str:
+    """An Illinois electric vehicle plate (`12345 EL` then `A1234 EL`, 625 ILCS 5/3-805)."""
+    cap = EV_NUM_CAPACITY + len(PLATE_LETTERS) * EV_ALPHA_SPAN
+    s = int(serial) % cap
+    if s < EV_NUM_CAPACITY:
+        return f"{10_001 + s:05d} EL"
+    s -= EV_NUM_CAPACITY
+    return f"{PLATE_LETTERS[s // EV_ALPHA_SPAN]}{1_001 + s % EV_ALPHA_SPAN:04d} EL"
 
 
 def plate_is_valid(plate: str) -> bool:
-    """Whether a plate is in one of the two Illinois passenger formats used here: `AB 12345` or `A12 3456`."""
+    """Whether a plate matches one of the Illinois formats used here (passenger, Class B truck, or EL electric)."""
     return PLATE_FORMAT.fullmatch(str(plate)) is not None
 
 
-def license_plates(cfg: C.Config, cal, registered: np.ndarray) -> np.ndarray:
-    """A licence plate for each vehicle, no two alike, from the day (number) its household bought and registered it
-    (see PLATE_SERIES). Within a series the numbers rise with the day of issue: plates are numbered in that order,
-    each after a random gap for the plates the state issued to other cars in between. Draws of its own."""
+def license_plates(cfg: C.Config, cal, registered: np.ndarray, body_type=None, fuel_type=None) -> np.ndarray:
+    """A licence plate for each vehicle, no two alike, from the day (number) its household bought and registered it.
+    When `fuel_type` and `body_type` are provided, battery-electric vehicles receive Illinois EL plates (625 ILCS
+    5/3-805), non-electric pickups receive Class B truck plates (625 ILCS 5/3-815), and all other vehicles receive
+    standard passenger plates (see PLATE_SERIES). Within each series numbers rise with the day of issue."""
     R = stream(cfg.seed, "license plates")
     registered = np.asarray(registered, dtype=np.int64)
     n = len(registered)
@@ -168,12 +198,34 @@ def license_plates(cfg: C.Config, cal, registered: np.ndarray) -> np.ndarray:
     replaced = began[False] + np.floor(w * (day(PLATE_REPLACED_BY) - began[False] + 1)).astype(np.int64)
     issued = np.where(registered >= began[False], registered, np.where(older, np.maximum(registered, began[True]), replaced))
     moment = issued + R.random(n)                           # plates issued on one day, in a random order
+    is_ev = np.asarray(fuel_type) == "Electric" if fuel_type is not None else np.zeros(n, dtype=bool)
+    is_truck = (~is_ev) & (np.asarray(body_type) == "Pickup") if body_type is not None else np.zeros(n, dtype=bool)
+    is_pass = ~(is_ev | is_truck)
     out = np.empty(n, dtype=object)
     for series in (True, False):
-        m = np.flatnonzero(older == series)
-        m = m[np.argsort(moment[m], kind="stable")]
-        serial = np.cumsum(1 + R.poisson(PLATES_PER_DAY * np.diff(np.r_[float(began[series]), moment[m]])))
-        out[m] = [plate_text(k, series) for k in serial]
+        m = np.flatnonzero(is_pass & (older == series))
+        if len(m):
+            m = m[np.argsort(moment[m], kind="stable")]
+            serial = np.cumsum(1 + R.poisson(PLATES_PER_DAY * np.maximum(np.diff(np.r_[float(began[series]), moment[m]]), 0.0)))
+            out[m] = [plate_text(k, series) for k in serial]
+    if is_truck.any():
+        Rt = stream(cfg.seed, "license plates: truck")
+        t0 = day(TRUCK_B_START_DATE)
+        m = np.flatnonzero(is_truck)
+        tm = np.maximum(registered[m], t0) + Rt.random(len(m))
+        ord_ = np.argsort(tm, kind="stable")
+        m, tm = m[ord_], tm[ord_]
+        serial = np.cumsum(1 + Rt.poisson(TRUCK_B_PER_DAY * np.maximum(np.diff(np.r_[float(t0), tm]), 0.0)))
+        out[m] = [truck_plate_text(k) for k in serial]
+    if is_ev.any():
+        Re = stream(cfg.seed, "license plates: electric")
+        e0 = day(EV_PLATE_START_DATE)
+        m = np.flatnonzero(is_ev)
+        em = np.maximum(registered[m], e0) + Re.random(len(m))
+        ord_ = np.argsort(em, kind="stable")
+        m, em = m[ord_], em[ord_]
+        serial = np.cumsum(1 + Re.poisson(EV_PLATES_PER_DAY * np.maximum(np.diff(np.r_[float(e0), em]), 0.0)))
+        out[m] = [ev_plate_text(k) for k in serial]
     return out
 
 
@@ -398,6 +450,22 @@ def surrogate_keys(cfg: C.Config, cal, T: dict, K: dict) -> None:
         moment = cum[c - founded] + size[c - founded] * (pos + 0.5) / per_day          # a day's records spread over it
         so_far = rate * (moment - cum[live - founded])           # records the company created since go-live
         between = np.diff(np.r_[0.0, so_far]) * (1 - share)      # the rest of the company's, between two of this book's
+        if table == "gl_journal" and "journal_number" in t.columns and n > 1:
+            # A balanced journal entry posts its debit/credit lines atomically: other regions' entries fall between
+            # distinct journal_numbers, never interleaved inside one entry's lines.
+            jn = t["journal_number"].to_numpy()[order]
+            same_je = jn[1:] == jn[:-1]
+            # Roll any fractional gap inside an entry onto the first line of the next entry (preserving total scale)
+            carry = 0.0
+            adj = between.copy()
+            for idx_i in range(1, n):
+                if same_je[idx_i - 1]:
+                    carry += adj[idx_i]
+                    adj[idx_i] = 0.0
+                elif carry:
+                    adj[idx_i] += carry
+                    carry = 0.0
+            between = adj
         key = np.empty(n, dtype=np.int64)
         # (the ledger's lines draw from a stream of their own: a journal added to the ledger renumbers no other table)
         gaps = stream(cfg.seed, "key counters: gl_journal") if table == "gl_journal" else R

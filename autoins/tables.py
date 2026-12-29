@@ -302,7 +302,10 @@ def build(cfg: C.Config, ref, pop, res, dev) -> tuple[dict, dict]:
         "umpd_coverage": YN[(veh.has_umpd.to_numpy().astype(bool) & ~veh.has_coll.to_numpy().astype(bool)).astype(int)],
         "gap_coverage": YN[veh.has_gap.to_numpy().astype(int)],
         "vin_prefix": codes["vin_pattern"].to_numpy()[veh.model_idx],
-        "license_plate": identifiers.license_plates(cfg, cal, veh.bought_day.to_numpy()),
+        "license_plate": identifiers.license_plates(
+            cfg, cal, veh.bought_day.to_numpy(),
+            body_type=mdl.body_type.to_numpy()[veh.model_idx],
+            fuel_type=mdl.fuel_type.to_numpy()[veh.model_idx]),
         "removal_reason": np.array(REMOVAL_REASONS)[reason_v],
         "replaces_insured_vehicle_id": pd.Series(veh.replaces + 1).where(veh.replaces >= 0).astype("Int64")})
 
@@ -475,11 +478,20 @@ def build(cfg: C.Config, ref, pop, res, dev) -> tuple[dict, dict]:
     # cheque, not a loss): what the special investigations unit saw paid by the day it decided a file
     loss_paid = pays[(pays.kind.to_numpy() == "Loss") & (pays.amount.to_numpy() > 0)
                      & ~pays.txn.isin(["Void", "Reissue", payments.REMITTANCE]).to_numpy()]
-    feats = feats.assign(paid_day=loss_paid.groupby("feature_id").day.min().reindex(feats.feature_id).fillna(NO_DAY)
-                         .to_numpy().astype(np.int64))
+    siu_of = pd.Series(claims.siu_day.to_numpy(), index=claims.claim_id.to_numpy())
+    lp_siu = loss_paid.claim_id.map(siu_of).fillna(NO_DAY).to_numpy()
+    post_loss = loss_paid[(lp_siu > NO_DAY) & (loss_paid.day.to_numpy() >= lp_siu)]
+    feats = feats.assign(
+        paid_day=loss_paid.groupby("feature_id").day.min().reindex(feats.feature_id).fillna(NO_DAY).to_numpy().astype(np.int64),
+        post_siu_paid_day=post_loss.groupby("feature_id").day.min().reindex(feats.feature_id).fillna(NO_DAY).to_numpy().astype(np.int64))
     T.update(claim_files.build(cfg, cal, ref, T["claim_feature"], feats, claims, cg.open.to_numpy(), cg.close_day.to_numpy(),
                                route["first"], zi_at_loss, emp, desks, vend, detail["files"]))
-    T["roadside_dispatch"] = _roadside_dispatch(cfg, claims, loss_times, detail["roadside_vendor"], D)
+    # Driver age on each claim's loss day (primary driver of the vehicle when no involved driver is recorded, as on ROADSIDE)
+    row_drv_s = rows.set_index("row")["drv"].reindex(claims.row).to_numpy(dtype=float)
+    row_drv = np.where(np.isnan(row_drv_s), veh.primary_drv.to_numpy()[claims.veh.to_numpy()], row_drv_s).astype(np.int64)
+    rs_drv = np.where(claims.drv.to_numpy() >= 0, claims.drv.to_numpy(), row_drv)
+    rs_age = (claims.day.to_numpy() - drv.dob_day.to_numpy()[rs_drv]) / 365.25
+    T["roadside_dispatch"] = _roadside_dispatch(cfg, claims, loss_times, detail["roadside_vendor"], D, driver_age=rs_age)
 
     T.update(_telematics_tables(res.tele, terms, V, D, polno))
     of = res.offers.sort_values(["offer_day", "pol"], kind="stable").reset_index(drop=True)
@@ -667,7 +679,7 @@ ROADSIDE_DISPATCH_LAG_MIN = {"Mobile App": (3, 9.0, 35), "Phone": (5, 13.0, 45)}
 
 
 def _roadside_dispatch(cfg, claims: pd.DataFrame, loss_times: np.ndarray,
-                       roadside_vendor: np.ndarray, D) -> pd.DataFrame:
+                       roadside_vendor: np.ndarray, D, driver_age=None) -> pd.DataFrame:
     """24/7 roadside assistance request and dispatch records for company-dispatched ROADSIDE claims
     (`roadside_vendor >= 0`). Self-arranged tows reimbursed directly to the insured have no dispatch row."""
     R = stream(cfg.seed, "roadside dispatch")
@@ -681,7 +693,14 @@ def _roadside_dispatch(cfg, claims: pd.DataFrame, loss_times: np.ndarray,
     loss_date = D(loss_day).astype("M8[D]")
     # what the call is for (drawn with the call, truth.simulate: it sets what the call costs)
     service = claims.service.to_numpy()[m]
-    channel = R.choice(ROADSIDE_CHANNELS, n, p=ROADSIDE_CHANNEL_P)
+    if driver_age is not None:
+        age = np.asarray(driver_age, dtype=float)[m]
+        yr = pd.DatetimeIndex(loss_date).year.to_numpy()
+        p_app = np.clip(np.interp(age, C.ROADSIDE_APP_AGE_KNOTS, C.ROADSIDE_APP_BY_AGE)
+                        + C.ROADSIDE_APP_PER_YEAR * (yr - 2024), 0.05, 0.92)
+        channel = np.where(R.random(n) < p_app, "Mobile App", "Phone")
+    else:
+        channel = R.choice(ROADSIDE_CHANNELS, n, p=ROADSIDE_CHANNEL_P)
     report_day = claims.report_day.to_numpy()[m]
     lt = pd.Series(loss_times[m]).str.split(":", expand=True).astype(int)
     loss_min = lt[0].to_numpy() * 60 + lt[1].to_numpy()
@@ -731,7 +750,15 @@ def _vehicle_codes(mdl: pd.DataFrame) -> dict:
     with the model year's price new (and for sports, luxury and electric models), and a liability symbol from 1
     to 5 from the model's segment and body type, which drive true liability costs."""
     code = lambda x, k: "".join(VIN_CHARS[(x // len(VIN_CHARS) ** j) % len(VIN_CHARS)] for j in range(k))
-    wmi = {m: "0" + code(zlib.crc32(m.encode()), 2) for m in mdl.make.unique()}
+    # Assign each make a unique fictional 0XX WMI via deterministic linear probing so no two makes collide.
+    wmi, used = {}, set()
+    for m in sorted(mdl.make.unique()):
+        h = zlib.crc32(m.encode())
+        while ("0" + code(h, 2)) in used:
+            h += 1
+        w = "0" + code(h, 2)
+        wmi[m] = w
+        used.add(w)
     vds = {(a, b): code(zlib.crc32(f"model-{a}-{b}".encode()), 5) for a, b in zip(mdl.make, mdl.model)}
     # position 7 tells the 30-year cycles of the year code apart, as in real VINs: a digit for 1980-2009, a letter after
     p7 = lambda a, b, y: (DIGITS if y <= 2009 else LETTERS)[zlib.crc32(f"p7-{a}-{b}".encode()) % len(DIGITS if y <= 2009 else LETTERS)]

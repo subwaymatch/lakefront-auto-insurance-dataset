@@ -48,12 +48,11 @@ CLAIMANT_MIN_AGE = 16            # ASSUMED: claimants are 16 or older at their f
 
 # ------------------------------------------------------------------------------------------- special investigations
 # Why a claim was referred: one of the signals claims._claim_detail raises the referral probability for, drawn in
-# proportion to what each adds there, or none of them (its base rate, SIU_REFERRAL_P). The weights and the 30 days
-# are that function's own (ASSUMED there), repeated here because they are not named constants in claims.py: a total
-# theft adds 0.07, a report more than 30 days after the loss 0.06, an injury claimed 0.02
-SIU_SIGNALS = {"Vehicle Theft": 0.07, "Late Report": 0.06, "Injury Claim": 0.02}
+# proportion to what each adds there, or none of them (its base rate, SIU_REFERRAL_P).
+SIU_SIGNALS = {"Vehicle Theft": 0.07, "Vehicle Fire": 0.11, "Late Report": 0.06, "Early Inception": 0.06, "Injury Claim": 0.02}
 SIU_OTHER = "Other Indicators"
 LATE_REPORT_DAYS = 30
+EARLY_INCEPTION_DAYS = 30
 # ASSUMED: an investigation runs `min` days plus a log-normal number of days (half are closed within five weeks of
 # the referral, nearly all within three months)
 SIU_DAYS = dict(min=10, median=25.0, sigma=0.7)
@@ -74,8 +73,9 @@ SIU_MAX_HANDOVERS = 4                  # the most times an open file changes han
 # ------------------------------------------------------------------------------------------- diagnoses
 # ICD-10-CM codes by injury type: (code, body part, weight). Real, billable codes of the injury chapter (S00-T88),
 # all for the initial encounter (seventh character A); "?" is the side, 1 for right and 2 for left, each as likely.
-# The lists are short and the weights ASSUMED: whiplash and back strains lead soft-tissue claims, as in any auto
-# injury book. A fatality carries the injury that caused the death. validate.py holds the same lists, written out.
+# The lists are short and the weights ASSUMED: whiplash and back strains lead vehicle-occupant soft-tissue claims,
+# while pedestrians/cyclists (AF_PED: PEDESTRIAN_DIAGNOSES) sustain bumper/ground-strike lower-extremity, shoulder,
+# pelvis and head trauma rather than seat-belt chest or dashboard knee contusions. validate.py holds the same lists.
 DIAGNOSES = {
     "Soft Tissue": [
         ("S13.4XXA", "Neck", 28),            # sprain of ligaments of cervical spine (whiplash)
@@ -92,7 +92,9 @@ DIAGNOSES = {
         ("S20.21?A", "Chest", 5),            # contusion of front wall of thorax (seat belt)
         ("S80.0?XA", "Knee", 3),             # contusion of knee (dashboard)
         ("S40.01?A", "Shoulder", 1),         # contusion of shoulder
-        ("S30.0XXA", "Lower Back", 1)],      # contusion of lower back and pelvis
+        ("S30.0XXA", "Lower Back", 1),       # contusion of lower back and pelvis
+        ("S80.1?XA", "Lower Leg", 1),        # contusion of lower leg (bumper strike / impact)
+        ("S70.0?XA", "Hip", 1)],             # contusion of hip (ground / door impact)
     "Laceration": [
         ("S01.01XA", "Head", 14),            # laceration without foreign body of scalp
         ("S01.81XA", "Head", 22),            # laceration without foreign body of other part of head (forehead, chin)
@@ -142,6 +144,54 @@ DIAGNOSES = {
         ("S36.116A", "Abdomen", 7),          # major laceration of liver
         ("T07.XXXA", "Multiple Body Parts", 18)],   # unspecified multiple injuries
 }
+# Pedestrian and cyclist (AF_PED) diagnosis weights (ASSUMED on NHTSA pedestrian crash biomechanics: zero seat-belt
+# chest or dashboard knee codes; heavy lower-extremity, hip/pelvis, upper-extremity/shoulder and head trauma).
+PEDESTRIAN_DIAGNOSES = {
+    "Soft Tissue": [
+        ("S80.1?XA", "Lower Leg", 24),
+        ("S83.9?XA", "Knee", 16),
+        ("S93.40?A", "Ankle", 14),
+        ("S70.0?XA", "Hip", 14),
+        ("S43.40?A", "Shoulder", 10),
+        ("S40.01?A", "Shoulder", 6),
+        ("S63.50?A", "Wrist", 8),
+        ("S30.0XXA", "Lower Back", 5),
+        ("S16.1XXA", "Neck", 3)],
+    "Laceration": [
+        ("S81.81?A", "Lower Leg", 24),
+        ("S81.01?A", "Knee", 18),
+        ("S01.01XA", "Head", 18),
+        ("S01.81XA", "Head", 14),
+        ("S51.81?A", "Forearm", 10),
+        ("S61.41?A", "Hand", 10),
+        ("S41.11?A", "Upper Arm", 6)],
+    "Fracture": [
+        ("S82.20?A", "Lower Leg", 24),
+        ("S82.6?XA", "Ankle", 16),
+        ("S72.00?A", "Hip", 10),
+        ("S72.30?A", "Thigh", 10),
+        ("S32.89XA", "Pelvis", 12),
+        ("S52.50?A", "Forearm", 8),
+        ("S42.00?A", "Shoulder", 8),
+        ("S42.20?A", "Upper Arm", 4),
+        ("S92.30?A", "Foot", 8)],
+    "Head or Spinal Injury": [
+        ("S06.0X1A", "Head", 28),
+        ("S06.2X1A", "Head", 16),
+        ("S06.5X0A", "Head", 14),
+        ("S06.6X0A", "Head", 12),
+        ("S06.330A", "Head", 10),
+        ("S02.0XXA", "Head", 10),
+        ("S12.9XXA", "Neck", 4),
+        ("S32.009A", "Lower Back", 4),
+        ("S14.109A", "Neck", 2)],
+    "Fatality": [
+        ("S06.2X7A", "Head", 40),
+        ("S06.5X7A", "Head", 20),
+        ("T07.XXXA", "Multiple Body Parts", 28),
+        ("S25.00XA", "Chest", 6),
+        ("S36.116A", "Abdomen", 6)],
+}
 
 
 def _dates(cal, day, none: int = NO_DAY) -> np.ndarray:
@@ -180,14 +230,15 @@ def same_people(cfg: C.Config, ref, feats: pd.DataFrame, claims: pd.DataFrame, c
     feats: the reported features; claims: the reported claims in claim_id order (pol, day), with `claim_zi` the ZIP
     index at each loss."""
     f = feats.reset_index(drop=True)
-    who = payments.claimant_person(f.claim_id.to_numpy(), f.cvg.to_numpy(), f.claimant.to_numpy())
+    f_peril = claims.peril.to_numpy()[f.claim_id.to_numpy() - 1]
+    who = payments.claimant_person(f.claim_id.to_numpy(), f.cvg.to_numpy(), f.claimant.to_numpy(), peril=f_peril)
     n = int(who.max()) + 1 if len(f) else 0
     same = np.arange(n)
     third, died, claim = np.zeros(n, dtype=bool), np.zeros(n, dtype=bool), np.zeros(n, dtype=np.int64)
     third[who[outside(f)]] = True
     # (the owner of property a car ran off the road into, a fence or a wall, is not followed across claims: only people
     # in the traffic, hurt or with a car damaged, turn up again)
-    prop = (f.cvg.to_numpy() == "PD") & (claims.peril.to_numpy()[f.claim_id.to_numpy() - 1] == "AF_SV")
+    prop = (f.cvg.to_numpy() == "PD") & (f_peril == "AF_SV")
     third[who[prop]] = False
     if not third.any():
         return same
@@ -277,11 +328,11 @@ def diagnosis_codes() -> dict[str, dict[str, str]]:
     return {kind: {c: part for pattern, part, _ in rows for c in _expand(pattern)} for kind, rows in DIAGNOSES.items()}
 
 
-def diagnoses(cfg: C.Config, f: pd.DataFrame, person: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+def diagnoses(cfg: C.Config, f: pd.DataFrame, person: np.ndarray, peril=None) -> tuple[np.ndarray, np.ndarray]:
     """(ICD-10-CM code, body part) for each feature: on injury and medical payments features the injured person's
-    diagnosis, blank elsewhere. One diagnosis per person per claim, drawn from DIAGNOSES for their injury type; where
-    someone's medical payments and uninsured motorist features carry different types (each is coded from its own
-    damages), from the more severe one."""
+    diagnosis, blank elsewhere. One diagnosis per person per claim, drawn from DIAGNOSES for their injury type (or
+    PEDESTRIAN_DIAGNOSES for pedestrians/cyclists struck in AF_PED crashes); where someone's medical payments and
+    uninsured motorist features carry different types (each is coded from its own damages), from the more severe one."""
     n = len(f)
     code, part = np.full(n, "", dtype=object), np.full(n, "", dtype=object)
     injury = np.isin(f.cvg.to_numpy(), INJURY_COVERAGES) & (f.injury_type.to_numpy() != "")
@@ -289,16 +340,23 @@ def diagnoses(cfg: C.Config, f: pd.DataFrame, person: np.ndarray) -> tuple[np.nd
         return code, part
     rank = pd.Series(f.injury_type.to_numpy()[injury]).map({k: i for i, k in enumerate(INJURY_TYPES)}).to_numpy()
     worst = pd.Series(rank).groupby(person[injury]).max()            # by person, in person order
+    is_ped = np.zeros(len(worst), dtype=bool)
+    if peril is not None:
+        ped_feat = (np.asarray(peril)[injury] == "AF_PED") & (f.cvg.to_numpy()[injury] == "BI")
+        is_ped = pd.Series(ped_feat).groupby(person[injury]).any().reindex(worst.index).to_numpy(dtype=bool)
     R = stream(cfg.seed, "diagnosis codes")
     u, left = R.random(len(worst)), R.random(len(worst)) < 0.5
     p_code, p_part = np.empty(len(worst), dtype=object), np.empty(len(worst), dtype=object)
     for i, kind in enumerate(INJURY_TYPES):
-        m = np.flatnonzero(worst.to_numpy() == i)
-        rows = DIAGNOSES[kind]
-        cw = np.cumsum([w for _, _, w in rows], dtype=float)
-        k = np.minimum(np.searchsorted(cw, u[m] * cw[-1], side="right"), len(rows) - 1)
-        p_code[m] = [rows[j][0].replace("?", "2" if side else "1") for j, side in zip(k, left[m])]
-        p_part[m] = [rows[j][1] for j in k]
+        for ped_flag, table in ((False, DIAGNOSES[kind]), (True, PEDESTRIAN_DIAGNOSES[kind])):
+            m = np.flatnonzero((worst.to_numpy() == i) & (is_ped == ped_flag))
+            if len(m) == 0:
+                continue
+            rows = [(c_, p_, w_) for c_, p_, w_ in table if w_ > 0]
+            cw = np.cumsum([w for _, _, w in rows], dtype=float)
+            k = np.minimum(np.searchsorted(cw, u[m] * cw[-1], side="right"), len(rows) - 1)
+            p_code[m] = [rows[j][0].replace("?", "2" if side else "1") for j, side in zip(k, left[m])]
+            p_part[m] = [rows[j][1] for j in k]
     at = pd.Series(np.arange(len(worst)), index=worst.index).reindex(person[injury]).to_numpy()
     code[injury], part[injury] = p_code[at], p_part[at]
     return code, part
@@ -469,9 +527,17 @@ def siu_files(cfg: C.Config, cal, emp: pd.DataFrame, claims: pd.DataFrame, f: pd
     hurt = np.isin(f.cvg.to_numpy(), INJURY_COVERAGES) & (f.open_day.to_numpy() <= claims.siu_day.to_numpy()[ci])
     injury = np.bincount(ci[hurt], minlength=nC)[at] > 0
     theft = claims.peril.to_numpy()[at] == "THEFT_TOTAL"
+    fire = claims.peril.to_numpy()[at] == "FIRE"
     late = (claims.report_day.to_numpy() - claims.day.to_numpy())[at] > LATE_REPORT_DAYS
-    w = np.column_stack([theft * SIU_SIGNALS["Vehicle Theft"], late * SIU_SIGNALS["Late Report"],
-                         injury * SIU_SIGNALS["Injury Claim"], np.full(n, SIU_REFERRAL_P)])
+    early_inc = claims["early_inception"].to_numpy()[at].astype(bool) if "early_inception" in claims else np.zeros(n, dtype=bool)
+    w = np.column_stack([
+        theft * SIU_SIGNALS["Vehicle Theft"],
+        fire * SIU_SIGNALS["Vehicle Fire"],
+        late * SIU_SIGNALS["Late Report"],
+        early_inc * SIU_SIGNALS["Early Inception"],
+        injury * SIU_SIGNALS["Injury Claim"],
+        np.full(n, SIU_REFERRAL_P),
+    ])
     cw = np.cumsum(w, axis=1)
     reason = np.array(list(SIU_SIGNALS) + [SIU_OTHER], dtype=object)[
         (u_reason[:, None] * cw[:, -1:] >= cw).sum(axis=1).clip(0, w.shape[1] - 1)]
@@ -480,6 +546,7 @@ def siu_files(cfg: C.Config, cal, emp: pd.DataFrame, claims: pd.DataFrame, f: pd
     never = np.iinfo(np.int64).max // 4
     seen = lambda col: np.where((np.asarray(col) > NO_DAY) & (np.asarray(col) <= V), np.asarray(col), never).astype(np.int64)
     od, c1, ro, c2, pd_ = (seen(f[c].to_numpy()) for c in ("open_day", "close_day", "reopen_day", "final_close_day", "paid_day"))
+    post_pd = seen(f["post_siu_paid_day"].to_numpy()) if "post_siu_paid_day" in f else np.where(pd_ >= claims.siu_day.to_numpy()[ci], pd_, never)
     order = np.argsort(ci, kind="stable")
     bounds = np.searchsorted(ci[order], np.r_[at, at + 1].reshape(2, -1))
 
@@ -496,18 +563,25 @@ def siu_files(cfg: C.Config, cal, emp: pd.DataFrame, claims: pd.DataFrame, f: pd
         shut = (c1[rows] <= t) & ~((ro[rows] <= t) & (c2[rows] > t))
         return bool(opened.any() and shut[opened].all())
 
-    # ---- when the file closes: the first of a few days after the claim stands closed (paid or not), the end of the
-    # investigation once a loss has been paid, the day of the claim's first loss payment (never before it: the payment
-    # waits for the file to be cleared, and clears it), and the longest an investigation runs (SIU_MAX_DAYS). Each is
-    # decided on what has happened by then, so a later payment or feature never moves a close already made
+    # ---- when the file closes: never after a post-referral loss payment (indemnity is held while SIU investigates
+    # and released only on or after the day the file is cleared).
     inv_end = cal.spread_business(r + length, u_day)
     longest = cal.spread_business(r + SIU_MAX_DAYS, u_day)
     plan = np.full(n, never, dtype=np.int64)
     for i in range(n):
         rows = order[bounds[0, i]:bounds[1, i]]
-        first_pay = pd_[rows].min() if len(rows) else never
-        e2 = inv_end[i] if first_pay <= inv_end[i] else (int(cal.next_business(first_pay)) if first_pay < never else never)
-        e2 = min(e2, int(longest[i]))
+        first_post = int(post_pd[rows].min()) if len(rows) else never
+        first_any = int(pd_[rows].min()) if len(rows) else never
+        if first_any < r[i]:
+            e2 = min(int(inv_end[i]), int(longest[i]))
+            if first_post < never:
+                clear_cap = max(int(cal.prev_business(first_post)), int(cal.next_business(r[i] + 1)))
+                e2 = min(e2, clear_cap)
+        elif first_post < never:
+            clear_cap = max(int(cal.prev_business(first_post)), int(cal.next_business(r[i] + 1)))
+            e2 = min(clear_cap, int(longest[i]))
+        else:
+            e2 = int(longest[i])
         days = np.unique(np.r_[r[i], c1[rows], c2[rows]])
         for t in days[(days >= r[i]) & (days < e2)]:
             if stands_closed(rows, t):
@@ -556,8 +630,10 @@ def build(cfg: C.Config, cal, ref, feature_table: pd.DataFrame, feats: pd.DataFr
     T = {}
 
     claimant, row = claimants(cfg, cal, ref, f, claims, person, people)
-    firm = attorney_firms(cfg, ref, f, person, files["firm"], vend, np.asarray(claim_zi)[f.claim_id.to_numpy() - 1])
-    code, part = diagnoses(cfg, f, person)
+    f_zi = people.zi.to_numpy()[person] if "zi" in people else np.asarray(claim_zi)[f.claim_id.to_numpy() - 1]
+    firm = attorney_firms(cfg, ref, f, person, files["firm"], vend, f_zi)
+    f_peril = claims.peril.to_numpy()[f.claim_id.to_numpy() - 1]
+    code, part = diagnoses(cfg, f, person, peril=f_peril)
     ft = feature_table.copy()
     ft.insert(ft.columns.get_loc("injured_driver_id") + 1, "claimant_id", key(row))
     ft.insert(ft.columns.get_loc("injury_type") + 1, "diagnosis_code", code)

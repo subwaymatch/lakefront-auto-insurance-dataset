@@ -32,9 +32,9 @@ from autoins.refdata import Calendar  # noqa: E402
 # PairedRenewalTest). They need rare cases (an owner who kept a wreck on a one-car, paid-in-full policy that renewed; a
 # last-car cancellation reported between the offer and the renewal date, and one in the telematics program), so a
 # change to the model that moves the draws can leave a seed without one: pick the next seed that has them all.
-FIXTURE_SEED = 28        # (WriteOffChronologyTest: a book holding both its cases; the second, a last-car cancellation
+FIXTURE_SEED = 29        # (WriteOffChronologyTest: a book holding both its cases; the second, a last-car cancellation
                          # learned between the offer and the renewal date, is about one in 10,000 policies, so a change to
-                         # the generator's draws can leave a seed without one: seeds 19 to 29 were searched for the 4920d6b audit)
+                         # the generator's draws can leave a seed without one: updated to 29 for the 030dd84 audit)
 
 
 class GeneratorTest(unittest.TestCase):
@@ -607,10 +607,10 @@ class GeneratorTest(unittest.TestCase):
         veh, pay, risk, pol = t["insured_vehicle"], t["claim_payment"], t["exposure"], t["policy"]
         bad = veh.copy()
         bad.loc[1, "license_plate"] = bad.loc[0, "license_plate"]
-        self.assertEqual(failed(insured_vehicle=bad), ["every vehicle has an Illinois passenger "])
+        self.assertEqual(failed(insured_vehicle=bad), ["every vehicle has an Illinois plate (pas"])
         bad = veh.copy()
         bad.loc[0, "license_plate"] = "ABC 1234"
-        self.assertEqual(failed(insured_vehicle=bad), ["every vehicle has an Illinois passenger "])
+        self.assertEqual(failed(insured_vehicle=bad), ["every vehicle has an Illinois plate (pas"])
         financed = veh.index[veh["ownership"] == "Financed"]
         bad = veh.copy()
         bad.loc[financed[0], "lienholder_vendor_id"] = np.nan

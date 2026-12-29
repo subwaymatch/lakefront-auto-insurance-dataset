@@ -133,7 +133,7 @@ FLEET_AGE = dict(shape=1.4, scale=11.0, cap=45.0, scrap_from=18.0, scrap_years=5
 # older than the national used market (Experian: a little over 30% of 2024's used sales were nine or more model
 # years old; here about 43%), as this book's own fleet is older and aging (the Chicago crash shares above).
 # `lease`: the chance a car bought new is leased (LEASE_SHARE_NEW).
-NEW_PURCHASE = dict(p=0.22, income=0.6, low=0.05, high=0.70, launch_share=0.35, all_by_days=92, lease=0.18)
+NEW_PURCHASE = dict(p=0.22, income=0.6, low=0.05, high=0.70, launch_share=0.35, all_by_days=92, lease=0.155)
 # A household often shops for cover because it has just bought a car, and some of those cars are new: a new-business
 # policy's first car is one bought new on the policy's first day with this chance (ASSUMED: a vehicle purchase is
 # among the commonest reasons to shop, roughly one bind in eight, and about a quarter of the cars bought are new, as
@@ -203,8 +203,12 @@ TOTAL_LOSS_REPLACEMENT_DELAY = dict(min_days=7, shape=2.0, scale=15.0)
 # title and registration transfer fees and how often the replacement costs less than the car lost. `takeup` is the
 # share of paid total losses that earn it in the simulation (TUNED to the simulated share: the replacement rates and
 # delays above against the settlement dates), used only for the expected losses.
+# In the simulation, when the household puts a replacement vehicle on the policy (`insured_vehicle.replaces_insured_vehicle_id`),
+# sales tax reimbursement uses the exact cap min(totaled_acv, replacement_acv) under 215 ILCS 5/154.9
+# (claims.Development.reconcile_tax_fees); `p_costs_less` and `costs_less` are TUNED to that empirical ratio (~0.87)
+# for expected losses and for the rare households that replace a car after leaving the policy.
 TOTAL_LOSS_TAX = dict(window_days=30, rates={"City of Chicago": 0.0725, "Suburban Cook": 0.0725}, rate_default=0.07,
-                      fees=190.0, p_costs_less=0.30, costs_less=(0.60, 1.00), takeup=0.55)
+                      fees=190.0, p_costs_less=0.31, costs_less=(0.30, 0.85), takeup=0.55)
 
 # A few owners keep a car the company paid as a total loss (the salvage value comes off the settlement);
 # it stays on the policy, without physical damage cover from the next renewal. Illinois allows this only
@@ -230,15 +234,21 @@ CHILD_LEAVE_AGE_KNOTS = [18, 21, 24, 27, 30]
 CHILD_LEAVE_RATE = [0.04, 0.08, 0.14, 0.18, 0.20]
 OTHER_ADULT_LEAVE_RATE = 0.12                        # (ASSUMED)
 DIVORCE_RATE = 0.013                                 # Illinois: 12.9 divorces per 1,000 married women (ACS 2024)
+# Divorce falls steeply with age (ANCHORED shape: NCFMR/ACS 2022-2023 age-specific divorce rates peak in the 20s-30s
+# and fall to ~0.3% past 65; TUNED so the married-adult weighted mean stays near DIVORCE_RATE).
+DIVORCE_AGE_KNOTS = [22, 30, 40, 50, 60, 70, 80]
+DIVORCE_AGE_FACTOR = [1.85, 1.75, 1.30, 0.90, 0.55, 0.25, 0.12]
 # Unmarried named insureds marrying (spouse added). Shape ASSUMED; level matches Illinois' 27 to 30
 # marriages per 1,000 unmarried women and men (ACS 2024, tables B12001 and B12503).
 MARRIAGE_AGE_KNOTS = [21, 25, 30, 35, 45, 60]
 MARRIAGE_RATE = [0.02, 0.06, 0.07, 0.05, 0.025, 0.01]
 SPOUSE_BRINGS_CAR_P = 0.45                           # (ASSUMED)
 TAKES_CAR_P = {"child": 0.55, "other": 0.70, "divorce": 0.80, "death": 0.0}   # a leaving driver's own car goes too (ASSUMED)
-# Annual mortality, 2024: 1.77% at 65-74, 4.26% at 75-84, 13.8% at 85+ (CDC NCHS Data Brief 548)
-MORTALITY_AGE_KNOTS = [65, 70, 80, 90, 95]
-MORTALITY_RATE = [0.012, 0.0177, 0.0426, 0.138, 0.22]
+# Annual mortality by age, 2024 US death rates per 100,000 (ANCHORED: CDC NCHS Data Brief 548, Jan 2026:
+# 66.9 at 15-24, 124.5 at 25-34, 213.9 at 35-44, 386.9 at 45-54, 859.8 at 55-64, 1,772.9 at 65-74,
+# 4,264.0 at 75-84, 13,834.0 at 85+); 16 and 65 knots interpolate smoothly without a cliff at 65.
+MORTALITY_AGE_KNOTS = [16, 20, 30, 40, 50, 60, 65, 70, 80, 90, 95]
+MORTALITY_RATE = [0.00050, 0.00067, 0.00125, 0.00214, 0.00387, 0.00860, 0.0120, 0.0177, 0.0426, 0.138, 0.22]
 # ... times this by sex, which gives life expectancies at 65 of 18.3 years for men and 20.9 for women (ANCHORED: 18.4 and
 # 20.8 in 2024, the same data brief): most of those widowed are women
 MORTALITY_BY_SEX = {"M": 1.15, "F": 0.85}
@@ -314,6 +324,15 @@ LEASE_NEW_WITHIN_YEARS = 1.26      # a lease starts on a new car: within this lo
 # lease back leases again about half the time (LEASE_RETURN_REPLACEMENT): together about this share of the new cars
 # bought are leased, so the share of cars on a lease holds through the extract.
 LEASE_SHARE_NEW = 0.22
+# Leasing tilts strongly toward EVs, luxury models and prime credit (ANCHORED direction: Experian State of the
+# Automotive Finance Market 2024-25 puts new-EV lease penetration near 50%+ and luxury near 40-50%, while subprime
+# <600 accounts for under 5% of new leases; TUNED norm keeps fleet-wide lease share at LEASE_SHARE_NEW).
+LEASE_SEGMENT_FACTOR = {"ev": 2.15, "luxury": 1.65, "sports": 1.20, "mainstream": 0.95,
+                        "truck": 0.78, "minivan": 0.75, "economy": 0.65}
+LEASE_SCORE_KNOTS = [520, 580, 640, 700, 760, 820]
+LEASE_SCORE_FACTOR = [0.10, 0.22, 0.60, 1.05, 1.35, 1.45]
+LEASE_NO_HIT_FACTOR = 0.08
+LEASE_TILT_NORM = 0.86
 # The annual rate follows the day the loan was made: LOAN_APR_AVERAGE is the average rate on new- and used-car loans at
 # mid-year, interpolated between (ANCHORED on Experian's State of the Automotive Finance Market: new 3.95% in Q2 2020, 4.09%
 # in Q2 2021, 5.26% in Q3 2022, 7.03% in Q3 2023, 6.6% in Q3 2024, 6.7% in Q1 2025, 6.35% in Q2 2026; used 9.38% in Q3 2022,
@@ -567,10 +586,10 @@ TOW_COST = dict(median=135.0, sigma=0.40, least=50.0)     # (least: the hook-up 
 # as one under five, the direction motor clubs report). Calls follow the cold (ROADSIDE_COLD). The rating plan picks the cost up by
 # itself: it is fitted to the expected losses (truth.expected), which include these calls.
 ROADSIDE = dict(rate=0.0708, age_knots=[0, 3, 6, 10, 15, 20], age_factor=[0.6, 0.7, 0.9, 1.2, 1.5, 1.7])
-# Uninsured motorist property damage (ANCHORED: 215 ILCS 5/143a(2), as site/content/illinois.md summarizes it: offered
+# Uninsured motorist property damage (ANCHORED: 215 ILCS 5/143a-2(7), as site/content/illinois.md summarizes it: offered
 # with uninsured motorist cover, a deductible of $250, nothing paid unless the uninsured driver is identified, and
-# only for a car that does not carry collision; the limit, $15,000 or the car's value if less, is the statute's as
-# remembered, not checked against a source in this repository). `takeup`: the share of cars without collision that
+# only for a car that does not carry collision; the limit, $15,000 or the car's value if less, is the statute's).
+# `takeup`: the share of cars without collision that
 # buy it (ASSUMED; every policy here carries uninsured motorist cover). `p_claim`: of the not-at-fault crashes of
 # such a car whose other driver is uninsured or fled (truth.simulate), the share where that driver is identified and
 # the insured claims (ASSUMED: a driver who fled is seldom identified); most of the rest are reported and closed
@@ -615,6 +634,7 @@ MILEAGE_ELASTICITY = 0.45             # frequency ~ (miles / MILEAGE_REFERENCE) 
 # people in their sixties retire. A change is declared at the next renewal, with the use and mileage of the car.
 EMPLOYED_BY_AGE = {16: 0.15, 18: 0.45, 22: 0.78, 60: 0.74, 66: 0.30, 75: 0.05}
 NON_COMMUTE_MILES = 9_000
+BUSINESS_EXTRA_MILES = 5_000          # extra annual driving for field/client visits on Business-use vehicles (ASSUMED)
 MILEAGE_REFERENCE = 15_000
 BUSINESS_USE_FACTOR = 1.10
 ADAS_FREQ_FACTOR = {"AF_MV": 0.86, "AF_SV": 0.95, "AF_PED": 0.80}   # automatic emergency braking (ASSUMED, direction per IIHS)
@@ -688,6 +708,8 @@ PARKING = ["Street", "Driveway/Lot", "Garage"]
 PARKING_HIT_FACTOR = [1.5, 1.0, 0.6]      # hit-while-parked, vandalism
 PARKING_THEFT_FACTOR = [1.3, 1.0, 0.5]
 PARKING_WEATHER_FACTOR = [1.0, 1.0, 0.45]
+# Battery-electric vehicles overwhelmingly park in garages or private driveways/lots for home charging (ASSUMED).
+EV_STREET_PARKING_FACTOR = 0.20
 ANTI_THEFT_FACTOR = 0.80
 # A storm comes to an address, not to a car. A catastrophe, and hail, wind or water damage outside one, reaches a
 # household's address, and each car it keeps outside there is then damaged with this chance (one in a garage with
@@ -801,6 +823,11 @@ ROADSIDE_COLD = dict(freezing_f=32.0, battery_per_degree=0.151, other_per_degree
 # dispatch record's service agree
 ROADSIDE_SERVICE_TYPES = ["Tow", "Jump-Start", "Flat Tire", "Lockout", "Fuel Delivery"]
 ROADSIDE_SERVICE_P = [0.52, 0.18, 0.14, 0.11, 0.05]
+# Share of company-dispatched roadside calls requested via the mobile app rather than by phone (ASSUMED: young drivers
+# use the app ~75% of the time, seniors 75+ mostly call by phone, and app adoption rises gently from 2022 to 2026).
+ROADSIDE_APP_AGE_KNOTS = [20, 30, 45, 60, 70, 82]
+ROADSIDE_APP_BY_AGE = [0.78, 0.72, 0.58, 0.42, 0.28, 0.16]
+ROADSIDE_APP_PER_YEAR = 0.025
 # What a call that needs no tow costs the company (lognormal: median, sigma; never under `least`, a provider's minimum
 # call-out charge), paid up to TOWING_LIMIT like a tow. ANCHORED on State Farm's out-of-pocket ranges for a call
 # without coverage: a jump-start or a flat tire changed $50 to $100, a lockout $50 to $150, fuel delivery about $50 to
@@ -997,7 +1024,7 @@ FAULT_SHARE = {
 # days a rental car is kept (RENTAL_DAYS["repair"], drawn for every paid repair, rented car or not). It has none of
 # these losses on those days (truth.off_the_road; ASSUMED which: the ones that happen while it is driven, an animal
 # strike among them; a car at a body shop can still be stolen, vandalized, hit where it stands or caught in a storm)
-OFF_ROAD_PERILS = ("AF_MV", "AF_SV", "AF_PED", "NAF", "ANIMAL")
+OFF_ROAD_PERILS = ("AF_MV", "AF_SV", "AF_PED", "NAF", "ANIMAL", "ROADSIDE")
 # How the costs of one crash move together. Each crash has a severity, a standard normal draw, and each
 # of these draws is correlated with it (a Gaussian copula): the damage to the insured car, the damage to the other
 # car, whether anyone is hurt and how badly, medical payments, whether the car is towed, and the days in a rental

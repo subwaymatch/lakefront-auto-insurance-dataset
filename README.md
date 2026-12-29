@@ -230,28 +230,28 @@ python generate.py --policies 10000 --out classroom
 
 | Build | CSV | Zipped CSV | Parquet | Zipped Parquet | Largest table | Claims |
 |---|---|---|---|---|---|---|
-| Default (43,368 policies) | 440 MB | about 105 MB | about 105 MB | about 80 MB | 866,000 rows | 30,350 |
+| Default (43,368 policies) | 440 MB | about 105 MB | about 105 MB | about 80 MB | 865,000 rows | 30,581 |
 | `--policies 10000` | about 105 MB | about 25 MB | about 27 MB | about 21 MB | about 200,000 rows | about 7,000 |
 
 ## What the default run produces
 
 | | |
 |---|---|
-| Policies / policy terms | 43,368 / 196,716 (each policy counted once however often it renews; 19,749 of the terms were already in force on the start date) |
-| Policies in force at each year end | 19,749 at the start; 20,644 (2022), 19,493 (2023), 20,202 (2024), 21,543 (2025), 22,829 (2026) |
-| Drivers / vehicles | 77,483 / 108,891 (3,928 drivers left a policy; 24,475 vehicles traded in or handed back at a lease's end, 5,157 sold, 5,236 destroyed or stolen, 1,207 taken by a leaving driver); on the valuation date 39,319 drivers and 39,307 vehicles on the 22,829 policies in force (a term covering that day) |
-| Vehicle models | 793 of the catalog's 1,209 models (55 makes) are insured |
-| Exposure rows / premium transactions | 453,505 (26.2% start at a mid-term change) / 271,139 (63,659 endorsements, 1,069 reinstatements) |
-| Earned exposure | 176,428 car-years |
-| Earned premium | $234.2 million ($1,327 per car-year) |
-| Claims / coverage features / reserve transactions | 30,350 / 48,860 / 128,601 (6,738 of the claims are roadside assistance calls, 5,871 with a 24/7 `roadside_dispatch` record; 361 are from accidents in 2021, the warm-up year; 41% of closed liability and medical features and 16% of closed physical damage features paid nothing) |
-| Claim payments | 71,162 rows, 22,753 of them checks in one unbroken number sequence; 685 vendors; 40 claims staff |
-| Quotes | 124,897 quotes (124,551 resolved, 346 pending at the valuation cutoff) in 166,929 versions; of resolved quotes, 18.7% bound (21.2% in 2022, 16.8% in 2024, 20.4% in 2026) and 4.6% declined; 19.6% of quotes offered bound |
-| Renewal offers | 170,669 (153,348 renewed, 11,393 not renewed by the insured, 538 company non-renewals, 1,541 canceled before the renewal date, 3,849 pending at the valuation date) |
-| Bills / receipts | 852,021 / 866,251 (832,902 bills paid, 9,242 canceled, 2,639 written off, 7,238 open at the valuation date) |
-| Commission | $18.6 million on $265.1 million of written premium (independent agents 11.4%, exclusive agents 8.5%, direct none); 7,841 monthly agency statements |
-| General ledger | 37 accounts; 3,363 monthly journals (8,165 lines) for the three companies, each holding the terms written in it; 1,620 bulk reserve estimates; 10 reinsurance treaties; 6 capital contributions from Lakefront Mutual ($9.0 million) |
-| Telematics | 12,293 enrollments and 61,003 driving scores; enrolled cars are 13.6% of car-years in 2022, rising to 26.1% in 2026 |
+| Policies / policy terms | 43,368 / 196,594 (each policy counted once however often it renews; 19,749 of the terms were already in force on the start date) |
+| Policies in force at each year end | 19,749 at the start; 20,625 (2022), 19,484 (2023), 20,129 (2024), 21,418 (2025), 22,760 (2026) |
+| Drivers / vehicles | 77,405 / 108,823 (4,364 drivers left a policy; 24,439 vehicles traded in or handed back at a lease's end, 4,976 sold, 5,288 destroyed or stolen, 1,106 taken by a leaving driver); on the valuation date 39,068 drivers and 39,438 vehicles on the 22,760 policies in force (a term covering that day) |
+| Vehicle models | 792 of the catalog's 1,209 models (55 makes) are insured |
+| Exposure rows / premium transactions | 454,655 (26.2% start at a mid-term change) / 271,255 (63,671 endorsements, 1,099 reinstatements) |
+| Earned exposure | 176,696 car-years |
+| Earned premium | $235.8 million ($1,334 per car-year) |
+| Claims / coverage features / reserve transactions | 30,581 / 49,160 / 130,737 (6,704 of the claims are roadside assistance calls, 5,802 with a 24/7 `roadside_dispatch` record; 424 are from accidents in 2021, the warm-up year; 42% of closed liability and medical features and 16% of closed physical damage features paid nothing) |
+| Claim payments | 72,554 rows, 22,925 of them checks in one unbroken number sequence; 715 vendors; 40 claims staff |
+| Quotes | 125,135 quotes (124,789 resolved, 346 pending at the valuation cutoff) in 167,192 versions; of resolved quotes, 18.7% bound (21.1% in 2022, 16.8% in 2024, 20.3% in 2026) and 4.6% declined; 19.6% of quotes offered bound |
+| Renewal offers | 170,543 (153,226 renewed, 11,276 not renewed by the insured, 551 company non-renewals, 1,593 canceled before the renewal date, 3,897 pending at the valuation date) |
+| Bills / receipts | 850,998 / 865,180 (831,411 bills paid, 9,359 canceled, 2,627 written off, 7,601 open at the valuation date) |
+| Commission | $18.7 million on $267.0 million of written premium (independent agents 11.4%, exclusive agents 8.4%, direct none); 7,852 monthly agency statements |
+| General ledger | 37 accounts; 3,350 monthly journals (8,148 lines) for the three companies, each holding the terms written in it; 1,620 bulk reserve estimates; 10 reinsurance treaties; 2 capital contributions from Lakefront Mutual ($2.8 million) |
+| Telematics | 12,292 enrollments and 60,413 driving scores; enrolled cars are 13.6% of car-years in 2022, rising to 25.6% in 2026 |
 
 ### Frequency and severity against national figures, like for like
 
@@ -278,22 +278,22 @@ premiums came out a third below Illinois'.
 
 | Coverage | Year | Claims per 100 car-years | National | Average paid | National |
 |---|---|---|---|---|---|
-| Bodily injury (with LAE) | 2022 | 0.53 | 0.70 | $17,679 | $24,681 |
-| | 2023 | 0.92 | 0.78 | $23,652 | $26,178 |
-| | 2024 | 0.94 | 0.80 | $30,527 | $28,278 |
-| Property damage (with LAE) | 2022 | 3.01 | 2.54 | $6,143 | $6,024 |
-| | 2023 | 3.15 | 2.59 | $7,002 | $6,554 |
-| | 2024 | 3.05 | 2.50 | $7,497 | $6,770 |
-| Collision ($500 deductible, net of recoveries) | 2022 | 5.88 | 4.48 | $5,420 | $5,377 |
-| | 2023 | 5.80 | 4.48 | $5,225 | $5,521 |
-| | 2024 | 6.03 | 4.16 | $5,599 | $5,489 |
-| Comprehensive ($500 deductible, no wind or water, net of recoveries) | 2022 | 4.57 | 3.78 | $2,048 | $2,175 |
-| | 2023 | 4.85 | 4.08 | $2,503 | $2,305 |
-| | 2024 | 4.99 | 3.95 | $2,334 | $2,306 |
+| Bodily injury (with LAE) | 2022 | 0.51 | 0.70 | $20,625 | $24,681 |
+| | 2023 | 0.95 | 0.78 | $23,911 | $26,178 |
+| | 2024 | 0.90 | 0.80 | $29,846 | $28,278 |
+| Property damage (with LAE) | 2022 | 3.10 | 2.54 | $5,833 | $6,024 |
+| | 2023 | 3.03 | 2.59 | $6,631 | $6,554 |
+| | 2024 | 3.11 | 2.50 | $7,163 | $6,770 |
+| Collision ($500 deductible, net of recoveries) | 2022 | 6.31 | 4.48 | $5,214 | $5,377 |
+| | 2023 | 5.99 | 4.48 | $4,646 | $5,521 |
+| | 2024 | 5.79 | 4.16 | $5,840 | $5,489 |
+| Comprehensive ($500 deductible, no wind or water, net of recoveries) | 2022 | 4.96 | 3.78 | $2,402 | $2,175 |
+| | 2023 | 5.22 | 4.08 | $2,308 | $2,305 |
+| | 2024 | 4.92 | 3.95 | $2,348 | $2,306 |
 
 Over the years held to a band (2022 to 2024; 2023 and 2024 for bodily injury), frequency runs 1.17
-times national for bodily injury, 1.21 for property damage, 1.35 for collision and 1.22 for
-comprehensive, and severity 1.00, 1.07, 0.99 and 1.02 times national. `validate.py` prints this table
+times national for bodily injury, 1.21 for property damage, 1.38 for collision and 1.28 for
+comprehensive, and severity 0.99, 1.01, 0.96 and 1.04 times national. `validate.py` prints this table
 for any run and holds frequency to 0.85 to 1.45 times national and severity to 0.85 to 1.15 times.
 
 What still differs, and how to read it:
@@ -309,8 +309,8 @@ What still differs, and how to read it:
 - **Sampling.** A year has about 300 paid bodily injury claims and 700 comprehensive claims in the
   $500 slice, so single-year severities move 10% or more by chance.
 - **Total-loss age and value gradient.** With repair costs scaled by vehicle age, value, and peril
-  and a value-dependent total-loss threshold, 23.4% of 2024–2025 paid collision and comprehensive
-  claims (glass apart) are total losses (27.8% of paid collision claims; 67.2% of total losses on cars
+  and a value-dependent total-loss threshold, 24.5% of 2024–2025 paid collision and comprehensive
+  claims (glass apart) are total losses (26.4% of paid collision claims; 68.7% of 2024–2025 total losses on cars
   7+ model years old), close to CCC Crash Course 2026's 22.1%–22.8% of all appraisals and 72% 7+ share
   (see [docs/benchmarks.md](docs/benchmarks.md)).
 - **Glass.** Glass claims under full glass cover carry no deductible here and are counted.
@@ -319,8 +319,8 @@ What still differs, and how to read it:
 
 Figures for the accidents in the extract on the dataset's own basis (every deductible and cause, loss
 only), which `validate.py` also holds to bands so that the book stays stable from seed to seed: bodily
-injury 0.82 paid claims per 100 car-years at $26,288; property damage 2.97 at $6,986; collision 5.36 at
-$7,197; comprehensive 6.05 at $3,041. These are not comparable with the national table.
+injury 0.80 paid claims per 100 car-years at $25,546; property damage 2.95 at $6,528; collision 5.51 at
+$7,065; comprehensive 6.20 at $2,941. These are not comparable with the national table.
 [docs/benchmarks.md](docs/benchmarks.md) lists every benchmark with its source, year, geography and
 units, says which ones the generator was tuned to and which were held out, and shows how far each figure
 moves across five seeds (`scripts/seed_spread.py`).
@@ -332,12 +332,12 @@ and the share of insured cars carrying collision and comprehensive. Against Illi
 
 | | 2022 | 2023 | 2024 | Illinois 2022 | 2023 | 2024 |
 |---|---|---|---|---|---|---|
-| Liability (bodily injury, property damage, uninsured motorist, medical payments) | $576 | $658 | $748 | $524 | $598 | $649 |
-| Collision, per car carrying it | $345 | $406 | $476 | $384 | $440 | $473 |
-| Comprehensive, per car carrying it | $179 | $211 | $245 | $172 | $219 | $261 |
+| Liability (bodily injury, property damage, uninsured motorist, medical payments) | $582 | $668 | $763 | $524 | $598 | $649 |
+| Collision, per car carrying it | $347 | $406 | $474 | $384 | $440 | $473 |
+| Comprehensive, per car carrying it | $176 | $208 | $240 | $172 | $219 | $261 |
 
-Collision is carried on 83.0% of 2023 car-years and comprehensive on 88.2% (Illinois: 82.6% and 87.5%).
-Liability runs 12% above the state over the three years, collision 5% below and comprehensive 2% below.
+Collision is carried on 82.8% of 2023 car-years and comprehensive on 88.0% (Illinois: 82.6% and 87.5%).
+Liability runs 14% above the state over the three years, collision 5% below and comprehensive 4% below.
 `validate.py` holds each to a band around the state's figure. The book is the Chicago area and one
 carrier, not the state, so an exact match is not the aim; the point is that a student comparing these
 premiums with public figures finds them in the right place.
@@ -345,10 +345,10 @@ premiums with public figures finds them in the right place.
 What a car is worth drives the physical damage figures. A car's value is its model year's base price
 run down a depreciation curve and lifted by each year's used-car prices (the Manheim index: half as
 high again as before the pandemic in 2022, a third higher since 2024). The average insured car is worth
-$16,102 in 2022 and $15,011 in 2024 (one up to two years old about $32,000, one twelve to fifteen years old
+$16,087 in 2022 and $14,941 in 2024 (one up to two years old about $32,000, one twelve to fifteen years old
 about $6,300); a ten-year-old car about 40% of its base price, more or less by its own condition and odometer.
-Paid collision claims average $7,106 ($5,161 for repairs and $12,744 for the 25.7% that are total losses), with
-salvage returning 10.1% and subrogation 12.2% of what is paid (the recovery includes the insured's deductible, which
+Paid collision claims average $6,985 ($5,054 for repairs and $12,330 for the 26.5% that are total losses), with
+salvage returning 10.2% and subrogation 13.6% of what is paid (the recovery includes the insured's deductible, which
 is passed back to them).
 
 ### Loss ratios
@@ -360,24 +360,24 @@ Illinois statewide and mid-sized Illinois peer ranges):
 
 | | 2022 | 2023 | 2024 | 2025 | 2026 |
 |---|---|---|---|---|---|
-| This dataset, accident-year actual | 80.4% | 78.8% | 69.2% | 67.2% | 71.4% |
-| This dataset, accident-year expected (answer key; excludes catastrophes) | 80.7% | 74.1% | 65.3% | 63.1% | 64.2% |
-| This dataset, catastrophe losses | 0.0% | 3.3% | 2.2% | 0.9% | 5.6% |
-| This dataset, statutory calendar-year direct (incl. bulk IBNR) | 82.0% | 78.4% | 70.0% | 66.7% | 76.0% |
+| This dataset, accident-year actual | 81.3% | 73.8% | 72.9% | 59.7% | 63.4% |
+| This dataset, accident-year expected (answer key; excludes catastrophes) | 80.5% | 73.9% | 65.0% | 62.7% | 63.8% |
+| This dataset, catastrophe losses | 0.0% | 3.8% | 2.1% | 1.0% | 5.7% |
+| This dataset, statutory calendar-year direct (incl. bulk IBNR) | 82.3% | 74.9% | 72.7% | 63.6% | 63.9% |
 | US private passenger auto (calendar year) | 80.2% | 75.4% | 66.1% | 61.5% | 60.4% (Q1) |
 | Illinois private passenger auto (calendar year) | 79.6% | 72.8% | 63.4% | 60.1% | |
 
 The book enters 2022 under-priced, as the industry did after pandemic-era rate cuts, and rate
 increases (+48% cumulative, close to the industry's +12.1% in 2022, +16.5% in 2023, +7.6% in 2024
-and +3.7% in 2025) bring it back. Overall accident-year loss ratio runs 72.7% (seed 101: 70.1%), and on the
-statutory calendar-year basis direct pure loss ratio improves 11.6 points from 2023 to 2025 (78.4% to 66.7%;
-seed 101: 12.2 points, 78.4% to 66.2%), tracking Illinois' 12.7-point hardening (72.8% to 60.1%) without forcing Lakefront
+and +3.7% in 2025) bring it back. Overall accident-year loss ratio runs 69.0% (seed 101: 71.1%), and on the
+statutory calendar-year basis direct pure loss ratio improves 11.2 points from 2023 to 2025 (74.9% to 63.6%;
+seed 101: 15.8 points, 77.8% to 62.0%), tracking Illinois' 12.7-point hardening (72.8% to 60.1%) without forcing Lakefront
 to match the statewide average. Catastrophes are the real storms of each year (none in 2022; hail in April
 2023 and two hailstorms in 2026 cost the most), so they vary from year to year as real ones do.
-Telematics discounts take 1.5% off the premium in 2022, rising to 3.1% in 2026, so later years run a
+Telematics discounts take 1.6% off the premium in 2022, rising to 3.1% in 2026, so later years run a
 little above the industry figures. The actual figures move several points a year on large injury claims
-alone. In this run 2022 and 2023 came within 2% of their expected, without catastrophes, and 2024 and 2025 ran a little over it
-(67.0% against 65.3%, and 66.3% against 63.1%); other seeds and sizes give different years their luck.
+alone. In this run 2022 came within 1% of its expected, without catastrophes, 2023 and 2025 ran 5% to 6% below it,
+and 2024 ran above it (70.8% against 65.0%); other seeds and sizes give different years their luck.
 `validate.py` holds each full year's actual loss ratio, without catastrophes, to 0.85 to 1.15 times its
 expected one.
 The 2026 figure is immature: young injury claims are reserved low and late-reported claims are missing.
@@ -386,10 +386,10 @@ These are pure loss ratios. Three different ratios are easy to confuse:
 
 - **Pure loss ratio** (above): losses only.
 - **Loss and LAE ratio**: add loss adjustment expense. The expense booked to individual claims in
-  this dataset is 3.7% to 5.2% of premium for accident years 2022 to 2024 (the `Expense` rows of
+  this dataset is 3.7% to 5.1% of premium for accident years 2022 to 2024 (the `Expense` rows of
   `claim_payment`, shown beside each year by `validate.py`). The claims department's salaries and benefits
   are booked to no claim; the general ledger carries them (account 5120). With them, calendar-year
-  adjustment expenses are 11.6%, 11.5%, 10.0%, 9.9% and 9.7% of earned premium in 2022 to 2026, against
+  adjustment expenses are 11.4%, 11.4%, 10.0%, 9.4% and 9.1% of earned premium in 2022 to 2026, against
   the industry's 8.7% to 10.2% in 2022 to 2024. Six claim offices are more than a book this size needs, so
   the figure runs a point or two high.
 - **Combined ratio**: also adds commissions, other underwriting expenses and dividends. The general
@@ -920,11 +920,11 @@ Three things the insurer cannot see drive much of what a case study can find. Al
   spread around that gap: the median quote is level with the best competitor in 2022, 7% above in 2024
   and 1% above in 2026. A revised quote's competing premium moves only with what competitors price too (a
   limit, a car, a driver), the same way as the company's but by its own amount.
-- **Conversion and growth.** The share of quotes that bind falls as the gap opens: 21.2% in 2022, 16.8% in
-  2024 and 20.4% in 2026, and from 19.2% in the two months before a rate increase of 5% or more to 16.1%
-  in the two months after. So quotes rose 20% from 2022 to 2024 while policies written fell 5%, and the
-  book shrank in 2023 (20,644 policies in force at the end of 2022, 19,493 a year later) before growing
-  again to 22,829.
+- **Conversion and growth.** The share of quotes that bind falls as the gap opens: 21.1% in 2022, 16.8% in
+  2024 and 20.3% in 2026, and from 19.2% in the two months before a rate increase of 5% or more to 16.1%
+  in the two months after. So quotes rose 19% from 2022 to 2024 while policies written fell 5%, and the
+  book shrank in 2023 (20,625 policies in force at the end of 2022, 19,484 a year later) before growing
+  again to 22,760.
 - **Quote versions and declines.** `quote` has one row per version of a quote: about a quarter of quotes are
   revised once and 5% twice before the customer decides, each revision changing one thing (the liability limit,
   the start date, the term, the telematics answer, or the number of vehicles or drivers) and priced with the
@@ -940,16 +940,15 @@ Three things the insurer cannot see drive much of what a case study can find. Al
   written in another company, one step up or down, the policy keeping its number. A move between insurers of
   one group is not a non-renewal in Illinois, but the named insured must have 60 days' notice of it (215 ILCS
   5/143.11b), so each move gets a `Notice of Transfer` letter (`customer_contact`) the day of the review, mailed
-  in time to arrive 60 days ahead. The default run has 5,327 of them; 4,435 of the 4,544 renewals written in
-  another company had one 65 to 79 days ahead, and the other 109, renewals early in 2022, were reviewed in late
+  in time to arrive 60 days ahead. The default run has 5,348 of them; early-2022 transfers were reviewed in late
   2021, before the extract. The offer then rates the renewal in its new company. A notice stands if the renewal
   does not happen (the customer leaves, the company non-renews, the policy is canceled) or is still to come at
   the valuation date. Customers change payment plan at 2% to 3% of
   renewals and buy or drop other policies (the multi-policy discount) at renewals and when they buy or sell a
   home. `policy_term` holds each term's company, plan and score; `policy` holds the latest.
 - **Renewals.** A customer who had a claim since the last offer is likelier to leave, more so if it was
-  at fault or the second: offers are taken up 94.0% of the time with no claim in the expiring term, 85.7%
-  with one and 75.4% with an at-fault one, and a term with a claim is 1.61 times as likely to end the
+  at fault or the second: offers are taken up 94.1% of the time with no claim in the expiring term, 85.6%
+  with one and 75.8% with an at-fault one, and a term with a claim is 1.59 times as likely to end the
   policy as one without (a roadside call, which signals no risk, does not count as a claim here; the real
   portfolio of `real_data/`, compared on its own terms in docs/real_data_comparison.md, gives 1.45). Being dearer than the market
   on the offer day also costs a little retention. A customer sent a revised offer (a household change re-rated
@@ -962,8 +961,8 @@ Three things the insurer cannot see drive much of what a case study can find. Al
   shows: a DUI or leaving-the-scene conviction (by its court date) in the 36 calendar months before the notice, a
   license under suspension in the 12 months before it, or convictions for three or more moving violations in
   those 12 months. The statute's other route, 60 days' notice without a listed ground, is not modeled, so those
-  policies are renewed. `renewal_offer` records each company non-renewal's reason, driver and incident (511 of
-  the 11,919 non-renewals; the rest are the customers').
+  policies are renewed. `renewal_offer` records each company non-renewal's reason, driver and incident (551 of
+  the 11,827 non-renewals; the rest are the customers').
 
 ### The general ledger
 
@@ -977,7 +976,7 @@ every figure can be traced back to rows a student can see.
   benefits, recoveries, reserve changes, reinsurance recoveries, commission and ceding commission, general expenses,
   premium taxes, premiums written off).
 - **`gl_journal`**: one balanced journal entry for each month, underwriting company and kind of activity
-  (8,021 lines in 3,297 journals). `journal_number` is `JE-2024-03-LFM-PW`: period, company, journal.
+  (8,148 lines in 3,350 journals, with strictly consecutive `journal_line_id` within each journal). `journal_number` is `JE-2024-03-LFM-PW`: period, company, journal.
 
 | Journal | Subledger | Entry |
 |---|---|---|
@@ -1001,7 +1000,7 @@ every figure can be traced back to rows a student can see.
 | Claims staff expenses (`CS`) | `employee` | Dr claims staff salaries and benefits, Cr cash |
 | Premium taxes (`PT`) | `gl_journal` (0.5% privilege tax on written premium, plus $1 theft prevention fee and $4 motor vehicle insurance assessment on earned physical damage car-years) | Dr premium taxes, Cr premium taxes payable |
 | Premium taxes paid (`TP`) | `gl_journal` (quarterly privilege-tax installments Apr/Jun/Sep/Dec + Mar 15 true-up; Mar 31 PD fee filing) | Dr premium taxes payable, Cr cash |
-| Investment income (`II`) | `gl_journal` (a yield on the cash balance) | Dr cash, Cr investment income |
+| Investment income (`II`) | `gl_journal` (monthly 3-month Treasury yield `FRED TB3MS` × 85% invested cash) | Dr cash, Cr investment income |
 | Capital contribution (`CC`) | `gl_journal` (a quarter end's balances) | The company: Dr cash, Cr paid-in surplus; Lakefront Mutual: Dr investments in affiliates, Cr cash |
 | Change in carrying value of affiliates (`AV`) | `gl_journal` (the affiliates' surplus) | Lakefront Mutual only: Dr investments in affiliates, Cr unrealized gains and losses on affiliates (the reverse for a loss) |
 | Year-end closing (`CL`) | `gl_journal` | Each December: every income-statement account's balance for the year reversed, the net result to surplus |
@@ -1013,28 +1012,28 @@ every figure can be traced back to rows a student can see.
   then. Cash moves on the receipt or payment date, a reserve change on its transaction date, a write-off on
   its write-off date.
 - **What ties.** Premiums written and commission expense are the transactions booked in the extract.
-  Written premium less the change in unearned premium is the policy terms' earned premium ($234.2
+  Written premium less the change in unearned premium is the policy terms' earned premium ($235.8
   million, to within a few hundred dollars of rounding), less what the changes keyed after the valuation
   date, and so not yet booked, have earned by it. Case reserves are the reserves outstanding on the
-  claim features ($15.9 million and $0.9 million of expense reserves). Commissions payable is the unpaid
-  statements. Premiums receivable ($10.6 million) is premium written less premium collected, refunded and
+  claim features ($13.9 million and $0.6 million of expense reserves). Commissions payable is the unpaid
+  statements. Premiums receivable ($10.9 million) is premium written less premium collected, refunded and
   written off: bills not yet paid, installments not yet billed, less premium paid ahead. A renewal's first
   bill falls due ten days after it takes effect (on the day it takes effect on the bank-draft plan), so its
   premium is receivable for those days. Fees are
   income when collected. `validate.py` checks each of these and that every journal balances.
 - **Calendar-year results** from the ledger: losses incurred (paid, less recoveries, plus the change in
-  case reserves) are 77.3% of earned premium in 2022, 77.1% in 2023, 69.1% in 2024, 66.2% in 2025 and
-  75.6% in 2026, before the change in the bulk reserve and reinsurance (with the bulk reserve: 82.0%, 78.4%,
-  70.0%, 66.7% and 76.0%); adjustment expenses 11.6%, 11.5%, 10.0%, 9.9% and 9.7%; commission 7.2% to 7.4%;
-  fees $0.4 million to $0.5 million a year. With the bulk
+  case reserves) are 77.5% of earned premium in 2022, 73.7% in 2023, 71.8% in 2024, 63.3% in 2025 and
+  63.7% in 2026, before the change in the bulk reserve and reinsurance (with the bulk reserve: 82.3%, 74.9%,
+  72.7%, 63.6% and 63.9%); adjustment expenses 11.4%, 11.4%, 10.0%, 9.4% and 9.1%; commission 7.2% to 7.4%;
+  fees $0.41 million to $0.46 million a year. With the bulk
   reserve, reinsurance, general expenses, premium taxes/assessments and premiums written off, the combined ratio (net of
-  reinsurance, to net earned premium) is 115.8% in 2022, 110.5% in 2023, 99.9% in 2024, 96.3% in 2025 and
-  104.0% in 2026. With investment income and fees, net income is -$4.2 million, -$2.0 million, +$2.6 million,
-  +$4.5 million and +$0.4 million. These are calendar-year figures and differ from the accident-year loss ratios
+  reinsurance, to net earned premium) is 115.5% in 2022, 106.4% in 2023, 102.7% in 2024, 92.5% in 2025 and
+  91.2% in 2026. With investment income and fees, net income is -$4.2 million, -$0.2 million, +$1.3 million,
+  +$6.2 million and +$7.5 million. These are calendar-year figures and differ from the accident-year loss ratios
   above.
 - **Opening balances.** The books open on the day before the extract with what the policies in force
-  bring (premiums receivable $6.4 million, unearned premium $11.4 million, December's commissions
-  payable), the case reserves on claims then open ($1.67 million, from the warm-up year), cash and surplus.
+  bring (premiums receivable $6.5 million, unearned premium $11.5 million, December's commissions
+  payable), the case reserves on claims then open ($1.98 million, from the warm-up year), cash and surplus.
   Surplus is ASSUMED: half the annual premium then in force for Lakefront
   Preferred and Prairie Path Casualty, and a full year's for Lakefront Mutual, the parent ($22.1 million), but
   at least $5 million a company, which both subsidiaries take. Illinois requires $1.5 million of capital and
@@ -1067,7 +1066,9 @@ every figure can be traced back to rows a student can see.
     motor vehicle insurance assessment (20 ILCS 4005/8.6), $5.00 combined per earned physical damage car-year,
     accrued monthly, trued up at December 31 and reconciled and paid by March 31 from point-in-time earned
     physical damage exposure.
-  - investment income on the month's opening cash at an assumed yield (2% in 2022 to 4.5% in 2024).
+  - investment income on the month's opening cash at the monthly 3-month Treasury bill secondary market rate
+    (FRED `TB3MS`, rising smoothly from 0.13% in January 2022 to 3.61% in December 2022 and varying monthly
+    through 2026) times an assumed 85% invested-cash share.
   - a bulk reserve for claims not yet reported, posted each month from `ibnr_estimate`: a
     Bornhuetter-Ferguson estimate by company, coverage group and accident year (earned premium x an a priori
     loss ratio x the share not yet reported), built only from what was known at each month end. The a priori
@@ -1079,13 +1080,13 @@ every figure can be traced back to rows a student can see.
   (the top of the NAIC's IRIS usual range), or holding less than $3 million of surplus (twice Illinois'
   minimum). It pays what brings the company back to 2.5 times and to $3 million, rounded up to
   $100,000, on the 10th of the next month (or the next business day), out of the surplus its own premium does
-  not need and the cash it holds. The default run has 6 contributions, $9.0 million in all, to
+  not need and the cash it holds. The default run has 2 contributions, $2.8 million in all, to
   Lakefront Preferred; after each quarter's, every company writes at most 3.0 times its surplus and holds at
   least $3 million (between quarter ends a company can dip below it, never below Illinois' $1.5 million).
   Lakefront Mutual carries the two companies at their surplus (the statutory equity
   method, SSAP No. 97), so a contribution moves its cash into its investment in them and leaves its surplus as
   it was, and its surplus is the group's: $32.1 million at the opening, $27.9 million at the end of 2022,
-  $28.5 million at the end of 2024 and $33.4 million at the end of 2026. Do not add the three companies' surplus.
+  $28.9 million at the end of 2024 and $42.6 million at the end of 2026. Do not add the three companies' surplus.
 - **Reinsurance.** Two treaties with assumed terms (`reinsurance_treaty`): a quota share on Prairie Path
   Casualty, the non-standard company, ceding 30% in 2022 and 2023, 25% in 2024 and 2025 and 20% in 2026, with a
   ceding commission of 24.5% to 28% that is cut after the poor auto years and restored after, and a catastrophe excess of loss for the
@@ -1109,7 +1110,7 @@ every figure can be traced back to rows a student can see.
 - **Staff.** Each claim office has adjusters' desks, a supervisor, and above them a claims manager; two
   investigators work special investigations. Each office has as many adjusters' desks as its yearly claims
   need at a caseload tuned to bring adjustment expenses near the industry's, and at least two. People are
-  hired and leave: 37 over the five years, 10 of whom left. A claim belongs to a desk, so when an adjuster
+  hired and leave: 40 over the five years, 12 of whom left. A claim belongs to a desk, so when an adjuster
   leaves, whoever takes the desk takes the file. Payment authority: adjusters $10,000 (the glass desk
   $2,500), senior adjusters $25,000, supervisors $75,000, the manager above that.
 - **Routing.** A claim goes to an office on its report day, on what is known that day, by the first rule
@@ -1117,7 +1118,7 @@ every figure can be traced back to rows a student can see.
   Chicago, and the suburbs for the rest. It moves to the Casualty and Injury Unit the day a bodily injury or
   uninsured motorist feature opens, and to the Total Loss and Theft Unit the day the car is found a total
   loss: the day the company values it (`claim_feature.total_loss_date`), an assumed 3 to 10 business days after
-  the damage feature opens, before anything is paid for it. One claim in twelve is transferred (2,504 transfers in
+  the damage feature opens (10 to 18 business days for an unrecovered total theft), before anything is paid for it. One claim in twelve is transferred (2,500 transfers in
   the default run), more than four in five of them within two weeks of the report. `claim.adjuster_id` and `claim.claim_office_id` are the holder
   and office at the close, or on the valuation date for a claim still open.
 - **Approval.** Each payment is approved by the adjuster on the file if it is within their authority,
@@ -1131,6 +1132,7 @@ every figure can be traced back to rows a student can see.
   lender or lessor is paid off first, one lender per car), liability claims to the claimant, their shop or
   their insurer, represented injury claims to the claimant and attorney jointly from the day the attorney is
   retained (an advance before that goes to the claimant alone), medical payments to the medical provider
+  (hospitals and emergency departments for serious or fatal trauma, outpatient practices otherwise)
   a little over half the time and otherwise to the person injured, payments to the insured to the named insured on
   the payment date (or, on the policy's own people's injury claims, the listed driver injured), to their estate
   by check if they have died (and a bodily injury claimant killed in the crash is always paid through their estate), expenses to appraisers, law firms and medical review services. Recoveries come
@@ -1142,7 +1144,7 @@ every figure can be traced back to rows a student can see.
   reimbursed to the insured. In all, 87% of paid roadside calls pay a towing company.
 - **Refunds** go back the way the premium came: to the card, for a household that pays by card, or to the account the bank
   draft plan debits. Others get a check, as does anyone whose policy was canceled for non-payment, and an estate.
-- **Vendors** are fictional. Local trades are placed in the area's ZIP codes and used by nearby claimants.
+- **Vendors** are fictional. Local trades (including hospitals and emergency departments) are placed in the area's ZIP codes and used by nearby claimants (a third-party property damage repair uses a shop near the claimant's home, not the insured's).
   Law firms, independent appraisers and salvage auctions work across the seven counties from an office in
   them (most law firms downtown, where Chicago's courts are) and get nearer jobs more often; lenders, other
   insurers and the rental and medical review companies are known by a head office. The company's repair
@@ -1162,12 +1164,13 @@ every figure can be traced back to rows a student can see.
   a payee once a day. No loss payment is under $25: a physical damage loss that exceeds its deductible by less is
   closed without payment.
 - **Tax and fees on a total loss.** An insured who replaces a car the company paid as a total loss within 30 days
-  of the settlement is reimbursed the sales tax on the car's value (7% to 7.25% by county, ASSUMED) and $190 of
+  of the settlement is reimbursed the sales tax on the lesser of the totaled car's actual cash value and the
+  replacement vehicle's value (7% to 7.25% by county, ASSUMED) and $190 of
   title and transfer fees (215 ILCS 5/154.9; 50 Ill. Adm. Code 919.80), on top of the car's value: a
   `Tax and Fees` payment to the insured once they show the purchase. Nobody at the company knows before then that
   a car will be bought: the payment for the car settles the feature and takes its reserve to nothing, and the day
-  the purchase is shown the tax and fees are reserved, reopening the file if it has closed. About 64% of paid total
-  losses earn it (2,202 of 3,414).
+  the purchase is shown the tax and fees are reserved, reopening the file if it has closed. About 60% of paid total
+  losses earn it (1,837 of 3,087).
 - **The claim files.** `claim_assignment` records who held each claim and when (a file changes hands when the
   claim is transferred to another office, `Transferred`, or when an adjuster leaves or a desk is filled),
   `claim_status_history` each feature's opens, closes and reopenings, `siu_referral` the special
@@ -1187,7 +1190,7 @@ every figure can be traced back to rows a student can see.
   before the start date (up to a year, all in 2021). Claims from those accidents that were still open on
   1 January 2022, or reported later, are in the data with their earlier payments and reserve changes (as
   are a few closed in 2021 whose subrogation recovery came in 2022), so the extract opens with open claims,
-  case reserves and payments on earlier accidents (361 claims in the default run). At-fault claims settled
+  case reserves and payments on earlier accidents (424 claims in the default run). At-fault claims settled
   before 2022 appear only on the driver's record, as "Company Claim (Before Extract)" incidents in
   `driver_incident`. There are no accidents before 2021.
 - **Anniversaries.** Policies can be written on any day, including the 29th to 31st. In a
@@ -1200,7 +1203,7 @@ every figure can be traced back to rows a student can see.
   re-rated on the day of the change and a revised offer sent (about 6% of renewals). A renewal whose
   terms the customer changed at the renewal (another payment plan, limits, cover or deductibles, another
   policy bought or dropped elsewhere, a use or mileage declared then) is rated on the renewal date itself:
-  16,328 of the 153,348 renewals in the default run, and 1,027 revised renewals rated again that day.
+  17,132 of the 153,426 renewals in the default run, and 1,034 revised renewals rated again that day.
   Rating uses only what is known by then. Drivers and cars on policies renewing on the start date joined them
   before the first rating in the data (at inception, on being licensed, or when the car was bought).
   `driver_incident.known_date` is when each incident reached the record the insurer reads, and so the
@@ -1409,37 +1412,37 @@ Deliberate and emergent findings in the default run:
 
 | Finding | What the data shows |
 |---|---|
-| New business costs more than it is charged | Expected loss ratio 75.0% for new business against 67.1% for renewals, falling with tenure: 70.1% in the first year after, 67.3% at one to three years, 65.6% at six or more. The loyalty discount (2% to 6%) is a fraction of what the risk justifies (11% to 19%) |
-| New policies claim early | 34 claims per 100 policy-years in a new policy's first three months (35 in the first), against 31 for the rest of the first year and 30 after that |
-| Channels differ | Expected loss ratio 71.0% for independent-agent business, 66.9% direct, 66.0% exclusive agents; renewal rates 93.2%, 91.2% and 95.3% |
-| Some agencies write a worse book | Among the 63 agencies and direct units with 500 or more car-years (the agencies' books are 108 to 1,485 policies), expected loss ratio runs from 57% to 87% (10th to 90th percentile: 64% to 78%); `agency_truth` says which differences are real and which are claim luck. The other 73 agencies are too small to judge on their own results: that is a finding too |
-| A few agencies write most of the premium | The largest tenth of the 120 independent agencies write 35% of their premium; half of them have 50 or fewer policies in force |
-| Billed installment payers run worse | Expected loss ratio 70.4% on the monthly bill plan, 66.9% by bank draft, 68.7% paid in full (each term on its own plan); renewal rates 89.9%, 92.2% and 95.1% (by the expiring term's plan); non-payment cancellations and write-offs concentrate there |
-| Some discounts are not earned | The good-student discount (10%) is more than the risk justifies (about 2% on average over 20 seeds, anywhere from 9% to nothing on one; 1.5% here), and the married discount (5%) has little or no support once class and record are rated (0% to 3%); the no-prior-insurance surcharge is more than those customers cost; the multi-car discount (10%) is more than those households save (3% to 6%), and the paid-in-full discount (6%) is less than the risk justifies (9% to 11% on six seeds) (see "The rating plan"). Each gap is a few points of loss ratio: it shows in `relativities_indicated` and in the answer key's expected loss ratio compared like for like (good students against other drivers of the same age: 86.0% against 86.2% at 16 to 19, 82.2% against 75.2% at 20 to 24; the paid-in-full gap shows only in the relativities, since paying in full goes with other rated traits), not reliably in one run's one-way actual loss ratios, where other traits and claim luck are larger (see "What to tell students before an assignment") |
-| Rate increases cost new business | Conversion falls from 19.2% in the two months before an increase of 5% or more to 16.1% in the two months after, and recovers as the market's rates catch up; quotes rise 20% from 2022 to 2024 while new policies fall 5% (see "The market") |
+| New business costs more than it is charged | Expected loss ratio 74.9% for new business against 66.7% for renewals, falling with tenure: 69.8% in the first year after, 67.2% at one to three years, 64.8% at six or more. The loyalty discount (2% to 6%) is a fraction of what the risk justifies (11% to 20%) |
+| New policies claim early | 34 claims per 100 policy-years in a new policy's first month (31 to 34 across the first six months), against 31 for the rest of the first year and 29 to 30 after that |
+| Channels differ | Expected loss ratio 70.9% for independent-agent business, 66.5% direct, 65.3% exclusive agents; renewal rates 93.3%, 91.2% and 95.4% |
+| Some agencies write a worse book | Among the 63 agencies and direct units with 500 or more car-years, expected loss ratio runs from 59% to 85% (10th to 90th percentile: 62% to 77%); `agency_truth` says which differences are real and which are claim luck. The other 73 agencies are too small to judge on their own results: that is a finding too |
+| A few agencies write most of the premium | The largest tenth of the 120 independent agencies write 36% of their premium; half of them have 48 or fewer policies in force |
+| Billed installment payers run worse | Expected loss ratio 70.0% on the monthly bill plan, 67.1% by bank draft, 68.0% paid in full (each term on its own plan); renewal rates 89.9%, 92.3% and 95.2% (by the expiring term's plan); non-payment cancellations and write-offs concentrate there |
+| Some discounts are not earned | The good-student discount (10%) is more than the risk justifies (about 2% on average over 20 seeds, anywhere from 9% to nothing on one; 1.6% here), and the married discount (5%) has little or no support once class and record are rated (0% to 3%); the no-prior-insurance surcharge is more than those customers cost; the multi-car discount (10%) is more than those households save (3% to 6%), and the paid-in-full discount (6%) is less than the risk justifies (9% to 11% on six seeds) (see "The rating plan"). Each gap is a few points of loss ratio: it shows in `relativities_indicated` and in the answer key's expected loss ratio compared like for like (good students against other drivers of the same age: 83.8% against 82.7% at 16 to 19, 76.0% against 77.0% at 20 to 24; the paid-in-full gap shows only in the relativities, since paying in full goes with other rated traits), not reliably in one run's one-way actual loss ratios, where other traits and claim luck are larger (see "What to tell students before an assignment") |
+| Rate increases cost new business | Conversion falls from 19.2% in the two months before an increase of 5% or more to 16.1% in the two months after, and recovers as the market's rates catch up; quotes rise 19% from 2022 to 2024 while new policies fall 5% (see "The market") |
 | Shopping is seasonal | March has a quarter to a third more quotes than December |
-| Claims cost customers | Renewal offers are taken up 94.0% of the time with no claim in the expiring term, 85.7% with a claim (roadside calls aside) and 75.4% with an at-fault claim; 538 renewals were refused by the company for the drivers' records |
+| Claims cost customers | Renewal offers are taken up 94.1% of the time with no claim in the expiring term, 85.6% with a claim (roadside calls aside) and 75.8% with an at-fault claim; 551 renewals were refused by the company for the drivers' records |
 | Cars go with their drivers | Men drive 84% of the F-150s and women 62% of the CR-Vs; pickups are 12% of men's cars and 2% of women's; women's cars are more often SUVs (52% against 41%), and men's cars are older than women's at every age. The rating plan charges for the car and for the driver, so a one-way comparison by sex, model or body style mixes the two |
-| Young drivers are under-priced | Expected loss ratio 75% to 85% for classes under 25, against 68% for ages 25 to 64 |
-| Mileage is under-used | Expected loss ratio rises from 60% under 5,000 reported miles to 78% at 16,000+ (the mileage each row was rated on) |
-| Kia/Hyundai theft wave is unpriced | Whole-vehicle thefts per 1,000 comprehensive-covered vehicle-years for the exposed cars (2011-21 Kias and Hyundais without an immobilizer: `anti_theft_device` with the model year, not make and year alone) run at 11 in 2022, 25 in 2023 and 13 in 2024, falling to 2 to 4 after that, against 1.1 to 1.9 for others (11, 24, 12, 2 and 4 thefts; seed 101: 13, 26, 7, 5 and 4); attempts that leave the car (`THEFT_PARTIAL`) run two to six times other cars' rate from 2022 to 2024. The peak is 2023 on every seed, as in Chicago, though the counts are still in the tens |
-| Automatic emergency braking is unpriced | Expected loss ratio 65.9% with it, 70.9% without |
-| Telematics members are safer than they are charged for | Enrolled cars run an expected loss ratio of 62.0%, against 69.8% for the rest; selection and the 7% behavior effect can be separated only with the answer key |
-| The telematics discount under-reacts to the score | Expected loss ratio 65% for cars earning 10% or less, 53% for those earning 21% to 30% |
-| Telematics mileage exposes under-reporting | Annualized `telematics_score.miles_driven` is above the mileage the car was rated on when the window began (`exposure.rated_annual_mileage`) for two cars in three (11% above for the median car) |
-| Rates lagged costs, then caught up | Expected loss ratio falls from 80.7% (2022) and 74.1% (2023) to 65.3% and 63.1% (2024, 2025), as the industry's did |
-| Case reserves develop | Bodily injury incurred grows by 6% to 23% from 12 to 24 months, most often by 10% to 20%, as early, low reserves are corrected (default seed and seed 101); collision moves 2% or less (scripts/reserve_diagnostics.py follows each year-end's reserves to their outcome) |
+| Young drivers are under-priced | Expected loss ratio 77% to 83% for classes under 25, against 67% for ages 25 to 64 |
+| Mileage is under-used | Expected loss ratio rises from 60% under 5,000 reported miles to 76% at 16,000+ (the mileage each row was rated on) |
+| Kia/Hyundai theft wave is unpriced | Whole-vehicle thefts per 1,000 comprehensive-covered vehicle-years for the exposed cars (2011-21 Kias and Hyundais without an immobilizer: `anti_theft_device` with the model year, not make and year alone) run at 14 in 2022, 40 in 2023 and 13 in 2024, falling to 4 to 6 after that, against 1.1 to 1.9 for others (15, 42, 12, 6 and 4 thefts; seed 101: 19, 25, 13, 6 and 8); attempts that leave the car (`THEFT_PARTIAL`) run two to six times other cars' rate from 2022 to 2024. The peak is 2023 on every seed, as in Chicago, though the counts are still in the tens |
+| Automatic emergency braking is unpriced | Expected loss ratio 65.7% with it, 70.4% without |
+| Telematics members are safer than they are charged for | Enrolled cars run an expected loss ratio of 61.4%, against 69.6% for the rest; selection and the 7% behavior effect can be separated only with the answer key |
+| The telematics discount under-reacts to the score | Expected loss ratio 63% for cars earning 10% or less, 56% for those earning 21% to 30% |
+| Telematics mileage exposes under-reporting | Annualized `telematics_score.miles_driven` is above the mileage the car was rated on when the window began (`exposure.rated_annual_mileage`) for two cars in three (10% above for the median car) |
+| Rates lagged costs, then caught up | Expected loss ratio falls from 80.5% (2022) and 73.9% (2023) to 65.0% and 62.7% (2024, 2025), as the industry's did |
+| Case reserves develop | Bodily injury incurred grows by 7% to 17% from 12 to 24 months in the default run (most often 10% to 20% across seeds), as early, low reserves are corrected; collision moves 2% or less (scripts/reserve_diagnostics.py follows each year-end's reserves to their outcome) |
 | New business is price-sensitive | Independent-agent quotes priced below the best competitor bind 36% of the time, those above 13% |
-| Insurance score is priced roughly right | Premium per car-year falls by three fifths from scores under 600 ($2,415) to 800 and above ($910), by each term's own score; expected loss ratio drifts only between 67% and 73%, partly because telematics discounts go mostly to good-score customers |
+| Insurance score is priced roughly right | Premium per car-year falls by three fifths from scores under 600 ($2,373) to 800 and above ($972), by each term's own score; expected loss ratio stays between 66% and 70% across scored bands, partly because telematics discounts go mostly to good-score customers |
 | The newest year is not fully known | Late-reported claims are missing, open claims carry imperfect reserves, and closed claims can reopen |
-| Price increases cost retention | In `renewal_offer`, offers the insurer was willing to renew are taken up 95% of the time when the premium changes by 5% or less, 88% at a 10% to 20% increase and 72% above 20% |
-| First renewals are the weakest | On six-month terms, 90.0% of first renewals are taken up against 94.9% of later ones |
+| Price increases cost retention | In `renewal_offer`, offers the insurer was willing to renew are taken up 95% of the time when the premium changes by 5% or less, 88% at a 10% to 20% increase and 74% above 20% |
+| First renewals are the weakest | On six-month terms, 90.3% of first renewals are taken up against 95.0% of later ones |
 | Records reach the insurer late | A violation or chargeable claim shortly before a renewal's rating date is surcharged a term later |
 | Exposure moves | Moves, trade-ins and new drivers change a policy's territory, vehicles and rated drivers mid-term; a vehicle's history spans several exposure rows and sometimes several ZIP codes |
-| Cash follows premium, late | Receivables by age, late payers, returned drafts, refunds and write-offs can all be built from `billing_invoice` and `billing_receipt`: $1.94 million was owed on 7,238 bills at the valuation date, and $0.57 million had been written off |
+| Cash follows premium, late | Receivables by age, late payers, returned drafts, refunds and write-offs can all be built from `billing_invoice` and `billing_receipt`: $2.13 million was owed on 7,601 bills at the valuation date, and $0.56 million had been written off |
 | The books tie to the subledgers | Written and earned premium, unearned premium, receivables, commissions payable, paid losses, case reserves and the claims department's pay in `gl_journal` can each be rebuilt from the tables behind them, by month and company; calendar-year results differ from accident-year ones for reasons a student can explain; a combined ratio, net income and each company's capital can be read off |
-| Physical damage follows the used-car market | Vehicle values, and with them total-loss payments, are highest in 2022 and dip as used-car prices ease (new cars bought into the book lift them again by 2026); total losses rise from 22% of paid collision claims in 2022 to 27% in 2024 and 29% in 2025 as repair costs climb and values fall |
-| Payments leave an audit trail | Check sequence, voids, outstanding checks, payments by approver against authority, vendor concentration (the ten busiest body shops take 31% of body-shop payments) and Benford's law can all be tested; the data holds no planted errors or fraud, so every test should come back clean |
+| Physical damage follows the used-car market | Vehicle values, and with them total-loss payments, are highest in 2022 and dip as used-car prices ease (new cars bought into the book lift them again by 2026); total losses rise from 23% of paid collision claims in 2022 to 29% in 2024 and 30% in 2025 as repair costs climb and values fall |
+| Payments leave an audit trail | Check sequence, voids, outstanding checks, payments by approver against authority, vendor concentration (the ten busiest body shops take 30% of body-shop payments) and Benford's law can all be tested; the data holds no planted errors or fraud, so every test should come back clean |
 
 Reported mileage is understated relative to true mileage, on-street parking raises theft and
 hit-while-parked claims, and each ZIP has a hazard component the territories do not capture.
@@ -1454,7 +1457,7 @@ These are features of the data, documented in the dictionary, that trip students
   is a full-term premium at that row's rating; the premium for the row's own dates is that times its days over the
   term's days (the `earned` view on the site's data model page does it). `renewal_offer` premiums are full-term,
   while `quote.quoted_annual_premium` is a year's, and 78% of terms are six months.
-- **The warm-up year.** About 360 claims are from accidents in 2021, before the extract: the claims still open
+- **The warm-up year.** About 420 claims are from accidents in 2021, before the extract: the claims still open
   on January 1, 2022. Leave out a `loss_date` before 2022 from accident-year results.
 - **Roadside calls are claims.** One claim in five is a roadside assistance call (`cause_of_loss` =
   `ROADSIDE`): no crash, no fault, one towing feature. Leave them out of accident counts and claim frequencies
@@ -1748,6 +1751,10 @@ vehicle symbols.
 | Who is convicted of what | The same crash records (the driver's error by sex and age: `reference/offense_by_driver.csv`; impaired drivers by weekday); FBI, Crime in the United States 2019, tables 38 to 40 (arrests for driving under the influence by age and sex); US Census Bureau, population by age (2019) |
 | Phone use at the wheel by age and sex | NHTSA, Driver Electronic Device Use in 2023 (DOT HS 813 660) |
 | Letters about a delayed claim | 50 Ill. Adm. Code 919.80(b)(2) |
+| Short-term Treasury yields | Board of Governors of the Federal Reserve System, 3-Month Treasury Bill Secondary Market Rate (`TB3MS`), monthly averages via FRED (2022–2026) |
+| Illinois license plate classes and format | Illinois Secretary of State, 625 ILCS 5/3-805 (Electric Vehicle `EL` plates) and 625 ILCS 5/3-815 (Class `B` pickup plates); passenger plates exclude `I`, `O`, `Q` |
+| Total-loss tax reimbursement cap and UMPD statutory coverage | 215 ILCS 5/154.9 and 50 Ill. Adm. Code 919.80(c) (sales tax reimbursement capped at replacement vehicle value); 215 ILCS 5/143a-2(7) (UMPD property damage) |
+| Pedestrian crash injury coding | NHTSA / CDC ICD-10-CM external-cause and injury distribution for struck pedestrians (lower extremity, head/brain, pelvis, rib/thorax trauma) |
 
 The small files under `reference/` are derived from these and are committed, so generating data
 needs no network access. To rebuild them (needs `shapely` and network access):

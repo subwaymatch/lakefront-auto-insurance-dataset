@@ -291,13 +291,18 @@ def build(cfg: C.Config, cal, pol: pd.DataFrame, terms: pd.DataFrame, tx: pd.Dat
     # day (the same draw taken through the truncated distribution's quantiles), so payments thin out day by day to it
     # rather than pile up on it
     late_days = np.where(ip == 0, 1 + _truncated_days(lateness, NOTICE_DAYS["cancellation"] - 1), late_days)
-    early = np.floor(v * np.minimum(np.maximum(idue - iissue, 0), 14) + 0.999).astype(np.int64).clip(0)
+    # On-time payers cluster near the due date (including on the due date itself) and taper back toward issue_date
+    span = np.minimum(np.maximum(idue - iissue, 0), 14)
+    early = np.floor((v ** 1.5) * (span + 1)).astype(np.int64).clip(0)
     paid = np.where(late, idue + late_days, idue - early)
     # a new customer pays the first bill when the policy is bound, between the quote and the effective date
     bind = first & t.new_business.to_numpy()[it]
     paid = np.where(bind, offer[it] + np.floor(v * (s[it] - offer[it] + 1)).astype(np.int64).clip(0, None), paid)
     paid = np.where(bind, np.minimum(paid, s[it]), paid)
     late &= ~bind
+    # A mailed paper check on a billed invoice needs realistic mail/clearing time (at least 3 days after issue_date)
+    mail_floor = np.where(late, iissue + 3, np.minimum(iissue + 3, idue))
+    paid = np.where((~bind) & (method == "Check"), np.maximum(paid, mail_floor), paid)
     eft = method == "EFT"
     paid = np.where(eft, cal.next_business(idue), np.where(np.isin(method, BANKED), cal.next_business(paid), paid))
     returned = eft & (key("returned", *bill_id) < np.clip(rp["base"] * np.exp(rp["stability"] * stab[it]), rp["low"], rp["high"]))
@@ -327,11 +332,20 @@ def build(cfg: C.Config, cal, pol: pd.DataFrame, terms: pd.DataFrame, tx: pd.Dat
     held = since & (idue <= back[it])
     draft = eft.copy()                                  # billed to the bank account (the notices differ: _notices)
     final = np.where(held, back[it], np.where(since, np.maximum(final, back[it]), final))
-    # the bills paid on the reinstatement carry its fees; the later ones are paid, late or returned, as any others are
-    fee2 = np.where(held, np.where(first_held & eft, RETURNED_PAYMENT_FEE, np.where(back[it] - idue > LATE_FEE_AFTER_DAYS, LATE_FEE, 0))
+    # the bills paid on the reinstatement carry its fees, except bills whose due date fell while the policy stood
+    # canceled (not billed during the lapse, so no late fee on them); later bills are paid as any others are
+    due_before_lapse = idue < lapse[it]
+    fee2 = np.where(held, np.where(first_held & eft, RETURNED_PAYMENT_FEE,
+                                   np.where(due_before_lapse & (back[it] - idue > LATE_FEE_AFTER_DAYS), LATE_FEE, 0))
                     + np.where(first_held, REINSTATEMENT_FEE, 0), fee2)
     returned &= ~held
     method = np.where(held, np.array(METHODS)[own[tp[it]]], method)
+    # Payments received after an insured's death (Insured Deceased cancel_date) are settled by the estate via check
+    can_eff = np.where(t.cancel_day.to_numpy() >= 0, t.cancel_day.to_numpy(), 10 ** 9) if "cancel_day" in t else pc
+    after_death = (reason[it] == "Insured Deceased") & (final > can_eff[it])
+    method = np.where(after_death, "Check", method)
+    final = np.where(after_death, cal.next_business(np.maximum(final, np.where(~bind, mail_floor, final))), final)
+    returned &= ~(after_death & (paid > can_eff[it]))
     settled = ~(never | (final > pc[it]))
     inv["late_fee"] = np.where(settled, fee2, 0)
     inv["total"] = inv.prem + inv.fee + inv.late_fee
@@ -378,7 +392,7 @@ def build(cfg: C.Config, cal, pol: pd.DataFrame, terms: pd.DataFrame, tx: pd.Dat
     fb_issue = cal.next_business(booked[c] + 1)          # the next business day after
     collect = key("collect", c) < np.where(reason[c] == "Non-Payment", COLLECT_P["Non-Payment"], COLLECT_P["other"])
     fb_paid = fb_issue + 3 + np.floor(-12.0 * np.log1p(-key("final-paid", c))).astype(np.int64)
-    fb_method = np.array(METHODS)[own[tp[c]]]
+    fb_method = np.where(reason[c] == "Insured Deceased", "Check", np.array(METHODS)[own[tp[c]]])
     fb_paid = np.where(np.isin(fb_method, BANKED), cal.next_business(fb_paid), fb_paid)     # as for any bill
     fb = pd.DataFrame(dict(term=c[bal], inst=0, kind="Final Balance", issue=fb_issue[bal], due=fb_issue[bal] + FINAL_BALANCE_DUE_DAYS,
                            prem=owed[bal], fee=0, src=NO_DAY, late_fee=0, total=owed[bal], paid_day=np.where(collect[bal], fb_paid[bal], NO_DAY),
@@ -425,10 +439,16 @@ def build(cfg: C.Config, cal, pol: pd.DataFrame, terms: pd.DataFrame, tx: pd.Dat
     inv.loc[in_flight, "late_fee"], inv.loc[in_flight, "status"] = 0, "Paid"
     not_yet = (inv.status == "Paid") & (inv.paid_day > V)                         # paid after the valuation date
     inv.loc[not_yet, "status"], inv.loc[not_yet, "paid_day"] = "Open", NO_DAY
-    inv.loc[not_yet, "total"] = inv.total[not_yet] - inv.late_fee[not_yet]
-    inv.loc[not_yet, "late_fee"] = 0
     pending = (inv.status == "Written Off") & (inv.write_off > V)
     inv.loc[pending, "status"], inv.loc[pending, "write_off"] = "Open", NO_DAY
+    # An Open invoice at the valuation date already carries any fee assessed by then (no hindsight): a bounced EFT
+    # already returned by V carries RETURNED_PAYMENT_FEE; a non-EFT bill past its grace period by V carries LATE_FEE.
+    is_open = (inv.status == "Open") & (inv.kind != "Final Balance")
+    bounced_by_v = (inv.bounce_day != NO_DAY) & (inv.bounce_day <= V)
+    past_grace = (V - inv.due.to_numpy() > LATE_FEE_AFTER_DAYS) & ~inv.draft.astype(bool).to_numpy()
+    accrued = np.where(bounced_by_v, RETURNED_PAYMENT_FEE, np.where(past_grace, LATE_FEE, 0))
+    inv.loc[is_open, "late_fee"] = accrued[is_open]
+    inv.loc[is_open, "total"] = inv.prem[is_open] + inv.fee[is_open] + inv.late_fee[is_open]
     # a policy that was not renewed ends with its last term: from its expiration day nothing threatens to cancel it
     renewed = pd.MultiIndex.from_arrays([tp, t.e.to_numpy()]).isin(pd.MultiIndex.from_arrays([tp, s]))
     ended = np.where(renewed | (pc < 10 ** 9), 10 ** 9, t.e.to_numpy())
