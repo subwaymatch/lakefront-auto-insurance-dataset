@@ -48,15 +48,22 @@ CREDIBILITY_MILES = 100                # a score blends a window's event rates w
 TRIP_LENGTH = dict(miles=10.5, per_day=28.5, exponent=0.5)
 
 
-# Phone use and late-night driving by age: men, then women, against the average driver. Phone use is ANCHORED (NHTSA, Driver
-# Electronic Device Use in 2023, DOT HS 813 660: 7.7% of drivers aged 16 to 24, 2.8% of those 25 to 69 and 0.6% of those 70
-# or older were seen handling a device, 3.4% of women and 2.8% of men); the slope between 25 and 69 follows Chicago's
-# crashes blamed on a phone. Night driving is ANCHORED on how often drivers of each age and sex crash from 10 PM to 4 AM
-# against all drivers (reference/crash_hour_by_driver.csv, crashes between moving cars).
+# Phone use, late-night driving, speeding and rapid acceleration by age: men, then women, against the average driver.
+# Phone use is ANCHORED (NHTSA, Driver Electronic Device Use in 2023, DOT HS 813 660: 7.7% of drivers aged 16 to 24,
+# 2.8% of those 25 to 69 and 0.6% of those 70 or older were seen handling a device, 3.4% of women and 2.8% of men);
+# the slope between 25 and 69 follows Chicago's crashes blamed on a phone. Night driving is ANCHORED on how often
+# drivers of each age and sex crash from 10 PM to 4 AM against all drivers (reference/crash_hour_by_driver.csv, crashes
+# between moving cars). Speeding is ANCHORED on Chicago's speeding-offense lift by age and sex
+# (reference/offense_by_driver.csv: men speed roughly a quarter to a third more than women across ages 16-64, and
+# speeding falls steadily with age into the 70s and 80s); rapid acceleration follows a gentler version of the same
+# age-and-sex decline (ASSUMED), offsetting the U-shaped crash propensity `m` so older drivers do not speed or
+# accelerate harder than middle-aged drivers.
 DRIVER_AGE_KNOTS = [18, 23, 30, 40, 50, 60, 70, 80]
 PHONE_BY_AGE = ([1.62, 1.58, 1.30, 1.02, 0.79, 0.60, 0.32, 0.14], [1.92, 1.86, 1.53, 1.20, 0.93, 0.71, 0.38, 0.17])
 NIGHT_BY_AGE = ([1.41, 1.51, 1.39, 1.17, 0.93, 0.75, 0.54, 0.28], [1.12, 1.24, 1.02, 0.81, 0.63, 0.49, 0.32, 0.15])
-PHONE_BASE, NIGHT_BASE = 2.95, 3.35     # minutes per 100 miles, percent of driving: TUNED so the averages stay where they were
+SPEEDING_BY_AGE = ([1.75, 1.55, 1.30, 1.12, 0.92, 0.76, 0.54, 0.38], [1.18, 1.12, 0.98, 0.84, 0.71, 0.62, 0.48, 0.34])
+ACCEL_BY_AGE = ([1.55, 1.40, 1.22, 1.08, 0.94, 0.82, 0.64, 0.46], [1.16, 1.10, 0.98, 0.88, 0.78, 0.70, 0.58, 0.42])
+PHONE_BASE, NIGHT_BASE, SPEEDING_BASE = 2.95, 3.35, 2.70     # TUNED so population averages and scores stay where they were
 
 
 def by_driver(table: tuple, age, male=None) -> np.ndarray:
@@ -101,11 +108,11 @@ def metrics(r: np.random.Generator, propensity, age, true_miles, density, days, 
     drawn first, and the events over the miles driven are drawn from them, so a published rate is always a whole
     number of events over the miles (and a short window can have none). Trips are longer on a car driven further a
     day (TRIP_LENGTH), so a high-mileage car makes a few more trips a day than an average one, not many times more.
-    Phone use and late-night driving go with the driver's age and sex (`male`; without it, the average of the two) in
-    ways of their own (PHONE_BY_AGE, NIGHT_BY_AGE): an older driver crashes more than one of 50 and does less of either."""
+    Phone use, late-night driving, speeding and rapid acceleration go with the driver's age and sex (`male`; without
+    it, the average of the two) in ways of their own (PHONE_BY_AGE, NIGHT_BY_AGE, SPEEDING_BY_AGE, ACCEL_BY_AGE): an
+    older driver crashes more than one of 50 yet speeds, accelerates hard, uses a phone and drives late at night less."""
     n = len(days)
     noise = lambda s=METRIC_NOISE: np.exp(r.normal(-s * s / 2, s, n))
-    young = np.interp(age, [16, 21, 25, 30, 70, 85], [1.9, 1.6, 1.3, 1.0, 1.0, 1.15])
     m = np.clip(propensity, 0.1, 8)
     miles = np.round(true_miles * days / 365.25 * noise(0.08))
     T = TRIP_LENGTH
@@ -116,8 +123,8 @@ def metrics(r: np.random.Generator, propensity, age, true_miles, density, days, 
         "miles": miles,
         "trips": np.where(miles > 0, np.maximum(np.round(miles / trip_len), 1), 0).astype(int),
         "hard_brake_rate": BASE_RATES["hard_brakes"] * m ** 0.55 * (density / 5000).clip(0.2, 5) ** 0.12 * noise(),
-        "rapid_accel_rate": BASE_RATES["rapid_accels"] * m ** 0.45 * young ** 0.5 * noise(0.4),
-        "speeding_pct": np.minimum(2.5 * m ** 0.6 * young ** 0.4 * noise(0.45), 40),
+        "rapid_accel_rate": BASE_RATES["rapid_accels"] * m ** 0.30 * by_driver(ACCEL_BY_AGE, age, male) * noise(0.4),
+        "speeding_pct": np.minimum(SPEEDING_BASE * m ** 0.35 * by_driver(SPEEDING_BY_AGE, age, male) * noise(0.45), 40),
         "phone_minutes": PHONE_BASE * m ** 0.4 * by_driver(PHONE_BY_AGE, age, male) * noise(0.5),
         "night_pct": np.minimum(NIGHT_BASE * m ** 0.25 * by_driver(NIGHT_BY_AGE, age, male) * noise(0.5), 45),
     }

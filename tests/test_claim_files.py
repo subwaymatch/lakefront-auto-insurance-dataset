@@ -181,7 +181,8 @@ class RepeatClaimantTest(unittest.TestCase):
 
     def test_who_can_be_whom(self) -> None:
         f, claims = self.f, self.claims
-        who = payments.claimant_person(f.claim_id.to_numpy(), f.cvg.to_numpy(), f.claimant.to_numpy())
+        peril = claims.peril.to_numpy()[f.claim_id.to_numpy() - 1]
+        who = payments.claimant_person(f.claim_id.to_numpy(), f.cvg.to_numpy(), f.claimant.to_numpy(), peril=peril)
         same = self.link(0.5)                                           # far more than the data's share, to exercise the rules
         again = np.flatnonzero(same != np.arange(len(same)))
         self.assertGreater(len(again), 100)
@@ -194,7 +195,7 @@ class RepeatClaimantTest(unittest.TestCase):
         earlier = same[again]
         self.assertTrue(third[again].all() and third[earlier].all())            # only people outside the policy
         # ... in the traffic: never the owner of property a car alone ran into
-        prop = who[(f.cvg == "PD").to_numpy() & (claims.peril.to_numpy()[f.claim_id.to_numpy() - 1] == "AF_SV")]
+        prop = who[(f.cvg == "PD").to_numpy() & (peril == "AF_SV")]
         self.assertTrue(len(prop) and not (set(prop) & (set(again) | set(earlier))))
         gap = claims.day.to_numpy()[claim[again]] - claims.day.to_numpy()[claim[earlier]]
         self.assertGreaterEqual(gap.min(), claim_files.REPEAT_MIN_GAP_DAYS)     # an earlier accident, months before
@@ -206,7 +207,8 @@ class RepeatClaimantTest(unittest.TestCase):
 
     def test_share_and_the_claimant_table(self) -> None:
         f = self.f.assign(open_day=self.claims.day.to_numpy()[self.f.claim_id.to_numpy() - 1] + 3)
-        who = payments.claimant_person(f.claim_id.to_numpy(), f.cvg.to_numpy(), f.claimant.to_numpy())
+        peril = self.claims.peril.to_numpy()[f.claim_id.to_numpy() - 1]
+        who = payments.claimant_person(f.claim_id.to_numpy(), f.cvg.to_numpy(), f.claimant.to_numpy(), peril=peril)
         self.assertEqual(self.link(0.0).tolist(), list(range(who.max() + 1)))
         same = self.link(0.2)
         n = who.max() + 1

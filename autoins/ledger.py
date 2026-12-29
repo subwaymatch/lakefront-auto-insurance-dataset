@@ -219,9 +219,29 @@ PREMIUM_TAX_DUE = (3, 15)          # annual privilege-tax return and true-up (or
 THEFT_FEE_PER_CAR_YEAR = 1.00
 MOTOR_VEHICLE_FEE_PER_CAR_YEAR = 4.00
 MV_FEE_DUE = (3, 31)               # due on or before 1 April (paid on the previous business day if weekend/holiday)
-# Annual yield on cash and short-term investments by calendar year (ASSUMED: about what short-term Treasury
-# securities and money funds paid: little at the start of 2022, 4% to 5% in 2023 and 2024, easing afterwards).
-INVESTMENT_YIELD = {2022: 0.020, 2023: 0.040, 2024: 0.045, 2025: 0.040, 2026: 0.035}
+# Monthly yield on cash and short-term investments (ANCHORED: Federal Reserve H.15 / FRED series TB3MS, 3-Month
+# Treasury Bill Secondary Market Rate, discount basis, monthly averages Jan 2022 - Nov 2026 and Dec 2026 daily mean,
+# scaled by CASH_INVESTED_SHARE = 0.85 because operating cash kept in checking for daily claims/expense disbursements
+# earns near zero; ASSUMED share). Eliminates the artificial Jan-1 annual staircase while tracking the 2022 Fed rate
+# hike cycle (0.15% Jan 2022 -> 4.25% Dec 2022), the 2023-2024 peak (~5.3%), and the 2025-2026 easing/rebound.
+CASH_INVESTED_SHARE = 0.85
+TREASURY_3M_MONTHLY = {
+    2022: (0.0015, 0.0033, 0.0044, 0.0076, 0.0098, 0.0149, 0.0223, 0.0263, 0.0313, 0.0372, 0.0415, 0.0425),
+    2023: (0.0454, 0.0465, 0.0469, 0.0492, 0.0514, 0.0516, 0.0525, 0.0530, 0.0532, 0.0534, 0.0527, 0.0524),
+    2024: (0.0522, 0.0524, 0.0524, 0.0524, 0.0525, 0.0524, 0.0520, 0.0505, 0.0472, 0.0451, 0.0442, 0.0427),
+    2025: (0.0421, 0.0422, 0.0420, 0.0421, 0.0425, 0.0423, 0.0425, 0.0412, 0.0392, 0.0382, 0.0378, 0.0359),
+    2026: (0.0358, 0.0360, 0.0361, 0.0361, 0.0360, 0.0366, 0.0373, 0.0372, 0.0394, 0.0405, 0.0412, 0.0429),
+}
+INVESTMENT_YIELD = {y: round(float(np.mean(m)) * CASH_INVESTED_SHARE, 4) for y, m in TREASURY_3M_MONTHLY.items()}
+
+
+def monthly_yield(year: int, month: int) -> float:
+    """Annualized investment yield on cash and short-term investments for calendar (year, month 1..12)."""
+    if year in TREASURY_3M_MONTHLY:
+        return round(TREASURY_3M_MONTHLY[year][month - 1] * CASH_INVESTED_SHARE, 6)
+    first, last = min(TREASURY_3M_MONTHLY), max(TREASURY_3M_MONTHLY)
+    base = TREASURY_3M_MONTHLY[first][0] if year < first else TREASURY_3M_MONTHLY[last][-1]
+    return round(base * CASH_INVESTED_SHARE, 6)
 
 # ---- the claims department (employee): its salaries and benefits are adjusting and other expenses, booked each month
 # for the days each person was employed and paid in the month (ASSUMED: payroll and benefits are paid as they accrue).
@@ -781,9 +801,9 @@ def build(cfg: C.Config, cal, T: dict) -> dict:
         cash[c, k] += (dr - cr) * (a == 1000)
         surplus[c, k] += (cr - dr) * (a in equity)
         net_written[c, k] += (cr - dr) * (a in (4000, 4020))               # premium written less premium ceded
-    yields = C.year_series(INVESTMENT_YIELD, years)
-    days = month_end - first + 1
     month_of_year = (month0 + np.arange(n_months)).astype(int) % 12 + 1
+    yields = np.array([monthly_yield(int(y), int(mo)) for y, mo in zip(years, month_of_year)], dtype=float)
+    days = month_end - first + 1
     paid_in = np.zeros((nc, n_months + 1), dtype=np.int64)    # capital received in each period (the parent's: paid out)
     revalued = np.zeros(n_months + 1, dtype=np.int64)          # the change in the parent's carrying value of its companies
     balance, held = cash[:, 0].copy(), surplus[:, 0].copy()   # cash and surplus at the end of each period in turn

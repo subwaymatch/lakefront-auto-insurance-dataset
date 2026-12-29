@@ -400,19 +400,31 @@ def _roadside_intensity(dates: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     return battery / norm, other / norm
 
 
-def roadside_service(dates, u) -> np.ndarray:
+def roadside_service(dates, u, electric=None) -> np.ndarray:
     """What each roadside call on the given dates is for (config.ROADSIDE_SERVICE_TYPES), from uniform draws u: a
     battery more often the colder the day at O'Hare (config.ROADSIDE_COLD); the other services keep their mild-day
-    proportions among themselves (config.ROADSIDE_SERVICE_P)."""
+    proportions among themselves (config.ROADSIDE_SERVICE_P). Battery-electric vehicles (`electric`) never request
+    fuel delivery: its share goes to towing (a depleted traction battery needs a flatbed tow)."""
     battery, other = roadside_calls(weather_on(dates)["tmin_f"])
     p_battery = battery / (battery + other)
     types = np.array(C.ROADSIDE_SERVICE_TYPES)
     jump = C.ROADSIDE_SERVICE_TYPES.index("Jump-Start")
     rest = np.delete(np.arange(len(types)), jump)
-    cum_rest = np.cumsum(np.array(C.ROADSIDE_SERVICE_P)[rest])
+    weights = np.array(C.ROADSIDE_SERVICE_P, dtype=float)
+    cum_rest = np.cumsum(weights[rest])
     u = np.asarray(u, dtype=float)
-    pick = rest[np.minimum(np.searchsorted(cum_rest / cum_rest[-1], (u - p_battery) / (1 - p_battery), side="right"),
-                           len(rest) - 1)]
+    u_rest = (u - p_battery) / (1 - p_battery)
+    pick = rest[np.minimum(np.searchsorted(cum_rest / cum_rest[-1], u_rest, side="right"), len(rest) - 1)]
+    if electric is not None:
+        ev = np.asarray(electric, dtype=bool)
+        if ev.any():
+            ev_w = weights.copy()
+            tow, fuel = C.ROADSIDE_SERVICE_TYPES.index("Tow"), C.ROADSIDE_SERVICE_TYPES.index("Fuel Delivery")
+            ev_w[tow] += ev_w[fuel]
+            ev_w[fuel] = 0.0
+            ev_cum = np.cumsum(ev_w[rest])
+            ev_pick = rest[np.minimum(np.searchsorted(ev_cum / ev_cum[-1], u_rest, side="right"), len(rest) - 1)]
+            pick = np.where(ev, ev_pick, pick)
     return types[np.where(u < p_battery, jump, pick)]
 
 

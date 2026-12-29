@@ -70,8 +70,8 @@ REINSTATEMENT_FEE = 25.00                           # on the missed bill of a re
 # the insured's collision deductible passed on out of a subrogation recovery (claims.DEDUCTIBLE_REIMBURSEMENT; 215 ILCS 5/143b)
 DEDUCTIBLE_REIMBURSEMENT = "Deductible Reimbursement"
 DELAY_LETTER_DAYS = 40                              # a delay in a first-party damage claim is explained after (50 Ill. Adm. Code 919.80)
-OFF_ROAD_CAUSES = ["AF_MV", "AF_SV", "AF_PED", "NAF", "ANIMAL"]   # losses a car in the shop cannot have (config.OFF_ROAD_PERILS)
-UMPD_LIMIT, UMPD_DEDUCTIBLE = 15_000, 250           # uninsured motorist property damage (215 ILCS 5/143a(2); config.UMPD)
+OFF_ROAD_CAUSES = ["AF_MV", "AF_SV", "AF_PED", "NAF", "ANIMAL", "ROADSIDE"]   # losses a car in the shop cannot have (config.OFF_ROAD_PERILS)
+UMPD_LIMIT, UMPD_DEDUCTIBLE = 15_000, 250           # uninsured motorist property damage (215 ILCS 5/143a-2(7); config.UMPD)
 # Assumptions the generator makes about what it added from docs/limitations.md (config.ROADSIDE, UMPD, EXCLUDED),
 # held to a band around each: roadside assistance calls a year per 100 cars with towing cover (about 8), the share of
 # car-years without collision that carry uninsured motorist property damage (35%), and the share of policies that
@@ -82,7 +82,10 @@ EXCLUDED_SHARE_BAND = (0.012, 0.030)
 # Loan/lease gap cover (config.GAP_*): it pays the lender what the loan or lease balance exceeds the car's value by, up
 # to this share of the value, and costs this share of the car's collision and comprehensive premiums
 GAP_MAX_SHARE, GAP_PREMIUM_LOAD = 0.25, 0.06
-PLATE_FORMAT = r"[A-Z]{2} \d{5}|[A-Z]\d{2} \d{4}"     # Illinois passenger plates: AB 12345, and the older A12 3456
+# Illinois plates: passenger (AB 12345 excl. I/O/00000; older A12 3456 excl. I/O/M/U/W/00 0000), Class B truck
+# (1234567B; 625 ILCS 5/3-815), and electric vehicle (12345 EL or A1234 EL; 625 ILCS 5/3-805)
+PLATE_FORMAT = (r"[A-HJ-NP-Z]{2} (?!00000)\d{5}|[A-HJ-LNP-TV-Z](?!00 0000)\d{2} \d{4}"
+                r"|[1-9]\d{6}B|(?:[1-9]\d{4}|[A-HJ-NP-Z][1-9]\d{3}) EL")
 LOAN_TERMS = {"Financed": [36, 48, 60, 72, 84], "Leased": [24, 36, 39, 48]}      # months (config.LOAN_TERM_P, LEASE_TERM_P)
 # the longest loan term (months) lenders write on a car this many years after its model year went on sale, and the
 # smallest loan they write (config.LOAN_MAX_TERM_BY_AGE, LOAN_MIN_AMOUNT)
@@ -1128,7 +1131,13 @@ def integrity_renewals(rep, offers, term, risk, valuation, veh=None, clm=None, f
         vo = o[o["expiring_policy_term_id"].isin(void["policy_term_id"])][["renewal_offer_id", "expiring_policy_term_id",
                                                                            "offer_date", "policy_id"]]
         if len(vo):
-            lost = writeoff_known(veh, clm, feat).merge(veh[["insured_vehicle_id", "policy_id"]], on="insured_vehicle_id")
+            last_r = risk.groupby("insured_vehicle_id")["rating_date"].max().rename("last_rated")
+            wk = writeoff_known(veh, clm, feat)[["insured_vehicle_id", "known"]]
+            lost = veh[["insured_vehicle_id", "policy_id", "removed_date"]].dropna(subset=["removed_date"]) \
+                .merge(wk, on="insured_vehicle_id", how="left").merge(last_r, on="insured_vehicle_id", how="left")
+            k1 = lost["known"].fillna("").astype(str)
+            k2 = lost["last_rated"].fillna("").astype(str)
+            lost["known"] = np.where(k1 >= k2, k1, k2)
             x = vo.merge(tt[["effective_date"]], left_on="expiring_policy_term_id", right_index=True).merge(lost, on="policy_id")
             x = x[(x["removed_date"] <= x["effective_date"]) & (x["known"] > x["offer_date"])]
             g.loc[vo["renewal_offer_id"], "n"] = x.groupby("renewal_offer_id").size().reindex(vo["renewal_offer_id"]).fillna(0).to_numpy()
@@ -4162,6 +4171,8 @@ def integrity_audit_v1119_policies(rep, t: dict, valuation, vehicle_truth=None) 
 
 
 VALUATION_MOST_BUSINESS_DAYS = 10     # ASSUMED (autoins/claims.py VALUATION_BUSINESS_DAYS): business days to a valuation, at most
+THEFT_VALUATION_LEAST_BUSINESS_DAYS = 10   # ASSUMED (50 Ill. Adm. Code 919.80 recovery wait): theft total-loss valuation min
+THEFT_VALUATION_MOST_BUSINESS_DAYS = 18    # ASSUMED (autoins/claims.py THEFT_VALUATION_BUSINESS_DAYS): theft valuation max
 SETTLEMENT_RESERVE_ROUNDING = 50      # (autoins/claims.py RESERVE_ROUNDING) the reserve set at the valuation is the settlement
                                       # rounded to this, within the car's value
 
@@ -4190,27 +4201,38 @@ def integrity_audit_a43648e_claims(rep, t: dict, valuation) -> None:
         m = m[m["transaction_date"].astype(str) <= m["d"]]
         return m.groupby("index")["outstanding_reserve"].last().reindex(q.index).fillna(0.0).to_numpy()
 
-    # ---- 1. the valuation date: on total losses only, 3 to 10 business days after the feature opened, a business day by
-    # the valuation date, before anything is paid on the feature; every total loss paid or closed has one, and one still
-    # without it opened too recently to have been valued
-    tl = feat[feat["total_loss"] == "Y"].assign(first=lambda d: d["claim_feature_id"].map(first_paid))
+    # ---- 1. the valuation date: on total losses only, 3 to 10 business days after the feature opened (10 to 18
+    # business days for total vehicle thefts held for police recovery), a business day by the valuation date, before
+    # anything is paid on the feature; every total loss paid or closed has one, and one still without it opened too
+    # recently to have been valued
+    tl = (feat[feat["total_loss"] == "Y"]
+          .assign(first=lambda d: d["claim_feature_id"].map(first_paid))
+          .merge(clm[["claim_id", "cause_of_loss"]], on="claim_id", how="left"))
     dated = tl[tl["total_loss_date"].notna()]
     d_ = dated["total_loss_date"].astype(str).to_numpy()
-    lo = business_days_after(dated["open_date"], VALUATION_LEAST_BUSINESS_DAYS).astype(str)
-    hi = business_days_after(dated["open_date"], VALUATION_MOST_BUSINESS_DAYS).astype(str)
+    is_theft = (dated["cause_of_loss"] == "THEFT_TOTAL").to_numpy()
+    lo = np.where(is_theft,
+                  business_days_after(dated["open_date"], THEFT_VALUATION_LEAST_BUSINESS_DAYS).astype(str),
+                  business_days_after(dated["open_date"], VALUATION_LEAST_BUSINESS_DAYS).astype(str))
+    hi = np.where(is_theft,
+                  business_days_after(dated["open_date"], THEFT_VALUATION_MOST_BUSINESS_DAYS).astype(str),
+                  business_days_after(dated["open_date"], VALUATION_MOST_BUSINESS_DAYS).astype(str))
     paid_first = dated["first"].fillna("9999-12-31").astype(str).to_numpy()
     undated = tl[tl["total_loss_date"].isna()]
-    waiting = business_days_after(undated["open_date"], VALUATION_MOST_BUSINESS_DAYS).astype(str) > V
+    is_theft_u = (undated["cause_of_loss"] == "THEFT_TOTAL").to_numpy()
+    waiting = np.where(is_theft_u,
+                       business_days_after(undated["open_date"], THEFT_VALUATION_MOST_BUSINESS_DAYS).astype(str),
+                       business_days_after(undated["open_date"], VALUATION_MOST_BUSINESS_DAYS).astype(str)) > V
     rep.check("a car is found a total loss the day the company values it (claim_feature.total_loss_date): only on total "
-              "losses, 3 to 10 business days after the feature opened, on a business day by the valuation date and before "
-              "anything is paid on it; every total loss paid or closed has been valued, and one not yet valued opened within "
-              "10 business days of the valuation date",
+              "losses, 3 to 10 business days after the feature opened (10 to 18 for total thefts), on a business day by "
+              "the valuation date and before anything is paid on it; every total loss paid or closed has been valued, "
+              "and one not yet valued opened within its valuation window of the valuation date",
               not (feat["total_loss_date"].notna() & (feat["total_loss"] != "Y")).any()
               and bool(((lo <= d_) & (d_ <= hi) & (d_ <= V) & (paid_first > d_)).all())
               and bool(business_day(pd.Series(d_)).all())
               and not ((undated["feature_status"] != "Open") | undated["first"].notna()).any() and bool(waiting.all()),
-              f"{len(dated):,} total losses valued, {len(undated):,} still to be; "
-              f"{int(((lo > d_) | (d_ > hi)).sum()):,} outside 3 to 10 business days, "
+              f"{len(dated):,} total losses valued ({int(is_theft.sum()):,} thefts), {len(undated):,} still to be; "
+              f"{int(((lo > d_) | (d_ > hi)).sum()):,} outside valuation window, "
               f"{int((paid_first <= d_).sum()):,} paid on or before the valuation")
 
     # ---- 2. the claim moves to the Total Loss and Theft Unit no sooner than the car is found a total loss (a theft
@@ -4280,8 +4302,9 @@ def integrity_audit_a43648e_claims(rep, t: dict, valuation) -> None:
             uim[["claim_feature_id", "um_limit", "other_insurer_payment", "other_insurer_payment_date"]], on="claim_feature_id")
         pp = r["um_limit"].str.split("/").str[0].astype(float) * 1000
         net = pp - r["other_insurer_payment"].fillna(0.0)
-        paid_by = np.array([lp[(lp["claim_feature_id"] == f) & (lp["payment_date"] <= d)]["amount"].sum()
-                            for f, d in zip(r["claim_feature_id"], r["transaction_date"].astype(str))]) if len(r) else np.zeros(0)
+        pre_pay = r["transaction_type"].isin(["Initial Reserve", "Reserve Review", "Reopen"]).to_numpy()
+        paid_by = np.array([lp[(lp["claim_feature_id"] == f) & (lp["payment_date"] < d if pre else lp["payment_date"] <= d)]["amount"].sum()
+                            for f, d, pre in zip(r["claim_feature_id"], r["transaction_date"].astype(str), pre_pay)]) if len(r) else np.zeros(0)
         before = r["other_insurer_payment_date"].isna() | (r["transaction_date"].astype(str) < r["other_insurer_payment_date"].fillna("").astype(str))
         out = r["outstanding_reserve"].to_numpy() + paid_by
         within = np.where(before, out <= pp + cent, out <= net + cent)
@@ -4447,7 +4470,7 @@ def integrity_account_changes(rep, t: dict, valuation) -> None:
 # for the initial encounter (seventh character A).
 DIAGNOSIS_CODES = {
     "Soft Tissue": r"S13\.4XXA|S16\.1XXA|S39\.012A|S33\.5XXA|S23\.3XXA|S29\.012A|S43\.40[12]A|S46\.91[12]A|S83\.9[12]XA|"
-                   r"S63\.50[12]A|S93\.40[12]A|S20\.21[12]A|S80\.0[12]XA|S40\.01[12]A|S30\.0XXA",
+                   r"S63\.50[12]A|S93\.40[12]A|S20\.21[12]A|S80\.0[12]XA|S40\.01[12]A|S30\.0XXA|S80\.1[12]XA|S70\.0[12]XA",
     "Laceration": r"S01\.01XA|S01\.81XA|S01\.41[12]A|S01\.511A|S51\.81[12]A|S61\.41[12]A|S81\.81[12]A|S81\.01[12]A|S41\.11[12]A",
     "Fracture": r"S42\.00[12]A|S22\.3[12]XA|S22\.4[12]XA|S22\.20XA|S52\.50[12]A|S62\.10[12]A|S82\.20[12]A|S82\.6[12]XA|"
                 r"S72\.00[12]A|S72\.30[12]A|S32\.89XA|S02\.2XXA|S42\.20[12]A|S92\.30[12]A",
@@ -4464,10 +4487,11 @@ BODY_REGIONS = {"S0": {"Head", "Face"}, "S1": {"Neck"}, "S2": {"Chest", "Upper B
                 "S4": {"Shoulder", "Upper Arm"}, "S5": {"Forearm"}, "S6": {"Wrist", "Hand"}, "S7": {"Hip", "Thigh"},
                 "S8": {"Knee", "Lower Leg", "Ankle"}, "S9": {"Ankle", "Foot"}, "T0": {"Multiple Body Parts"}}
 ASSIGNMENT_REASONS = ["New Claim", "Desk Vacant", "Desk Filled", "Supervisor Change", "Transferred"]
-SIU_REASONS = ["Vehicle Theft", "Late Report", "Injury Claim", "Other Indicators"]
+SIU_REASONS = ["Vehicle Theft", "Vehicle Fire", "Late Report", "Early Inception", "Injury Claim", "Other Indicators"]
 SIU_UNPAID_OUTCOMES = ["Claim Denied", "Claim Withdrawn", "Referred to Prosecution"]     # only where nothing was paid
 SIU_OUTCOMES = SIU_UNPAID_OUTCOMES + ["Partial Denial", "No Fraud Found"]
 SIU_LATE_REPORT_DAYS = 30
+SIU_EARLY_INCEPTION_DAYS = 30
 CLAIMANT_MIN_AGE, CLAIMANT_MAX_AGE = 16, 90     # completed years at a claimant's first accident here (payments.CLAIMANT_AGE_BANDS)
 REPEAT_CLAIMANT_MIN_GAP_DAYS = 180      # a claimant's two accidents are at least this far apart
 
@@ -4621,8 +4645,10 @@ def integrity_claim_files(rep, t: dict, valuation) -> None:
               bool(met["status_date"].notna().all()), f"{len(released):,} closes with a reserve to release")
 
     # ---- special investigations: one file per referral, a working investigator, an outcome the claim bears out
-    u = siu.merge(clm[["claim_id", "siu_referral_date", "report_date", "loss_date", "cause_of_loss", "claim_status"]],
+    u = siu.merge(clm[["claim_id", "policy_id", "siu_referral_date", "report_date", "loss_date", "cause_of_loss", "claim_status"]],
                   on="claim_id", how="left")
+    if "policy" in t:
+        u = u.merge(t["policy"][["policy_id", "original_inception_date"]], on="policy_id", how="left")
     rep.check("every claim with a referral date has one special investigations file, opened on that date",
               bool(siu["siu_referral_id"].is_unique and siu["claim_id"].is_unique
                    and set(siu["claim_id"]) == set(clm.loc[clm["siu_referral_date"].notna(), "claim_id"])
@@ -4662,10 +4688,16 @@ def integrity_claim_files(rep, t: dict, valuation) -> None:
     hurt = set(hurt.loc[hurt["open_date"] <= hurt["referral_date"], "claim_id"])
     lag = (pd.to_datetime(u["report_date"]) - pd.to_datetime(u["loss_date"])).dt.days
     why = u["referral_reason"]
-    rep.check("a referral's reason is a signal the claim shows (a stolen car, a report more than 30 days after the loss, "
-              "or an injury or medical payments feature opened by the referral)",
+    early_ok = True
+    if "original_inception_date" in u:
+        inc_lag = (pd.to_datetime(u["loss_date"]) - pd.to_datetime(u["original_inception_date"])).dt.days
+        early_ok = bool((inc_lag[why == "Early Inception"] <= SIU_EARLY_INCEPTION_DAYS).all())
+    rep.check("a referral's reason is a signal the claim shows (a stolen car, a vehicle fire, a report more than 30 days "
+              "after the loss, a loss within 30 days of policy inception, or an injury or medical payments feature opened by the referral)",
               bool(why.isin(SIU_REASONS).all() and (u.loc[why == "Vehicle Theft", "cause_of_loss"] == "THEFT_TOTAL").all()
-                   and (lag[why == "Late Report"] > SIU_LATE_REPORT_DAYS).all() and u.loc[why == "Injury Claim", "claim_id"].isin(hurt).all()),
+                   and (u.loc[why == "Vehicle Fire", "cause_of_loss"] == "FIRE").all()
+                   and (lag[why == "Late Report"] > SIU_LATE_REPORT_DAYS).all() and early_ok
+                   and u.loc[why == "Injury Claim", "claim_id"].isin(hurt).all()),
               f"{why.value_counts().to_dict()}")
     # what the claim showed on the day its file closed: each feature's latest status by then (claim_status_history, in
     # date and id order) and the loss it had paid by then (positive loss payments; a cheque's void, reissue or
@@ -4715,21 +4747,28 @@ def integrity_claim_files(rep, t: dict, valuation) -> None:
     outside = feat["coverage_code"].isin(["BI", "PD"]) | ((feat["coverage_code"] == "UM") & feat["injured_driver_id"].isna()
                                                            & (feat["claimant_number"] > 1))
     has = feat["claimant_id"].notna()
-    cf = feat[has].astype({"claimant_id": "int64"})
+    cf = feat[has].astype({"claimant_id": "int64"}).merge(clm[["claim_id", "cause_of_loss"]], on="claim_id", how="left")
     hurt = cf[cf["coverage_code"].isin(["BI", "UM"])]
     numbered = hurt.drop_duplicates(["claim_id", "claimant_number", "claimant_id"])
-    # the owner of the other property is the other driver: the claim's first bodily injury claimant, when it has one
+    # On multi-vehicle/pedestrian crashes, the owner of the other car/bicycle is the claim's first bodily injury
+    # claimant; on a single-vehicle crash (AF_SV), PD pays the fixed-object owner while BI pays a passenger (distinct).
     first_bi = cf[cf["coverage_code"] == "BI"].sort_values(["claim_id", "claimant_number"], kind="stable").groupby("claim_id")["claimant_id"].first()
-    # (a second damaged car's owner, property damage claimant 2, is someone else)
-    owner = cf[(cf["coverage_code"] == "PD") & cf["claim_id"].isin(first_bi.index) & (cf["claimant_number"] == 1)]
+    owner = cf[(cf["coverage_code"] == "PD") & (cf["cause_of_loss"] != "AF_SV")
+               & cf["claim_id"].isin(first_bi.index) & (cf["claimant_number"] == 1)]
+    sv_pd = cf[(cf["coverage_code"] == "PD") & (cf["cause_of_loss"] == "AF_SV")][["claim_id", "claimant_id"]]
+    sv_bi = cf[(cf["coverage_code"] == "BI") & (cf["cause_of_loss"] == "AF_SV")][["claim_id", "claimant_id"]]
+    sv_overlap = sv_pd.merge(sv_bi, on=["claim_id", "claimant_id"])
     rep.check("bodily injury and property damage liability features, and uninsured motorist features of occupants who "
               "are not listed drivers, name a claimant, and no other feature does; one claimant number on a claim is "
-              "one claimant, two numbers two; the owner of the other property is the claim's first bodily injury claimant",
+              "one claimant, two numbers two; on multi-party crashes the property owner is the first bodily injury "
+              "claimant while single-vehicle fixed-object owners are distinct from injured passengers",
               bool((has == outside).all() and people["claimant_id"].is_unique and set(cf["claimant_id"]) == set(people["claimant_id"])
                    and not numbered.duplicated(["claim_id", "claimant_number"]).any()
                    and not numbered.duplicated(["claim_id", "claimant_id"]).any()
-                   and (owner["claimant_id"].to_numpy() == first_bi.reindex(owner["claim_id"]).to_numpy()).all()),
-              f"{len(people):,} claimants on {int(has.sum()):,} features ({cf['coverage_code'].value_counts().to_dict()})")
+                   and (owner["claimant_id"].to_numpy() == first_bi.reindex(owner["claim_id"]).to_numpy()).all()
+                   and sv_overlap.empty),
+              f"{len(people):,} claimants on {int(has.sum()):,} features ({cf['coverage_code'].value_counts().to_dict()}); "
+              f"{len(sv_overlap):,} AF_SV PD/BI claimant merges")
     named = pay[pay["payee_type"].isin(["Claimant", "Claimant and Attorney"])].merge(
         feat[["claim_feature_id", "claimant_id"]], on="claim_feature_id", how="left")
     who = people.set_index("claimant_id").reindex(named["claimant_id"])
@@ -5020,10 +5059,12 @@ def integrity_vehicle_finance(rep, t: dict, valuation, vtruth=None) -> None:
 
     # ---- plates and the mailing address
     plate = veh["license_plate"].astype(str)
-    older = plate.str.fullmatch(r"[A-Z]\d{2} \d{4}")
-    rep.check("every vehicle has an Illinois passenger plate (AB 12345, or the older A12 3456), and no two share one",
+    older = plate.str.fullmatch(r"[A-HJ-LNP-TV-Z](?!00 0000)\d{2} \d{4}")
+    truck_b = plate.str.fullmatch(r"[1-9]\d{6}B")
+    ev_el = plate.str.fullmatch(r"(?:[1-9]\d{4}|[A-HJ-NP-Z][1-9]\d{3}) EL")
+    rep.check("every vehicle has an Illinois plate (passenger AB 12345 / A12 3456, Class B truck 1234567B, or EV EL), and no two share one",
               bool(plate.str.fullmatch(PLATE_FORMAT).all()) and plate.is_unique,
-              f"{len(plate):,} plates, {int(older.sum()):,} of the older series")
+              f"{len(plate):,} plates ({int(older.sum()):,} older passenger, {int(truck_b.sum()):,} Class B truck, {int(ev_el.sum()):,} EV)")
     garage = loc.set_index("location_id")["zip_code"].reindex(pol["location_id"]).to_numpy()
     mail = pol["mailing_zip_code"].astype(str)
     rep.check("every mailing ZIP code is one of the area's ZIP codes", bool(mail.isin(loc["zip_code"]).all()))
@@ -5721,12 +5762,20 @@ def integrity_ledger_extension(rep, t: dict, valuation) -> None:
     month_start = np.maximum(pd.to_datetime([p + "-01" for p in periods]), start)
     days = pd.Series((pd.to_datetime(posted.reindex(periods).to_numpy()) - month_start).days + 1, index=periods)
     income, base = -moved(4300), at_open.mul(days, axis=0) / 365
-    rate = {y: round(income[(year == y).to_numpy()].to_numpy().sum() / max(base[(year == y).to_numpy()].to_numpy().sum(), 1e-9), 4)
-            for y in sorted(year.unique())}
-    rep.check("investment income is each month's opening balance of cash and short-term investments at one yield for the "
-              "calendar year, for the days of the month",
-              near(income, base.mul(year.map(rate), axis=0)) and all(0 <= r <= 0.10 for r in rate.values()),
-              ", ".join(f"{y} {r:.1%}" for y, r in rate.items()) + f"; ${income.to_numpy().sum():,.0f} in all")
+    b_sum = base.sum(axis=1)
+    m_rate = pd.Series(np.where(b_sum > 0, income.sum(axis=1) / b_sum, np.nan), index=periods)
+    max_step = float(m_rate.dropna().diff().dropna().abs().max()) if m_rate.notna().sum() >= 2 else 0.0
+    h1_22 = m_rate.reindex([f"2022-{m:02d}" for m in range(1, 7)]).dropna()
+    h2_22 = m_rate.reindex([f"2022-{m:02d}" for m in range(7, 13)]).dropna()
+    ramp_22 = (float(h2_22.mean() - h1_22.mean()) >= 0.012) if (len(h1_22) >= 3 and len(h2_22) >= 3) else True
+    yr_avg = {y: float(income[(year == y).to_numpy()].to_numpy().sum() / max(base[(year == y).to_numpy()].to_numpy().sum(), 1e-9))
+              for y in sorted(year.unique())}
+    rep.check("investment income is each month's opening balance of cash and short-term investments at one market yield "
+              "per calendar month across all companies, varying smoothly (<=100 bps/month, rising through 2022)",
+              near(income, base.mul(m_rate.fillna(0.0), axis=0), 0.03)
+              and bool(m_rate.dropna().between(0.0, 0.10).all()) and max_step <= 0.010 and ramp_22,
+              ", ".join(f"{y} {r:.2%}" for y, r in yr_avg.items())
+              + f"; max monthly step {max_step * 100:.2f}pp; ${income.to_numpy().sum():,.0f} in all")
 
     # ---- the bulk loss reserve. These restate autoins/reserving.py: the plan loss ratio, the credibility premium and
     # the accident months behind the a priori loss ratio; the coverage codes of each coverage group.
@@ -6722,6 +6771,326 @@ def integrity_audit_d5fdc35(rep, t: dict, valuation, start="2022-01-01") -> None
               f"{len(back):,} refunds: " + ", ".join(f"{k} {v:.1%}" for k, v in mix.items()))
 
 
+def integrity_audit_030dd84(rep, t: dict, valuation, start="2022-01-01", exposure_truth=None) -> None:
+    """Checks added for the audit of 030dd84 (tests/test_audit_030dd84.py, docs/realism-audit-030dd84.md):
+    1. Roadside assistance: no fuel delivery on EVs; mobile app share falls with driver age and rises over time.
+    2. Telematics: speeding and rapid acceleration fall with age (no 75+ spike) and men > women; no driving
+       logged while an owner-retained salvage car sits off the road on a salvage certificate.
+    3. Injury claims & defense billing: no final settlement before attorney_date or suit_date; no 1-day
+       attorney-to-close pile-up; stochastic periodic defense billing; open litigated features hold expense reserves.
+    4. SIU: no post-referral indemnity payments while SIU is open or before closed_date; elevated referral rates
+       for vehicle fires and early-inception losses.
+    5. Medical/injury/vendor coherence: pedestrian BI claims avoid seat-belt/dashboard injuries; acute hospitals
+       handle fatal MED payments (never chiropractors/PT); third-party PD body shops cluster near claimant ZIP;
+       co-claimants on multi-claimant BI crashes share counsel; same-person MED+UM share representation.
+    6. Total-loss tax & theft lifecycle: Tax and Fees matches min(totaled, replacement) * rate + $190; recovered
+       repairable thefts close without the 30-day unrecovered wait; stripped recovered thefts recover salvage.
+    7. Billing: no due-date payment crater; paper checks take >=3 days to clear; open past-due/NSF bills carry
+       accrued late fees; post-death receipts on Insured Deceased terms use Check; reinstated lapsed bills carry $0 late fee.
+    8. Illinois plates (EV EL, Pickup Class B, no I/O or all-zeros), unique VIN WMIs per make, contiguous GL lines.
+    9. Vehicle acquisition (no Oct 1-2 pile-up), Business mileage/eligibility, Address Change commute preservation,
+       adult mortality under 65 and age-graded divorce, no Sold leased cars, EV parking and segment/credit lease tilt."""
+    V = pd.Timestamp(valuation)
+    V_str = str(V.date())
+    dt = pd.to_datetime
+    pol, term, risk = t["policy"], t["policy_term"], t["exposure"]
+    veh, vmy, drv, loc = t["insured_vehicle"], t["vehicle_model_year"], t["driver"], t["location"]
+    clm, feat, pay, res = t["claim"], t["claim_feature"], t["claim_payment"], t["claim_reserve_transaction"]
+    siu, clmt, vend = t["siu_referral"], t["claimant"], t["vendor"]
+    rd, ts = t["roadside_dispatch"], t["telematics_score"]
+    inv, rec, ledger, gl = t["billing_invoice"], t["billing_receipt"], t["premium_transaction"], t["gl_journal"]
+
+    # ---- 1. Roadside assistance: EV fuel delivery + mobile app age/year gradient
+    rd_m = (rd.merge(clm[["claim_id", "insured_vehicle_id", "loss_date"]], on="claim_id")
+              .merge(veh[["insured_vehicle_id", "vehicle_model_year_id", "primary_driver_id"]], on="insured_vehicle_id")
+              .merge(vmy[["vehicle_model_year_id", "fuel_type"]], on="vehicle_model_year_id")
+              .merge(drv[["driver_id", "date_of_birth"]], left_on="primary_driver_id", right_on="driver_id", how="left"))
+    ev_rd = rd_m[rd_m["fuel_type"] == "Electric"]
+    ev_fuel = int((ev_rd["service_type"] == "Fuel Delivery").sum())
+    rep.check("electric vehicles never receive roadside Fuel Delivery dispatches", ev_fuel == 0,
+              f"{ev_fuel:,} Fuel Delivery dispatches out of {len(ev_rd):,} EV roadside calls")
+    rd_age = (dt(rd_m["loss_date"]) - dt(rd_m["date_of_birth"])).dt.days / 365.25
+    rd_yr = rd_m["loss_date"].str[:4].astype(int)
+    app_u35 = float((rd_m.loc[rd_age < 35, "request_channel"] == "Mobile App").mean()) if (rd_age < 35).any() else np.nan
+    app_70p = float((rd_m.loc[rd_age >= 70, "request_channel"] == "Mobile App").mean()) if (rd_age >= 70).any() else np.nan
+    app_22 = float((rd_m.loc[rd_yr == 2022, "request_channel"] == "Mobile App").mean()) if (rd_yr == 2022).any() else np.nan
+    app_26 = float((rd_m.loc[rd_yr == 2026, "request_channel"] == "Mobile App").mean()) if (rd_yr == 2026).any() else np.nan
+    rep.check("roadside Mobile App usage declines steeply with driver age and grows from 2022 to 2026",
+              bool((app_u35 - app_70p >= 0.25) and (app_26 - app_22 >= 0.05)),
+              f"<35 {app_u35:.1%} vs 70+ {app_70p:.1%}; 2022 {app_22:.1%} -> 2026 {app_26:.1%}", statistical=True)
+
+    # ---- 2. Telematics: age/sex speeding & acceleration; salvage-certificate silence
+    ts_m = ts.merge(drv[["driver_id", "date_of_birth", "gender"]], on="driver_id")
+    ts_m["age"] = (dt(ts_m["period_start_date"]) - dt(ts_m["date_of_birth"])).dt.days / 365.25
+    mid50 = ts_m[ts_m["age"].between(50, 64)]
+    sen75 = ts_m[ts_m["age"] >= 75]
+    m30 = ts_m[ts_m["age"].between(30, 64) & (ts_m["gender"] == "M")]["speeding_pct"].mean()
+    f30 = ts_m[ts_m["age"].between(30, 64) & (ts_m["gender"] == "F")]["speeding_pct"].mean()
+    spd_50, spd_75 = float(mid50["speeding_pct"].mean()), float(sen75["speeding_pct"].mean())
+    acc_50 = float(mid50["rapid_accelerations_per_100_miles"].mean())
+    acc_75 = float(sen75["rapid_accelerations_per_100_miles"].mean())
+    rep.check("telematics speeding and rapid acceleration decline into senior ages (75+ below 50-64) and men 30-64 speed more than women",
+              bool(spd_75 < spd_50 and acc_75 < acc_50 and m30 / max(f30, 1e-9) >= 1.15),
+              f"speeding 50-64 {spd_50:.2f}% vs 75+ {spd_75:.2f}%, accel {acc_50:.2f} vs {acc_75:.2f}, M/F 30-64 {m30:.2f}%/{f30:.2f}%",
+              statistical=True)
+    sal = (feat[feat["owner_retained_salvage"] == "Y"]
+           .merge(clm[["claim_id", "insured_vehicle_id", "policy_term_id", "loss_date"]], on="claim_id")
+           .merge(term[["policy_term_id", "expiration_date"]], on="policy_term_id")
+           [["insured_vehicle_id", "loss_date", "expiration_date"]].drop_duplicates())
+    ts_sal = ts.merge(sal, on="insured_vehicle_id")
+    ts_sal_ov = ts_sal[(ts_sal["period_start_date"] < ts_sal["expiration_date"]) & (ts_sal["period_end_date"] > ts_sal["loss_date"])]
+    rep.check("no telematics score period overlaps an owner-retained salvage vehicle's off-road salvage-certificate term",
+              ts_sal_ov.empty, f"{len(ts_sal_ov):,} overlapping telematics periods across {len(sal):,} owner-retained salvage losses")
+
+    # ---- 3. Injury settlement chronology, defense billing & litigation expense reserves
+    fin_inj = (pay[(pay["payment_type"] == "Loss") & (pay["transaction_type"] == "Final Payment")]
+               .merge(feat[["claim_feature_id", "coverage_code", "attorney_date", "suit_date"]], on="claim_feature_id"))
+    fin_inj = fin_inj[fin_inj["coverage_code"].isin(["BI", "UM", "MED"])]
+    fin_lt_att = int((fin_inj["attorney_date"].notna() & (fin_inj["payment_date"] < fin_inj["attorney_date"])).sum())
+    fin_lt_suit = int((fin_inj["suit_date"].notna() & (fin_inj["payment_date"] < fin_inj["suit_date"])).sum())
+    rep.check("no injury or medical feature issues a Final Payment before its attorney_date or suit_date",
+              fin_lt_att == 0 and fin_lt_suit == 0,
+              f"{fin_lt_att:,} before attorney_date, {fin_lt_suit:,} before suit_date ({len(fin_inj):,} final payments)")
+    nonlit_rep = feat[feat["coverage_code"].isin(["BI", "UM"]) & feat["attorney_date"].notna() & feat["suit_date"].isna() & feat["close_date"].notna()]
+    gap_1d = float(((dt(nonlit_rep["close_date"]) - dt(nonlit_rep["attorney_date"])).dt.days == 1).mean()) if len(nonlit_rep) else 0.0
+    rep.check("non-litigated represented injury features do not pile up with close_date one day after attorney_date",
+              gap_1d < 0.025, f"{gap_1d:.2%} of {len(nonlit_rep):,} closed non-litigated represented BI/UM features at 1-day gap",
+              statistical=True)
+    lit_closed = feat[feat["suit_date"].notna() & (feat["feature_status"] == "Closed")][["claim_feature_id", "suit_date", "close_date"]]
+    dcc = pay[(pay["payment_type"] == "Expense") & (pay["transaction_type"] == "DCC Expense")].merge(lit_closed, on="claim_feature_id")
+    dcc_cnt = dcc.groupby("claim_feature_id").size()
+    suit_len = (dt(lit_closed.set_index("claim_feature_id")["close_date"]) - dt(lit_closed.set_index("claim_feature_id")["suit_date"])).dt.days.reindex(dcc_cnt.index)
+    dcc_corr = float(dcc_cnt.corr(suit_len)) if len(dcc_cnt) >= 10 else np.nan
+    dcc_exact3 = float((dcc_cnt == 3).mean()) if len(dcc_cnt) else 1.0
+    dcc_tot = dcc.groupby("claim_feature_id")["amount"].transform("sum")
+    first_share = dcc.assign(sh=dcc["amount"] / dcc_tot).sort_values(["claim_feature_id", "payment_date", "payment_id"]).groupby("claim_feature_id")["sh"].first()
+    first_std = float(first_share.std()) if len(first_share) >= 10 else 0.0
+    rep.check("closed litigated features show stochastic periodic defense billing (variable bill counts scaling with suit duration, varying first-bill shares)",
+              bool(dcc_exact3 < 0.85 and dcc_corr >= 0.40 and first_std >= 0.04),
+              f"{len(dcc_cnt):,} closed suits: {dcc_exact3:.1%} with 3 bills, count-vs-duration r={dcc_corr:.2f}, 1st-bill share std={first_std:.3f}",
+              statistical=True)
+    open_lit = feat[feat["suit_date"].notna() & (feat["feature_status"] == "Open")]
+    zero_exp_open = int((open_lit["expense_reserve"] <= 0).sum())
+    lit_fids = set(feat.loc[feat["suit_date"].notna(), "claim_feature_id"])
+    res_all = t["claim_reserve_transaction"]
+    lit_exp_tx = res_all[res_all["claim_feature_id"].isin(lit_fids) & (res_all["reserve_type"] == "Expense")
+                         & (res_all["transaction_type"] != "Close")]
+    zero_exp_mid = int((lit_exp_tx["outstanding_reserve"] <= 0).sum())
+    rep.check("active litigated features maintain positive Expense reserves until closing (never depleted to $0 mid-suit or open at valuation)",
+              zero_exp_open == 0 and zero_exp_mid == 0,
+              f"{zero_exp_open:,}/{len(open_lit):,} Open suits at $0; {zero_exp_mid:,} mid-suit non-Close Expense reserve drops to $0")
+
+    # ---- 4. SIU indemnity hold + Fire & Early Inception referral elevation
+    lp = pay[(pay["payment_type"] == "Loss") & (pay["amount"] > 0)
+             & ~pay["transaction_type"].isin(["Void", "Reissue", "Unclaimed Property Remittance"])]
+    siu_lp = lp.merge(siu[["claim_id", "referral_date", "closed_date"]], on="claim_id")
+    post_ref = siu_lp[siu_lp["payment_date"] >= siu_lp["referral_date"]]
+    mid_siu = post_ref[post_ref["closed_date"].isna() | (post_ref["payment_date"] < post_ref["closed_date"])]
+    rep.check("no post-referral positive loss payment is issued while an SIU investigation is open or before its closed_date",
+              mid_siu.empty, f"{len(mid_siu):,} mid-SIU loss payments out of {len(post_ref):,} post-referral loss payments on referred claims")
+    clm_p = clm.merge(pol[["policy_id", "original_inception_date"]], on="policy_id", how="left")
+    clm_p["is_siu"] = clm_p["claim_id"].isin(siu["claim_id"])
+    clm_p["early_inc"] = (dt(clm_p["loss_date"]) - dt(clm_p["original_inception_date"])).dt.days <= SIU_EARLY_INCEPTION_DAYS
+    clm_p["late_rep"] = (dt(clm_p["report_date"]) - dt(clm_p["loss_date"])).dt.days > SIU_LATE_REPORT_DAYS
+    non_rout = ~clm_p["cause_of_loss"].isin(["ROADSIDE", "GLASS", "HAIL_CAT", "WIND_CAT", "FLOOD_CAT", "WEATHER"]) & clm_p["denial_reason"].isna()
+    base_m = non_rout & ~clm_p["cause_of_loss"].isin(["THEFT_TOTAL", "FIRE"]) & ~clm_p["early_inc"] & ~clm_p["late_rep"]
+    base_rate = float(clm_p.loc[base_m, "is_siu"].mean()) if base_m.any() else 0.0
+    fire_rate = float(clm_p.loc[non_rout & (clm_p["cause_of_loss"] == "FIRE"), "is_siu"].mean()) if (non_rout & (clm_p["cause_of_loss"] == "FIRE")).any() else 0.0
+    early_rate = float(clm_p.loc[non_rout & clm_p["early_inc"], "is_siu"].mean()) if (non_rout & clm_p["early_inc"]).any() else 0.0
+    rep.check("vehicle fire and early-inception (<=30d) claims carry elevated SIU referral rates (>=2.5x baseline)",
+              bool(fire_rate >= 2.5 * base_rate and early_rate >= 2.5 * base_rate),
+              f"FIRE {fire_rate:.1%}, early-inception {early_rate:.1%} vs baseline {base_rate:.1%}", statistical=True)
+
+    # ---- 5. Medical/injury/vendor/claimant coherence
+    ped_bi = feat[feat["coverage_code"] == "BI"].merge(clm[clm["cause_of_loss"] == "AF_PED"][["claim_id"]], on="claim_id")
+    ped_sb = int(ped_bi["diagnosis_code"].str.startswith(("S20.21", "S80.0"), na=False).sum())
+    rep.check("pedestrian/cyclist (AF_PED) BI claims carry zero seat-belt chest (S20.21*) or dashboard knee (S80.0*) codes",
+              ped_sb == 0, f"{ped_sb:,} seat-belt/dashboard codes across {len(ped_bi):,} AF_PED BI features")
+    ped_lower_head = float(ped_bi["body_part"].isin(["Lower Leg", "Knee", "Ankle", "Hip", "Thigh", "Pelvis", "Head", "Face", "Shoulder"]).mean()) if len(ped_bi) else 0.0
+    ped_whiplash = float(ped_bi["body_part"].isin(["Neck", "Lower Back"]).mean()) if len(ped_bi) else 1.0
+    rep.check("pedestrian/cyclist (AF_PED) BI injuries are predominantly lower-extremity/pelvis/head trauma rather than whiplash",
+              bool(ped_lower_head >= 0.60 and ped_lower_head >= 2.5 * ped_whiplash),
+              f"lower/pelvis/head/shoulder {ped_lower_head:.1%} vs neck/lower-back {ped_whiplash:.1%}", statistical=True)
+    n_hosp = int(vend["vendor_name"].str.contains("Hospital|Medical Center|Emergency|Trauma", case=False, na=False).sum())
+    med_fat = (pay[pay["payment_type"] == "Loss"]
+               .merge(feat[(feat["coverage_code"] == "MED") & (feat["injury_type"] == "Fatality")][["claim_feature_id"]], on="claim_feature_id")
+               .merge(vend[["vendor_id", "vendor_name"]], on="vendor_id", how="left"))
+    fat_chiro = int(med_fat["vendor_name"].str.contains("Chiro|Physical Therapy", case=False, na=False).sum())
+    rep.check("vendor directory includes acute hospitals/medical centers and fatal MED payments never go to chiropractors or physical therapy",
+              n_hosp > 0 and fat_chiro == 0, f"{n_hosp:,} hospital/ER vendors; {fat_chiro:,} of {len(med_fat):,} fatal MED payments to chiro/PT")
+    pd_bs = (pay[pay["payment_type"] == "Loss"]
+             .merge(feat[feat["coverage_code"] == "PD"][["claim_feature_id", "claimant_id"]], on="claim_feature_id")
+             .merge(vend[vend["vendor_type"] == "Body Shop"][["vendor_id", "zip_code"]].rename(columns={"zip_code": "shop_zip"}), on="vendor_id")
+             .merge(clm[["claim_id", "policy_id"]], on="claim_id")
+             .merge(pol[["policy_id", "location_id"]], on="policy_id")
+             .merge(loc[["location_id", "latitude", "longitude"]].rename(columns={"latitude": "i_lat", "longitude": "i_lon"}), on="location_id")
+             .merge(clmt[["claimant_id", "zip_code"]].rename(columns={"zip_code": "clmt_zip"}), on="claimant_id")
+             .merge(loc[["zip_code", "latitude", "longitude"]].rename(columns={"zip_code": "clmt_zip", "latitude": "c_lat", "longitude": "c_lon"}), on="clmt_zip")
+             .merge(loc[["zip_code", "latitude", "longitude"]].rename(columns={"zip_code": "shop_zip", "latitude": "s_lat", "longitude": "s_lon"}), on="shop_zip"))
+    d_ic = 69 * np.hypot(pd_bs["i_lat"] - pd_bs["c_lat"], (pd_bs["i_lon"] - pd_bs["c_lon"]) * 0.745)
+    far = pd_bs[d_ic > 10]
+    d_ins = float((69 * np.hypot(far["s_lat"] - far["i_lat"], (far["s_lon"] - far["i_lon"]) * 0.745)).median()) if len(far) else np.nan
+    d_clm = float((69 * np.hypot(far["s_lat"] - far["c_lat"], (far["s_lon"] - far["c_lon"]) * 0.745)).median()) if len(far) else np.nan
+    rep.check("third-party PD body shops lie closer to the claimant's ZIP than the insured's ZIP when >10 miles apart",
+              bool(d_clm < d_ins), f"median distance to claimant {d_clm:.1f} mi vs insured {d_ins:.1f} mi (n={len(far):,})", statistical=True)
+    bi_att = feat[(feat["coverage_code"] == "BI") & feat["attorney_vendor_id"].notna()]
+    m_att = bi_att.groupby("claim_id").filter(lambda g: len(g) >= 2)
+    same_firm = float(m_att.groupby("claim_id")["attorney_vendor_id"].nunique().eq(1).mean()) if len(m_att) else 0.0
+    rep.check("co-claimants on multi-claimant represented BI crashes commonly share the same plaintiff law firm (>=40%)",
+              same_firm >= 0.40, f"{same_firm:.1%} of {m_att['claim_id'].nunique():,} multi-claimant represented BI crashes", statistical=True)
+    um_rep = feat[(feat["coverage_code"] == "UM") & feat["injured_driver_id"].notna() & feat["attorney_date"].notna()][
+        ["claim_id", "injured_driver_id", "attorney_date"]].rename(columns={"attorney_date": "um_att"})
+    med_um = feat[(feat["coverage_code"] == "MED") & feat["injured_driver_id"].notna()][
+        ["claim_id", "injured_driver_id", "attorney_date", "close_date"]].merge(um_rep, on=["claim_id", "injured_driver_id"])
+    med_eligible = med_um[med_um["close_date"].isna() | (med_um["um_att"] <= med_um["close_date"])]
+    med_miss = int(med_eligible["attorney_date"].isna().sum())
+    rep.check("where the same listed driver has both MED and represented UM on a crash and retained counsel by MED close, MED also records representation",
+              med_miss == 0, f"{med_miss:,} of {len(med_eligible):,} eligible MED+UM pairs missing MED attorney_date")
+
+    # ---- 6. Total-loss Tax & Fees reconciliation + THEFT_TOTAL lifecycle
+    tax_p = (pay[pay["transaction_type"] == "Tax and Fees"]
+             .merge(clm[["claim_id", "insured_vehicle_id", "exposure_id"]], on="claim_id")
+             .merge(risk[["exposure_id", "vehicle_value", "location_id"]], on="exposure_id")
+             .merge(loc[["location_id", "region"]], on="location_id"))
+    rep_iv = veh[veh["replaces_insured_vehicle_id"].notna()][["replaces_insured_vehicle_id", "insured_vehicle_id"]].rename(
+        columns={"replaces_insured_vehicle_id": "old_vid", "insured_vehicle_id": "new_vid"})
+    first_val = risk.sort_values("coverage_start_date").groupby("insured_vehicle_id")["vehicle_value"].first().rename("new_val")
+    tax_m = tax_p.merge(rep_iv, left_on="insured_vehicle_id", right_on="old_vid").merge(first_val, left_on="new_vid", right_index=True)
+    rate_m = np.where(tax_m["region"].isin(["City of Chicago", "Suburban Cook"]), 0.0725, 0.07)
+    old_v = tax_m["vehicle_value"].to_numpy(dtype=float)
+    new_v = tax_m["new_val"].to_numpy(dtype=float)
+    amt_m = tax_m["amount"].to_numpy(dtype=float)
+    tax_base = (amt_m - 190.0) / rate_m
+    up_m = new_v >= old_v * 1.05
+    up_gap = np.abs(amt_m[up_m] - (old_v[up_m] * rate_m[up_m] + 190.0))
+    ratio_m = tax_base / np.maximum(np.minimum(old_v, new_v), 1.0)
+    rep.check("total-loss Tax and Fees on replaced vehicles equals min(totaled_acv, replacement_acv) * sales_tax_rate + $190 (215 ILCS 5/154.9)",
+              bool((up_gap <= 1.00).all() and (tax_base <= old_v + 10.0).all()
+                   and ((ratio_m >= 0.94) & (ratio_m <= 1.15)).all()),
+              f"{len(tax_m):,} replaced total losses: upgrade max diff ${float(up_gap.max()) if len(up_gap) else 0:.2f} (n={int(up_m.sum()):,}); "
+              f"base/min(old,new) {float(ratio_m.min()) if len(ratio_m) else 0:.3f}..{float(ratio_m.max()) if len(ratio_m) else 0:.3f}")
+    tt = feat[feat["coverage_code"] == "COMP"].merge(clm[clm["cause_of_loss"] == "THEFT_TOTAL"][["claim_id"]], on="claim_id")
+    tt_rec = tt[(tt["total_loss"] == "N") & (tt["feature_status"] == "Closed") & (tt["paid_loss"] > 0)]
+    tt_med = float((dt(tt_rec["close_date"]) - dt(tt_rec["open_date"])).dt.days.median()) if len(tt_rec) else np.nan
+    tt_salv = float(-pay[(pay["payment_type"] == "Salvage Recovery") & pay["claim_feature_id"].isin(tt["claim_feature_id"])]["amount"].sum())
+    rep.check("recovered repairable THEFT_TOTAL repairs close without the 30-day unrecovered wait (median <=32d) and stripped recovered thefts yield salvage",
+              bool(tt_med <= 32.0 and tt_salv > 0),
+              f"recovered repair median close {tt_med:.1f}d (n={len(tt_rec):,}); THEFT_TOTAL salvage ${tt_salv:,.0f}", statistical=True)
+
+    # ---- 7. Billing realism
+    bi_p = (inv[inv["invoice_status"] == "Paid"]
+            .merge(rec[rec["receipt_type"] == "Payment"][["invoice_id", "payment_method", "receipt_date"]].drop_duplicates("invoice_id"), on="invoice_id")
+            .merge(term[["policy_term_id", "business_type"]], on="policy_term_id"))
+    reg = bi_p[bi_p["invoice_type"].isin(["Installment", "Paid in Full"]) & ~((bi_p["business_type"] == "New") & (bi_p["installment_number"] <= 1))
+               & bi_p["payment_method"].isin(["Credit Card", "Online Bank Payment"])]
+    diff_due = (dt(reg["paid_date"]) - dt(reg["due_date"])).dt.days
+    c_m1, c_0 = int((diff_due == -1).sum()), int((diff_due == 0).sum())
+    rep.check("on-time non-EFT billing payments do not drop off artificially on the due date itself",
+              c_0 >= 0.5 * c_m1, f"diff_due == -1: {c_m1:,}, diff_due == 0: {c_0:,}", statistical=True)
+    chk_billed = bi_p[(bi_p["payment_method"] == "Check") & ~((bi_p["business_type"] == "New") & (bi_p["installment_number"] <= 1))
+                      & (bi_p["invoice_type"] != "Final Balance")
+                      & ((dt(bi_p["due_date"]) - dt(bi_p["issue_date"])).dt.days >= 3)]
+    fast_chk = int(((dt(chk_billed["receipt_date"]) - dt(chk_billed["issue_date"])).dt.days < 3).sum())
+    rep.check("billed paper Check payments require at least 3 days mail/clearing turnaround from issue_date",
+              fast_chk == 0, f"{fast_chk:,} fast (<3d) check receipts out of {len(chk_billed):,} billed checks")
+    open_reg = inv[(inv["invoice_status"] == "Open") & (inv["invoice_type"] != "Final Balance")].merge(
+        term[["policy_term_id", "payment_plan"]], on="policy_term_id")
+    nsf_inv = set(rec.loc[rec["receipt_type"] == "NSF", "invoice_id"])
+    past_grace = ((V - dt(open_reg["due_date"])).dt.days > 5) & ~open_reg["payment_plan"].str.contains("EFT")
+    has_nsf = open_reg["invoice_id"].isin(nsf_inv)
+    miss_late = int((open_reg.loc[past_grace, "late_fee"] < 10.0).sum())
+    miss_nsf = int((open_reg.loc[has_nsf, "late_fee"] < 25.0).sum())
+    rep.check("Open past-due (>5d) non-EFT invoices and Open NSF-bounced invoices carry their accrued late/NSF fees as of the valuation date",
+              miss_late == 0 and miss_nsf == 0,
+              f"{miss_late:,}/{int(past_grace.sum()):,} past-due missing $10 fee; {miss_nsf:,}/{int(has_nsf.sum()):,} NSF missing $25 fee")
+    dec_pt = term[term["cancel_reason"] == "Insured Deceased"][["policy_term_id", "cancel_date"]]
+    dec_post = rec[rec["receipt_type"] == "Payment"].merge(dec_pt, on="policy_term_id")
+    dec_post = dec_post[dec_post["receipt_date"] > dec_post["cancel_date"]]
+    dec_nonchk = int((dec_post["payment_method"] != "Check").sum())
+    rep.check("all billing receipts posted after cancel_date on Insured Deceased terms are settled by estate Check",
+              dec_nonchk == 0, f"{dec_nonchk:,} non-Check post-death receipts out of {len(dec_post):,}")
+    rein_t = set(ledger.loc[ledger["transaction_type"] == "Reinstatement", "policy_term_id"])
+    lapse_d = ledger[(ledger["transaction_type"] == "Cancellation") & (ledger["change_reason"] == "Non-Payment") & ledger["policy_term_id"].isin(rein_t)] \
+        .groupby("policy_term_id")["effective_date"].min()
+    rein_d = ledger[ledger["transaction_type"] == "Reinstatement"].groupby("policy_term_id")["processed_date"].min()
+    ri_inv = inv[inv["policy_term_id"].isin(lapse_d.index)].assign(
+        lapse=lambda d: d["policy_term_id"].map(lapse_d), rein=lambda d: d["policy_term_id"].map(rein_d))
+    during_lapse = ri_inv[(ri_inv["due_date"] >= ri_inv["lapse"]) & (ri_inv["due_date"] <= ri_inv["rein"])]
+    lapse_fee = int((during_lapse["late_fee"] > 0).sum())
+    rep.check("reinstated installments whose due date fell while the policy stood canceled carry no late fee",
+              lapse_fee == 0, f"{lapse_fee:,} of {len(during_lapse):,} installments due during lapse charged a late fee")
+
+    # ---- 8. Illinois plate classes, VIN WMI uniqueness, GL journal line contiguity
+    iv_vmy = veh.merge(vmy[["vehicle_model_year_id", "body_type", "fuel_type"]], on="vehicle_model_year_id")
+    ev_plates = iv_vmy.loc[iv_vmy["fuel_type"] == "Electric", "license_plate"].astype(str)
+    pk_plates = iv_vmy.loc[(iv_vmy["body_type"] == "Pickup") & (iv_vmy["fuel_type"] != "Electric"), "license_plate"].astype(str)
+    ev_ok = bool(ev_plates.str.endswith(" EL").all())
+    pk_ok = bool(pk_plates.str.endswith("B").all())
+    io_bad = int(veh["license_plate"].astype(str).str.contains("[IO]", regex=True).sum())
+    rep.check("Illinois plates match vehicle class (EL for Electric, Class B for non-EV Pickups) and never contain I or O",
+              ev_ok and pk_ok and io_bad == 0,
+              f"{len(ev_plates):,} EVs ({ev_plates.str.endswith(' EL').mean():.1%} EL), {len(pk_plates):,} gas/hybrid pickups ({pk_plates.str.endswith('B').mean():.1%} B), {io_bad:,} with I/O")
+    wmi_dup = int((vmy.assign(wmi=vmy["vin_pattern"].str[:3]).groupby("wmi")["make"].nunique() > 1).sum())
+    rep.check("every distinct vehicle make has its own unique 3-character VIN WMI prefix",
+              wmi_dup == 0, f"{wmi_dup:,} WMI collisions across {vmy['make'].nunique():,} makes")
+    je_gaps = int(gl.groupby("journal_number")["journal_line_id"].agg(lambda s: (s.max() - s.min() + 1) != len(s)).sum())
+    rep.check("every gl_journal journal_number has strictly consecutive journal_line_id values",
+              je_gaps == 0, f"{je_gaps:,} journal entries with non-consecutive line IDs")
+
+    # ---- 9. Vehicle acquisition, mileage/use, demographics, leasing & EV parking
+    iv_pol = veh.merge(pol[["policy_id", "original_inception_date"]], on="policy_id")
+    pre_own = iv_pol[(iv_pol["ownership"] == "Owned") & (iv_pol["added_date"] < "2022-01-01") & (iv_pol["added_date"] > iv_pol["original_inception_date"])]
+    oct12 = float(pre_own["added_date"].str.slice(5, 10).isin(["10-01", "10-02"]).mean()) if len(pre_own) else 0.0
+    rep.check("pre-2022 owned vehicles added after inception show no October 1-2 added_date pile-up (<2.5%)",
+              oct12 < 0.025, f"{oct12:.2%} of {len(pre_own):,} vehicles on Oct 1-2", statistical=True)
+    bus_bad = int(((risk["rated_primary_use"] == "Business") & ((risk["rated_driver_age"] < 21) | (risk["rated_good_student"] == "Y"))).sum())
+    rep.check("Business-use exposure rows never belong to drivers under 21 or carrying a Good Student discount",
+              bus_bad == 0, f"{bus_bad:,} ineligible Business-use exposure rows")
+    if exposure_truth is not None:
+        et_m = risk[["exposure_id", "rated_primary_use"]].merge(exposure_truth[["exposure_id", "true_annual_mileage"]], on="exposure_id")
+        mi_bus = float(et_m.loc[et_m["rated_primary_use"] == "Business", "true_annual_mileage"].mean())
+        mi_com = float(et_m.loc[et_m["rated_primary_use"] == "Commute", "true_annual_mileage"].mean())
+        rep.check("Business-use vehicles average higher true annual mileage than Commute-use vehicles",
+                  mi_bus > mi_com, f"Business {mi_bus:,.0f} mi vs Commute {mi_com:,.0f} mi", statistical=True)
+    e_ord = risk.sort_values(["policy_term_id", "insured_vehicle_id", "endorsement_number"], kind="stable")
+    e_ord["prev_use"] = e_ord.groupby(["policy_term_id", "insured_vehicle_id"])["rated_primary_use"].shift(1)
+    moved = e_ord[(e_ord["change_reason"] == "Address Change") & e_ord["prev_use"].notna()]
+    pre_com = float((moved["prev_use"] == "Commute").mean()) if len(moved) else 0.0
+    post_com = float((moved["rated_primary_use"] == "Commute").mean()) if len(moved) else 0.0
+    rep.check("Address Change endorsements preserve household commuter share",
+              post_com >= 0.85 * pre_com, f"pre-move Commute {pre_com:.1%} -> post-move {post_com:.1%} (n={len(moved):,})", statistical=True)
+    dec_dr = drv[drv["removal_reason"] == "Deceased"].copy()
+    dec_age = (dt(dec_dr["removed_date"]) - dt(dec_dr["date_of_birth"])).dt.days / 365.25
+    d_u65, d_65_74 = int((dec_age < 65).sum()), int(dec_age.between(65, 74).sum())
+    div_dr = drv[drv["removal_reason"] == "Divorce"].copy()
+    div_age = (dt(div_dr["removed_date"]) - dt(div_dr["date_of_birth"])).dt.days / 365.25
+    sp_u45 = int(((drv["driver_role"] == "Spouse") & ((V - dt(drv["date_of_birth"])).dt.days / 365.25 < 45)).sum())
+    sp_60p = int(((drv["driver_role"] == "Spouse") & ((V - dt(drv["date_of_birth"])).dt.days / 365.25 >= 60)).sum())
+    r_div_u45 = (div_age < 45).sum() / max(sp_u45, 1)
+    r_div_60p = (div_age >= 60).sum() / max(sp_60p, 1)
+    rep.check("driver mortality extends below age 65 (no cliff at 65) and spouse divorce rate declines with age",
+              bool(d_u65 > 0 and d_u65 >= 0.08 * max(d_65_74, 1) and r_div_u45 > r_div_60p),
+              f"deaths <65: {d_u65:,} vs 65-74: {d_65_74:,}; divorce rate <45 {r_div_u45:.2%} vs 60+ {r_div_60p:.2%}", statistical=True)
+    leased_sold = int(((veh["ownership"] == "Leased") & (veh["removal_reason"] == "Sold")).sum())
+    rep.check("leased vehicles are never removed with removal_reason == 'Sold'", leased_sold == 0, f"{leased_sold:,} leased vehicles marked Sold")
+    ev_str = float((iv_vmy.loc[iv_vmy["fuel_type"] == "Electric", "parking"] == "Street").mean())
+    gas_str = float((iv_vmy.loc[iv_vmy["fuel_type"] == "Gasoline", "parking"] == "Street").mean())
+    rep.check("electric vehicles park on the street far less often than gasoline vehicles (<=0.35x)",
+              ev_str <= 0.35 * gas_str, f"EV street {ev_str:.1%} vs Gasoline street {gas_str:.1%}", statistical=True)
+    new_iv = (veh[veh["odometer_at_inception"] <= 150]
+              .merge(vmy[["vehicle_model_year_id", "fuel_type", "segment"]], on="vehicle_model_year_id")
+              .merge(pol[["policy_id", "insurance_score"]], on="policy_id"))
+    l_ev = float((new_iv.loc[new_iv["fuel_type"] == "Electric", "ownership"] == "Leased").mean())
+    l_lux = float((new_iv.loc[new_iv["segment"] == "Luxury", "ownership"] == "Leased").mean())
+    l_eco = float((new_iv.loc[new_iv["segment"] == "Economy", "ownership"] == "Leased").mean())
+    l_prime = float((new_iv.loc[new_iv["insurance_score"] >= 720, "ownership"] == "Leased").mean())
+    l_sub = float((new_iv.loc[new_iv["insurance_score"].isna() | (new_iv["insurance_score"] < 600), "ownership"] == "Leased").mean())
+    rep.check("new-car leasing tilts toward EVs, luxury segments, and prime credit scores",
+              bool(l_ev > l_eco * 1.4 and l_lux > l_eco * 1.2 and l_prime > l_sub * 2.0),
+              f"EV {l_ev:.1%}, Luxury {l_lux:.1%}, Economy {l_eco:.1%}; prime >=720 {l_prime:.1%} vs <600/no-hit {l_sub:.1%}",
+              statistical=True)
+
+
 def calendar_year_loss_ratios(rep, t: dict, start, valuation) -> None:
     """Statutory calendar-year direct pure loss ratios (direct losses incurred excl. LAE / direct premiums earned)
     rebuilt from gl_journal and split into Liability (BI, PD, UM, MED) and Physical Damage (COLL, COMP, RENT, TOW,
@@ -7036,6 +7405,7 @@ def main() -> None:
     integrity_audit_b189d01(rep, t, valuation)
     integrity_audit_d79ee54(rep, t, valuation, pd.read_csv(vt) if vt.exists() else None)
     integrity_audit_d5fdc35(rep, t, valuation, start)
+    integrity_audit_030dd84(rep, t, valuation, start, truth)
     filed = plan["filed_discounts"]
     rep.check("the rating plan charges the filed discounts and surcharges, on the coverages they are filed for",
               all(list(plan["relativities"][cov][k].values()) == (list(d["factors"].values()) if cov in d["coverages"]

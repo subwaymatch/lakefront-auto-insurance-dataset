@@ -429,15 +429,13 @@ def build(cfg: C.Config, ref: Reference, tag: str = "", channel_w=None, shoppers
     pd_ = veh.primary_drv.to_numpy()
     model_year = veh.model_year.to_numpy()
     age0 = (cal.year_frac(pol.first_day.to_numpy()[vp]) - model_year).clip(0)
-    veh["ownership"] = draw_ownership(r, age0)
-    # (a car just bought new is leased by NEW_PURCHASE's `lease` share, or financed or paid for as any new car)
-    fresh = veh.fresh.to_numpy()
-    veh["ownership"] = np.where(fresh, draw_ownership(None, np.zeros(nv), acquired=True, new=fresh, u=veh.u_own.to_numpy()),
-                                veh.ownership.to_numpy())
+    gs0 = truth.good_student(drv.good_grades.to_numpy()[pd_], drv.school_end_day.to_numpy()[pd_],
+                             drv.dob_day.to_numpy()[pd_], pol.first_day.to_numpy()[vp], cal)
     veh["true_miles"], veh["reported_miles"], veh["use"] = draw_mileage(
         r, drv.commute_miles.to_numpy()[pd_], drv.age.to_numpy()[pd_], drv.employed.to_numpy()[pd_],
-        veh.extra_vehicle.to_numpy(), in_city[vp])
-    veh["parking"] = draw_parking(r, zr.population_density_sqmi.to_numpy()[vp], homeowner[vp])
+        veh.extra_vehicle.to_numpy(), in_city[vp], good_student=gs0)
+    veh["parking"] = draw_parking(r, zr.population_density_sqmi.to_numpy()[vp], homeowner[vp],
+                                  electric=veh.segment.to_numpy() == "ev")
 
     drv["added_day"] = pol.first_day.to_numpy()[drv.pol.to_numpy()]
     drv["removed_day"] = -1
@@ -449,6 +447,7 @@ def build(cfg: C.Config, ref: Reference, tag: str = "", channel_w=None, shoppers
     pol["ni_drv"] = first_drv
 
     # ---- insurance score, driver records, underwriting tier -------------------------
+    r_own = r                                          # keep vehicle ownership on the vehicle stream
     r = stream(cfg.seed, "underwriting" + tag)
     # the insurance score reflects the household itself (its income, age, stability and the named insured's own
     # risk), not the agency it came through; it does not use homeownership
@@ -459,6 +458,13 @@ def build(cfg: C.Config, ref: Reference, tag: str = "", channel_w=None, shoppers
     no_hit = r.random(n) < np.interp(ni_age, [18, 22, 30, 60], [0.20, 0.10, 0.03, 0.02])
     pol["insurance_score"] = np.where(no_hit, np.nan, score)
     pol["score_z"] = zscore
+    # Ownership follows vehicle age, segment and household credit (drawn once score_z/no_hit exist)
+    veh["ownership"] = draw_ownership(r_own, age0, segment=veh.segment.to_numpy(),
+                                      score_z=zscore[vp], no_hit=no_hit[vp])
+    fresh = veh.fresh.to_numpy()
+    veh["ownership"] = np.where(fresh, draw_ownership(None, np.zeros(nv), acquired=True, new=fresh, u=veh.u_own.to_numpy(),
+                                                      segment=veh.segment.to_numpy(), score_z=zscore[vp], no_hit=no_hit[vp]),
+                                veh.ownership.to_numpy())
 
     incidents = _driver_records(cfg, ref, pol, drv, zt, r)
     # placement is decided on what the insurer knows when it quotes: a new customer's quote day (drawn here, and
@@ -515,6 +521,7 @@ def build(cfg: C.Config, ref: Reference, tag: str = "", channel_w=None, shoppers
     veh["replaces"] = -1               # the vehicle this one replaced
     veh["salvage_title"] = False       # owner kept it after a total loss
     veh["salvage_day"] = -10 ** 9      # the loss after which they kept it
+    veh["salvage_until"] = -10 ** 9    # end of the salvage-certificate term (car off the road until next renewal)
     veh["salvage_known"] = -1          # the day the company learned of it (the day it valued the car)
     veh["removal_known"] = -1          # the day the company learned the car had left
     veh["lost_unknown"] = False        # lost in a claim the company has not heard of by the valuation date
@@ -699,7 +706,12 @@ def _opening_book_added_days(cfg, cal, pol: pd.DataFrame, drv: pd.DataFrame, veh
     vp = veh.pol.to_numpy()
     on_sale = on_sale_day(cal, veh.model_year.to_numpy())
     held = before_rating[vp] - np.floor(r.exponential(C.OPENING_CAR_HELD_YEARS * 365.25, len(vp))).astype(int)
-    bought = np.maximum(on_sale, held)
+    # Cars held longer than their model year's age were bought new during the model year's retail window,
+    # spread smoothly across [on_sale, min(before_rating, on_sale + 365)] rather than piled onto October 1.
+    u_new_buy = r.random(len(vp))
+    window = np.clip(before_rating[vp] - on_sale, 0, 365)
+    new_buy = on_sale + np.floor(u_new_buy * (window + 1)).astype(np.int64)
+    bought = np.where(held < on_sale, new_buy, held)
     bought = np.minimum(dealer_day(cal, bought, on_sale, first[vp]), first[vp])
     if loan_start is not None:
         bought = np.where(np.asarray(loan_start) > truth.NO_LOAN, loan_start, bought)
@@ -1079,21 +1091,26 @@ def employment_changes(u, age, years, employed):
     return starts, stops
 
 
-def draw_mileage(r: np.random.Generator, commute, driver_age, employed, extra, in_city):
+def draw_mileage(r: np.random.Generator, commute, driver_age, employed, extra, in_city, good_student=None):
     """True and reported annual mileage and use for vehicles with the given primary drivers."""
     nv = len(commute)
     commute = commute * ~extra
-    true_miles = (C.NON_COMMUTE_MILES + commute * 2 * 230) * np.exp(r.normal(-0.06, 0.35, nv)) * np.where(in_city, 0.85, 1.0) \
+    not_student = np.ones(nv, dtype=bool) if good_student is None else ~np.asarray(good_student, dtype=bool)
+    business = employed & ~extra & (np.asarray(driver_age) >= 21) & not_student & (r.random(nv) < 0.055)
+    base_miles = C.NON_COMMUTE_MILES + np.where(business, C.BUSINESS_EXTRA_MILES, 0.0) + commute * 2 * 230
+    true_miles = base_miles * np.exp(r.normal(-0.06, 0.35, nv)) * np.where(in_city, 0.85, 1.0) \
         * np.interp(driver_age, [16, 25, 60, 70, 85], [0.8, 1.0, 1.0, 0.8, 0.5]) * np.where(extra, 0.45, 1.0)
     true_miles = np.clip(true_miles, 800, 38_000)
     reported = np.clip(np.round(true_miles * np.exp(r.normal(-0.10, 0.22, nv)) / 500) * 500, 1000, 30_000)
-    business = employed & ~extra & (r.random(nv) < 0.05)
     return true_miles, reported, np.where(business, "Business", np.where(commute > 0, "Commute", "Pleasure"))
 
 
-def draw_parking(r: np.random.Generator, density, homeowner) -> np.ndarray:
-    """0 street, 1 driveway or lot, 2 garage (see config.PARKING)."""
+def draw_parking(r: np.random.Generator, density, homeowner, electric=None) -> np.ndarray:
+    """0 street, 1 driveway or lot, 2 garage (see config.PARKING). Battery-electric vehicles (`electric`) rarely
+    park on the street because owners generally require off-street home charging (config.EV_STREET_PARKING_FACTOR)."""
     p_street = np.clip(0.06 + 0.55 * density / 15000, 0.04, 0.75) * np.where(homeowner, 0.55, 1.0)
+    if electric is not None:
+        p_street = p_street * np.where(np.asarray(electric, dtype=bool), C.EV_STREET_PARKING_FACTOR, 1.0)
     p_garage = np.where(homeowner, 0.60, 0.22) * (1 - p_street)
     u = r.random(len(density))
     return np.where(u < p_street, 0, np.where(u < p_street + p_garage, 2, 1))
@@ -1292,14 +1309,16 @@ def lease_running_share(years_on_sale) -> np.ndarray:
     return (still * np.array(list(C.LEASE_TERM_P.values()))).sum(axis=-1)
 
 
-def draw_ownership(r: np.random.Generator, vehicle_age, acquired: bool = False, new=None, u=None) -> np.ndarray:
-    """How a car is held, by its age. Of the cars a household already has, a share are leased: the share of new cars
-    leased (config.LEASE_SHARE_NEW) times the share of those leases still running at the car's age (a model year goes
-    on sale about a quarter of a year before its calendar year: lease_running_share), so leases a few years into
-    their term are among them. A car the household has just acquired is leased only if (nearly) new, or, when
-    whether it was bought new is known (`new`, a car bought during the simulation: purchase_new), only if it was, by
-    config.NEW_PURCHASE's `lease` share (its household not coming off a lease: simulate._purchases). One draw per car
-    (or the uniform draws u, given)."""
+def draw_ownership(r: np.random.Generator, vehicle_age, acquired: bool = False, new=None, u=None,
+                   segment=None, score_z=None, no_hit=None) -> np.ndarray:
+    """How a car is held, by its age, segment and household credit. Of the cars a household already has, a share are
+    leased: the share of new cars leased (config.LEASE_SHARE_NEW) times the share of those leases still running at the
+    car's age (a model year goes on sale about a quarter of a year before its calendar year: lease_running_share), so
+    leases a few years into their term are among them. A car the household has just acquired is leased only if (nearly)
+    new, or, when whether it was bought new is known (`new`, a car bought during the simulation: purchase_new), only if
+    it was, by config.NEW_PURCHASE's `lease` share (its household not coming off a lease: simulate._purchases). When
+    `segment` or `score_z`/`no_hit` are given, the lease probability tilts toward EVs, luxury models and prime credit
+    (config.LEASE_SEGMENT_FACTOR, LEASE_SCORE_FACTOR, LEASE_NO_HIT_FACTOR). One draw per car (or u, given)."""
     u = r.random(len(vehicle_age)) if u is None else np.asarray(u)
     p_fin = np.interp(vehicle_age, [0, 3, 6, 10, 15], [0.62, 0.55, 0.30, 0.08, 0.01])
     p_lease = C.LEASE_SHARE_NEW * lease_running_share(np.asarray(vehicle_age, dtype=float) + 0.25)
@@ -1307,6 +1326,18 @@ def draw_ownership(r: np.random.Generator, vehicle_age, acquired: bool = False, 
         p_lease = np.where(np.asarray(new, dtype=bool), C.NEW_PURCHASE["lease"], 0.0)
     elif acquired:
         p_lease = np.where(np.asarray(vehicle_age) <= 1.0, p_lease, 0.0)
+    if segment is not None or score_z is not None or no_hit is not None:
+        tilt = np.full(len(u), C.LEASE_TILT_NORM, dtype=float)
+        if segment is not None:
+            seg = np.asarray(segment)
+            tilt = tilt * np.array([C.LEASE_SEGMENT_FACTOR.get(str(s), 1.0) for s in seg], dtype=float)
+        if score_z is not None:
+            sc = np.clip(700.0 + 75.0 * np.asarray(score_z, dtype=float), 350.0, 900.0)
+            tilt = tilt * np.interp(sc, C.LEASE_SCORE_KNOTS, C.LEASE_SCORE_FACTOR)
+        if no_hit is not None:
+            tilt = np.where(np.asarray(no_hit, dtype=bool), tilt * C.LEASE_NO_HIT_FACTOR, tilt)
+        p_lease = np.clip(p_lease * tilt, 0.0, 0.72)
+        p_fin = np.minimum(p_fin, np.maximum(0.95 - p_lease, 0.0))
     return np.where(u < p_lease, "Leased", np.where(u < p_lease + p_fin, "Financed", "Owned"))
 
 

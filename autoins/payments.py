@@ -71,7 +71,9 @@ VENDOR_TYPES = {
     "Glass Vendor": (10, "local", 2.0, ["{w} Auto Glass", "{w} Glass & Mirror", "{c} Windshield Repair"]),
     "Rental Company": (6, "national", 2.2, ["{w} Car Rental", "{w} Rent-A-Car", "{w} Car & Truck Rental"]),
     "Towing Company": (60, "local", 0.8, ["{s} Towing", "{c} Towing & Recovery", "{w} Towing Service"]),
-    "Medical Provider": (220, "local", 1.1, ["{c} Community Medical Group", "{s} Chiropractic", "{c} Physical Therapy Associates",
+    "Medical Provider": (250, "local", 1.1, ["{c} Memorial Hospital", "{w} Regional Medical Center",
+                                           "{c} Emergency & Trauma Center", "{c} Community Medical Group",
+                                           "{s} Chiropractic", "{c} Physical Therapy Associates",
                                            "{w} Orthopedics", "{w} Health Clinic of {c}", "{w} Imaging Center"]),
     "Independent Appraiser": (10, "area", 1.5, ["{w} Appraisal Service", "{w} Claims Services", "{s} Adjusting Company"]),
     "Medical Review Service": (6, "national", 1.5, ["{w} Medical Review", "{w} Records Retrieval", "{w} Medical Examiners"]),
@@ -414,10 +416,14 @@ def vendors(cfg: C.Config, ref) -> pd.DataFrame:
     return v
 
 
-def _pick_vendor(v: pd.DataFrame, vtype: str, zi: np.ndarray, ref, r: np.random.Generator) -> np.ndarray:
+def _pick_vendor(v: pd.DataFrame, vtype: str, zi: np.ndarray, ref, r: np.random.Generator, subset=None) -> np.ndarray:
     """A vendor of the given type for each of len(zi) jobs: by size, and for local trades and area firms by distance
-    from zi (LOCAL_REACH_MILES, AREA_REACH_MILES)."""
+    from zi (LOCAL_REACH_MILES, AREA_REACH_MILES). `subset`, when given, is a boolean mask over `v` (or over rows of
+    `vtype`) restricting the candidate pool (e.g. acute hospitals/ERs for fatal/severe medical claims)."""
     c = v[v.vendor_type == vtype]
+    if subset is not None:
+        m = np.asarray(subset, dtype=bool)
+        c = v[m] if len(m) == len(v) else c[m]
     w = np.tile(c["size"].to_numpy(), (len(zi), 1))
     reach = LOCAL_REACH_MILES if VENDOR_TYPES.get(vtype, (0, "national"))[1] == "local" else AREA_REACH_MILES.get(vtype)
     if reach is not None and (c.zi >= 0).all() and len(zi):
@@ -428,6 +434,11 @@ def _pick_vendor(v: pd.DataFrame, vtype: str, zi: np.ndarray, ref, r: np.random.
     cum = np.cumsum(w, axis=1)
     k = (r.random(len(zi))[:, None] * cum[:, -1:] > cum).sum(axis=1).clip(0, len(c) - 1)
     return c.vendor.to_numpy()[k]
+
+
+# Share of co-claimants on the same multi-claimant BI crash who retain the same plaintiff law firm (ASSUMED: family or
+# carpool passengers injured in the same crash typically retain the same injury firm).
+SHARED_LAW_FIRM_P = 0.70
 
 
 def lenders(cfg: C.Config, v: pd.DataFrame, n: int) -> np.ndarray:
@@ -441,18 +452,21 @@ def lenders(cfg: C.Config, v: pd.DataFrame, n: int) -> np.ndarray:
     return c.vendor.to_numpy()[np.searchsorted(cum, R.random(n) * cum[-1], side="right").clip(0, len(c) - 1)]
 
 
-def claimant_person(claim_id: np.ndarray, cvg: np.ndarray, claimant: np.ndarray) -> np.ndarray:
+def claimant_person(claim_id: np.ndarray, cvg: np.ndarray, claimant: np.ndarray, peril=None) -> np.ndarray:
     """Which person each feature pays (0, 1, ...): the same person for every coverage they claim under on one claim. An
     injury claimant is one person by their number within the claim (truth.number_claimants: the insured car's people
     first, so a driver's medical payments and uninsured motorist claims share one, and bodily injury claimants after
     them); the owner of the other property, paid under property damage liability, is the claim's first bodily injury
-    claimant when there is one (the other driver), else a person of their own, and the owner of a second damaged car
-    (property damage claimant 2) always is. People outside the car (bodily injury, property damage) are never one of
-    the car's own."""
+    claimant when there is one (the other driver or cyclist), EXCEPT on single-vehicle crashes (`AF_SV`), where PD pays
+    the owner of fixed property (a fence, pole, or building) while BI pays an injured passenger of the insured car.
+    The owner of a second damaged car (property damage claimant 2) is always distinct. People outside the car (bodily
+    injury, property damage) are never one of the car's own."""
     num = np.asarray(claimant).astype(np.int64)
     bi, pd_ = cvg == "BI", cvg == "PD"
+    single = (np.asarray(peril) == "AF_SV") if peril is not None else np.zeros(len(num), dtype=bool)
     first_bi = pd.Series(num[bi]).groupby(np.asarray(claim_id)[bi]).min()
-    num = np.where(pd_, np.where(num > 1, -num, first_bi.reindex(claim_id).fillna(0).to_numpy().astype(np.int64)), num)
+    pd_num = np.where((num > 1) | single, -num, first_bi.reindex(claim_id).fillna(0).to_numpy().astype(np.int64))
+    num = np.where(pd_, pd_num, num)
     side = np.isin(cvg, ["BI", "PD"]).astype(np.int64)
     return pd.MultiIndex.from_arrays([np.asarray(claim_id), side, num]).factorize()[0]
 
@@ -558,11 +572,34 @@ def details(cfg: C.Config, cal, ref, pays: pd.DataFrame, feats: pd.DataFrame, cl
     at_end = leg_on(legs, np.arange(nC), np.minimum(close_day, V))
     adjuster = roster.handler(legs.desk.to_numpy()[at_end], legs.office.to_numpy()[at_end], np.minimum(close_day, V))
 
-    # ---- each feature's usual payee
+    # ---- claimants and their home ZIPs (computed first so third-party PD body shops and BI law firms are chosen
+    # near the claimant's home rather than the insured's)
     f = feats.reset_index(drop=True)
     ci = f.claim_id.to_numpy() - 1                       # claims are numbered 1..n in order
     cvg, peril = f.cvg.to_numpy(), claims.peril.to_numpy()[ci]
     zi = claim_zi[ci]
+    who = claimant_person(f.claim_id.to_numpy(), cvg, f.claimant.to_numpy(), peril=peril)
+    n_who = who.max() + 1 if nF else 0
+    first_zi = np.zeros(n_who, dtype=np.int64)
+    first_zi[who] = zi
+    # the people in the other cars live somewhere else: the other driver wherever claimant_homes puts them, and the
+    # others hurt mostly with them. (The insured car's own occupants, and the owners of a fence or a wall the car ran
+    # into, live near the insured.)
+    other = np.zeros(n_who, dtype=bool)
+    other[who[np.isin(cvg, ["BI", "PD"]) & (peril != "AF_SV")]] = True
+    on_claim = np.zeros(n_who, dtype=np.int64)
+    on_claim[who] = f.claim_id.to_numpy()
+    o = np.flatnonzero(other)
+    u_home = stream(cfg.seed, "claimant homes").random((n_who, 3))[o]
+    home = claimant_homes(ref, first_zi[o], u_home[:, :2])
+    lead = pd.Series(home).groupby(on_claim[o]).transform("first").to_numpy() if len(o) else home
+    alone = np.zeros(n_who, dtype=bool)
+    alone[who[(cvg == "PD") & (f.claimant.to_numpy() > 1)]] = True          # (a second other car has its own driver)
+    first_zi[o] = np.where(~alone[o] & (u_home[:, 2] < C.CLAIMANT_SAME_HOME_P), lead, home)
+    # Use claimant's home ZIP for third-party PD and BI vendor selection; insured's ZIP for first-party coverages
+    vendor_zi = np.where(np.isin(cvg, ["BI", "PD"]) & (peril != "AF_SV"), first_zi[who], zi) if nF else zi
+
+    # ---- each feature's usual payee
     u = R.random(nF)
     share = np.select([cvg == "COLL", (cvg == "COMP") & (peril == "GLASS"), cvg == "COMP", cvg == "MED", cvg == "RENT",
                        (cvg == "TOW") & (peril == "ROADSIDE"), cvg == "TOW", cvg == "UMPD"],
@@ -590,38 +627,46 @@ def details(cfg: C.Config, cal, ref, pays: pd.DataFrame, feats: pd.DataFrame, cl
                        cvg == "RENT", cvg == "TOW"],
                       ["Glass Vendor", "Body Shop", "Medical Provider", "Rental Company", "Towing Company"], default="")
     vendor = np.full(nF, -1)
+    med_v = vend.vendor_type == "Medical Provider"
+    med_acute = med_v & vend.name.str.contains("Hospital|Medical Center|Emergency|Trauma", regex=True)
+    med_rehab = med_v & vend.name.str.contains("Chiropractic|Physical Therapy", regex=True)
+    med_non_rehab = med_v & ~med_rehab
+    inj_type = f["injury_type"].fillna("").to_numpy() if "injury_type" in f else np.full(nF, "", dtype=object)
     for t in np.unique(vtype[kind == "Vendor"]):
         m = (kind == "Vendor") & (vtype == t)
-        vendor[m] = _pick_vendor(vend, t, zi[m], ref, R)
+        if t == "Medical Provider" and med_acute.any() and med_non_rehab.any():
+            # Route fatal MED payments to hospitals/ERs/trauma centers, severe/laceration away from chiropractors/PT,
+            # and soft-tissue across all clinics/rehab/hospitals.
+            m_fatal = m & (inj_type == "Fatality")
+            m_acute_spec = m & np.isin(inj_type, ["Head or Spinal Injury", "Fracture", "Laceration"])
+            m_other = m & ~(m_fatal | m_acute_spec)
+            if m_fatal.any():
+                vendor[m_fatal] = _pick_vendor(vend, t, vendor_zi[m_fatal], ref, R, subset=med_acute)
+            if m_acute_spec.any():
+                vendor[m_acute_spec] = _pick_vendor(vend, t, vendor_zi[m_acute_spec], ref, R, subset=med_non_rehab)
+            if m_other.any():
+                vendor[m_other] = _pick_vendor(vend, t, vendor_zi[m_other], ref, R)
+        else:
+            vendor[m] = _pick_vendor(vend, t, vendor_zi[m], ref, R)
     m = kind == "Other Insurer"
-    vendor[m] = _pick_vendor(vend, "Other Insurer", zi[m], ref, R)
+    vendor[m] = _pick_vendor(vend, "Other Insurer", vendor_zi[m], ref, R)
     m = np.isin(kind, ["Claimant and Attorney", "Insured and Attorney"])
-    vendor[m] = _pick_vendor(vend, "Plaintiff Law Firm", zi[m], ref, R)
+    vendor[m] = _pick_vendor(vend, "Plaintiff Law Firm", vendor_zi[m], ref, R)
+    # Multi-claimant BI crashes: co-claimants in the same crash frequently share the first represented BI claimant's firm
+    bi_rep = np.flatnonzero(m & (cvg == "BI"))
+    if len(bi_rep) > 1:
+        R_share = stream(cfg.seed, "shared law firms")
+        first_firm = pd.Series(vendor[bi_rep]).groupby(f.claim_id.to_numpy()[bi_rep]).transform("first").to_numpy()
+        first_pos = pd.Series(bi_rep).groupby(f.claim_id.to_numpy()[bi_rep]).transform("first").to_numpy()
+        co = bi_rep != first_pos
+        share_mask = co & (R_share.random(len(bi_rep)) < SHARED_LAW_FIRM_P)
+        vendor[bi_rep[share_mask]] = first_firm[share_mask]
     firm = np.where(m, vendor, -1)                       # the law firm of each represented injury feature
     # a roadside call first reported after the dispatch window was the insured's own tow, reimbursed to them. (Decided
     # after the vendors are drawn, so every draw after them stays as it was; the operator drawn for it is not used.)
     own_tow = own_tow_reimbursed(cal, cvg, peril, claims.day.to_numpy()[ci], claims.report_day.to_numpy()[ci])
     kind[own_tow], vendor[own_tow] = "Insured", -1
 
-    # claimants are people: the same person for every coverage they claim under on one claim
-    who = claimant_person(f.claim_id.to_numpy(), cvg, f.claimant.to_numpy())
-    n_who = who.max() + 1 if nF else 0
-    first_zi = np.zeros(n_who, dtype=np.int64)
-    first_zi[who] = zi
-    # the people in the other cars live somewhere else: the other driver wherever claimant_homes puts them, and the
-    # others hurt mostly with them. (The insured car's own occupants, and the owners of a fence or a wall the car ran
-    # into, live near the insured.)
-    other = np.zeros(n_who, dtype=bool)
-    other[who[np.isin(cvg, ["BI", "PD"]) & (peril != "AF_SV")]] = True
-    on_claim = np.zeros(n_who, dtype=np.int64)
-    on_claim[who] = f.claim_id.to_numpy()
-    o = np.flatnonzero(other)
-    u = stream(cfg.seed, "claimant homes").random((n_who, 3))[o]
-    home = claimant_homes(ref, first_zi[o], u[:, :2])
-    lead = pd.Series(home).groupby(on_claim[o]).transform("first").to_numpy() if len(o) else home
-    alone = np.zeros(n_who, dtype=bool)
-    alone[who[(cvg == "PD") & (f.claimant.to_numpy() > 1)]] = True          # (a second other car has its own driver)
-    first_zi[o] = np.where(~alone[o] & (u[:, 2] < C.CLAIMANT_SAME_HOME_P), lead, home)
     # born so many years before their first loss here (CLAIMANT_AGE_BANDS), so the claimants are as old in every year
     # of the extract. (The draw that used to give a fixed range of birth years is still made, so the draws after it
     # are the same.)

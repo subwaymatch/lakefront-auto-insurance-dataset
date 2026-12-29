@@ -699,3 +699,14 @@ No table or column was added, renamed or removed. Two columns have new values:
 |---|---|---|
 | `customer_contact` | `purpose` | `Claim Delay Explanation` is new: the letter that tells an insured why the claim for their own car is still unresolved more than 40 days after its report (50 Ill. Adm. Code 919.80(b)(2)) |
 | `billing_receipt` | `payment_method` | A refund can now be `Credit Card` or `EFT`; all were `Check`. A query that finds refunds by their method should use `receipt_type = 'Refund'` |
+
+## Added after the realism audit of 030dd84
+
+No table or column was added, renamed or removed. Three columns have new values or formats:
+
+| Table | Column | Change |
+|---|---|---|
+| `siu_referral` | `referral_reason` | `Vehicle Fire` (for `cause_of_loss = 'FIRE'`) and `Early Inception` (for losses within 30 days of `policy.original_inception_date`) are new |
+| `insured_vehicle` | `license_plate` | Electric vehicles now carry Illinois `EL` plates (`12345 EL` / `A1234 EL`), non-EV pickups carry Class B truck plates (`1234567B`), and letters `I`/`O` (plus `M`/`U`/`W` in the older passenger series) and all-zero passenger numbers are excluded |
+| `claim_feature` | `diagnosis_code` | Two soft-tissue ICD-10-CM contusion codes (`S80.11XA`/`S80.12XA` lower leg and `S70.01XA`/`S70.02XA` hip) are added for pedestrian/cyclist (`AF_PED`) and impact contusions |
+

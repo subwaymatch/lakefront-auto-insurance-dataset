@@ -167,6 +167,9 @@ _RS_P = dict(zip(C.ROADSIDE_SERVICE_TYPES, C.ROADSIDE_SERVICE_P))
 ROADSIDE_PAID_BATTERY = _RS_PAID["Jump-Start"]
 ROADSIDE_PAID_OTHER = (sum(_RS_P[k] * _RS_PAID[k] for k in _RS_P if k != "Jump-Start")
                        / sum(_RS_P[k] for k in _RS_P if k != "Jump-Start"))
+_RS_P_EV = {**{k: v for k, v in _RS_P.items() if k != "Fuel Delivery"}, "Tow": _RS_P["Tow"] + _RS_P["Fuel Delivery"]}
+ROADSIDE_PAID_OTHER_EV = (sum(_RS_P_EV[k] * _RS_PAID[k] for k in _RS_P_EV if k != "Jump-Start")
+                          / sum(_RS_P_EV[k] for k in _RS_P_EV if k != "Jump-Start"))
 
 
 # ---------------------------------------------------------------------------- drivers and vehicles
@@ -398,8 +401,9 @@ def collision(z, peril_factor, repair_factor, trend, acv, deductible):
 def comp_gross(peril: str, z, u, repair_factor, adas, trend, acv):
     """Returns (gross loss, total-loss flag). As for collision, damage at or above the total-loss
     threshold makes the vehicle a total loss, settled at its actual cash value."""
-    if peril == "THEFT_TOTAL":      # 40% recovered with damage, 60% never recovered
-        damage = acv * np.where(u < 0.40, 0.08 + u / 0.40 * 0.42, 1.0)
+    if peril == "THEFT_TOTAL":      # 32% recovered repairable, 8% recovered stripped/wrecked total loss, 60% unrecovered
+        damage = acv * np.where(u < 0.32, 0.08 + u / 0.32 * 0.48,
+                                np.where(u < 0.40, 0.80 + (u - 0.32) / 0.08 * 0.20, 1.0))
     elif peril in ("FLOOD", "FLOOD_CAT"):
         damage = acv * np.where(u < 0.50, 0.10 + u / 0.50 * 0.40, 0.80 + (u - 0.50) / 0.50 * 0.20)
     elif peril == "FIRE":
@@ -782,7 +786,8 @@ def context(st: Static, cal: Calendar, V: np.ndarray, s: np.ndarray, x: np.ndarr
     age = (cal.year_frac(mid) - v["model_year"][V] + 0.5).clip(0)
     age_repair = np.interp(age, C.REPAIR_AGE_KNOTS, C.REPAIR_AGE_FACTOR)
     val_repair = np.clip((c["acv"] / C.REPAIR_VALUE_REF) ** C.REPAIR_VALUE_EXPONENT, *C.REPAIR_VALUE_RANGE)
-    c["repair"] = (v["msrp"][V] / 32_000) ** 0.5 * np.where(adas, 1.12, 1.0) * np.where(v["segment"][V] == "ev", 1.15, 1.0) \
+    c["electric"] = v["segment"][V] == "ev"
+    c["repair"] = (v["msrp"][V] / 32_000) ** 0.5 * np.where(adas, 1.12, 1.0) * np.where(c["electric"], 1.15, 1.0) \
         * age_repair * val_repair
     c["adas"], c["pd_factor"], c["bi_factor"], c["park"] = adas, v["pd_factor"][V], v["bi_factor"][V], park
     c["model_year"] = v["model_year"][V]
@@ -919,7 +924,8 @@ def expected_roadside(c: dict) -> np.ndarray:
     """Expected cost of roadside assistance calls (config.ROADSIDE) for each vehicle over its window: the part of
     the towing coverage's expected loss that no crash or comprehensive loss brings. A call for a battery pays less
     than the others on average (config.ROADSIDE_SERVICE_COST), and the window's share of them follows its cold days."""
-    paid = c["roadside_battery"] * ROADSIDE_PAID_BATTERY + (1 - c["roadside_battery"]) * ROADSIDE_PAID_OTHER
+    other = np.where(c.get("electric", False), ROADSIDE_PAID_OTHER_EV, ROADSIDE_PAID_OTHER)
+    paid = c["roadside_battery"] * ROADSIDE_PAID_BATTERY + (1 - c["roadside_battery"]) * other
     return c["has_tow"] * (1 - C.CWP["TOW"]) * paid * c["rate"]["ROADSIDE"] * c["expo"]["ROADSIDE"]
 
 
@@ -1535,7 +1541,7 @@ def simulate(c: dict, st: Static, cal: Calendar, rng: np.random.Generator, occ_o
     lam = c["rate"]["ROADSIDE"] * cal.exposure(PERIL_GROUP["ROADSIDE"], c["s"], c["x"]) * c["has_tow"]
     vi = np.repeat(np.arange(c["n"]), side.poisson(lam))
     day = cal.sample_days(PERIL_GROUP["ROADSIDE"], c["s"][vi], c["x"][vi], side)
-    service = roadside_service(cal.date(day), side.random(len(vi)))
+    service = roadside_service(cal.date(day), side.random(len(vi)), electric=c["electric"][vi])
     ids = new_occurrences("ROADSIDE", vi, day, np.full(len(vi), -1), r=side, service=service)
     cost = roadside_cost(service, side.standard_normal(len(vi)))
     add("TOW", ids, cost, np.minimum(cost, C.TOWING_LIMIT), side.random(len(vi)) < C.CWP["TOW"], cap=C.TOWING_LIMIT)
