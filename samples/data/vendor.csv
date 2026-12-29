@@ -1,101 +1,101 @@
 vendor_id,vendor_number,vendor_name,vendor_type,city,state,zip_code,in_network
-1,V106748,Frontier Imaging Center,Medical Provider,Joliet,IL,60432,N
-5,V109838,Law Offices of Sarah Pierce,Plaintiff Law Firm,Algonquin,IL,60102,N
-7,V108268,Granado Chiropractic,Medical Provider,Chicago,IL,60623,N
-8,V102517,Heartland Collision Repair,Body Shop,Blue Island,IL,60406,N
-12,V109815,Kinney Law Group,Plaintiff Law Firm,Glenview,IL,60025,N
-15,V104335,Thompson Towing,Towing Company,Chicago,IL,60620,N
-18,V100051,Davis's Auto Body,Body Shop,Plainfield,IL,60585,N
-20,V104293,Smith Towing,Towing Company,Chicago,IL,60615,N
-22,V103040,White & Sons Collision,Body Shop,Berwyn,IL,60402,Y
-25,V109313,Guardian Claims Services,Independent Appraiser,Romeoville,IL,60446,N
-29,V106445,Lakeshore Health Clinic of Chicago,Medical Provider,Chicago,IL,60634,N
-31,V101613,Ferrer & Sons Collision,Body Shop,Maywood,IL,60153,Y
-37,V109112,Heritage Orthopedics,Medical Provider,Hoffman Estates,IL,60192,N
-45,V105649,Naperville Physical Therapy Associates,Medical Provider,Naperville,IL,60540,N
-46,V102509,Great Lakes Auto Rebuilders,Body Shop,Chicago,IL,60657,Y
-49,V103551,Liberty Towing Service,Towing Company,Bensenville,IL,60106,N
-53,V105472,Summit Health Clinic of Chicago,Medical Provider,Chicago,IL,60632,N
-61,V105023,Radcliffe Chiropractic,Medical Provider,Chicago,IL,60659,N
-73,V103862,Nickerson Towing,Towing Company,Palos Park,IL,60464,N
-80,V110658,Law Offices of George Snell,Plaintiff Law Firm,Chicago,IL,60661,N
-83,V108378,Frontier Health Clinic of Wheaton,Medical Provider,Wheaton,IL,60187,N
-92,V106639,Cicero Community Medical Group,Medical Provider,Cicero,IL,60804,N
-95,V105447,Compass Imaging Center,Medical Provider,Chicago,IL,60624,N
-98,V110745,Law Offices of Lindsay Ciulla,Plaintiff Law Firm,Chicago,IL,60661,N
-100,V103091,Egan & Sons Collision,Body Shop,Chicago,IL,60636,N
-108,V112101,Chase Injury Law,Plaintiff Law Firm,Joliet,IL,60432,N
-111,V110722,Fleming Law Group,Plaintiff Law Firm,Romeoville,IL,60446,N
-112,V104115,Stewart Towing,Towing Company,Chicago,IL,60616,N
-115,V102582,Crosstown Auto Rebuilders,Body Shop,Libertyville,IL,60048,Y
-116,V110339,"Rudder & Baeza, P.C.",Plaintiff Law Firm,Chicago,IL,60640,N
-121,V108409,Beacon Orthopedics,Medical Provider,Chicago,IL,60625,N
-135,V109701,Mosley & Barden LLC,Defense Law Firm,Berwyn,IL,60402,N
-137,V109821,Law Offices of Joseph House,Plaintiff Law Firm,Gurnee,IL,60031,N
-138,V102721,Watkins & Sons Collision,Body Shop,Evanston,IL,60202,Y
-145,V111751,Davila Law Group,Plaintiff Law Firm,Chicago,IL,60606,N
-153,V109480,Capitol Medical Examiners,Medical Review Service,St. Louis,MO,,N
-159,V102349,Guardian Auto Rebuilders,Body Shop,Itasca,IL,60143,Y
-161,V113118,Lakeland Federal Credit Union,Lienholder,Columbus,OH,,N
-172,V100646,Anderson & Sons Collision,Body Shop,Mchenry,IL,60051,N
-173,V103425,Windy City Rent-A-Car,Rental Company,Chicago,IL,,N
-188,V104712,Joliet Physical Therapy Associates,Medical Provider,Joliet,IL,60433,N
-203,V109667,Deer & Patrick LLC,Defense Law Firm,Chicago,IL,60610,N
-216,V106943,Singh Chiropractic,Medical Provider,Elk Grove Village,IL,60007,N
-231,V100423,Park's Auto Body,Body Shop,Chicago,IL,60633,Y
-232,V110277,"Moreno & Harbour, P.C.",Plaintiff Law Firm,Lombard,IL,60148,N
-239,V105119,Ballou Chiropractic,Medical Provider,Chicago,IL,60634,N
-240,V113873,North Shore Indemnity Insurance,Other Insurer,Chicago,IL,,N
-241,V102788,Lakeshore Collision Repair,Body Shop,Chicago,IL,60613,N
-242,V113341,Meridian Bank & Trust,Lienholder,Chicago,IL,,N
-246,V107142,Kring Chiropractic,Medical Provider,Chicago,IL,60620,N
-254,V104913,Allied Orthopedics,Medical Provider,South Holland,IL,60473,N
-255,V106143,Lockport Community Medical Group,Medical Provider,Lockport,IL,60441,N
-257,V109047,Barr Chiropractic,Medical Provider,Chicago,IL,60639,N
-261,V103733,Tijerina Towing,Towing Company,Chicago,IL,60626,N
-263,V113608,Lakeshore Mutual Insurance Company,Other Insurer,Springfield,IL,,N
-264,V109331,Cedeno Adjusting Company,Independent Appraiser,Hinsdale,IL,60521,N
-267,V113742,Heritage Indemnity Insurance,Other Insurer,Columbus,OH,,N
-269,V113397,Blackhawk Bank & Trust,Lienholder,Springfield,IL,,N
-270,V106994,Parkside Health Clinic of Aurora,Medical Provider,Aurora,IL,60502,N
-271,V111812,Law Offices of Michael Lee,Plaintiff Law Firm,South Elgin,IL,60177,N
-274,V103271,Allied Glass & Mirror,Glass Vendor,Chicago,IL,60644,N
-277,V105814,Huntley Community Medical Group,Medical Provider,Huntley,IL,60142,N
-280,V112688,Wiggins Law Group,Plaintiff Law Firm,Aurora,IL,60505,N
-281,V111791,Garcia Injury Law,Plaintiff Law Firm,Chicago,IL,60605,N
-286,V102409,Aurora Collision Center,Body Shop,Aurora,IL,60502,N
-288,V100678,Redmond & Sons Collision,Body Shop,Lake In The Hills,IL,60156,Y
-291,V100162,Rourke & Sons Collision,Body Shop,Aurora,IL,60506,Y
-295,V112630,Law Offices of Roy Burriss,Plaintiff Law Firm,Chicago,IL,60616,N
-301,V106381,Sterling Orthopedics,Medical Provider,Elgin,IL,60123,N
-303,V108858,Knotts Chiropractic,Medical Provider,Montgomery,IL,60538,N
-304,V108168,Cornerstone Orthopedics,Medical Provider,Oak Park,IL,60302,N
-306,V105305,Lakeland Orthopedics,Medical Provider,Lemont,IL,60439,N
-309,V102830,Phillips & Sons Collision,Body Shop,Chicago,IL,60619,N
-326,V104169,Beacon Towing Service,Towing Company,Waukegan,IL,60085,N
-328,V105256,Central Health Clinic of Glenview,Medical Provider,Glenview,IL,60025,N
-330,V100608,Parkside Collision Repair,Body Shop,Chicago,IL,60633,N
-331,V103643,Anderson Towing,Towing Company,Bensenville,IL,60106,N
-333,V103396,Riverside Auto Glass,Glass Vendor,Crystal Lake,IL,60012,N
-334,V105434,Illini Orthopedics,Medical Provider,Chicago,IL,60618,N
-335,V112883,First North Shore Savings Bank,Lienholder,Des Moines,IA,,N
-344,V106190,Prairie Orthopedics,Medical Provider,Chicago,IL,60636,N
-347,V109784,Law Offices of Suzanne Jones,Plaintiff Law Firm,Chicago,IL,60601,N
-348,V109528,Vinci & Cantrell LLC,Defense Law Firm,Chicago,IL,60601,N
-359,V113644,Keystone Indemnity Insurance,Other Insurer,Chicago,IL,,N
-363,V111335,Gaertner Law Group,Plaintiff Law Firm,Chicago,IL,60651,N
-364,V111584,Haywood Injury Law,Plaintiff Law Firm,Chicago,IL,60661,N
-367,V108050,Suburban Imaging Center,Medical Provider,Chicago,IL,60607,N
-370,V113087,First Riverside Savings Bank,Lienholder,Milwaukee,WI,,N
-371,V102817,Riverside Collision Repair,Body Shop,Joliet,IL,60432,N
-375,V111648,"Moriarty & Bellamy, P.C.",Plaintiff Law Firm,Chicago,IL,60638,N
-380,V104517,Parkside Towing Service,Towing Company,Oak Park,IL,60302,N
-387,V104003,Perez Towing,Towing Company,Bolingbrook,IL,60440,N
-395,V109893,"Mikita & Moore, P.C.",Plaintiff Law Firm,Chicago,IL,60610,N
-405,V102622,Great Lakes Collision Repair,Body Shop,Joliet,IL,60436,Y
-406,V112556,"Ogle & Wilkinson, P.C.",Plaintiff Law Firm,Deerfield,IL,60015,N
-408,V111092,"Trapani & Sanders, P.C.",Plaintiff Law Firm,Chicago,IL,60654,N
-411,V109298,Midwest Orthopedics,Medical Provider,Joliet,IL,60432,N
-413,V104806,Precision Health Clinic of Batavia,Medical Provider,Batavia,IL,60510,N
-414,V109938,Luna Law Group,Plaintiff Law Firm,Chicago,IL,60601,N
-424,V101739,Illini Collision Repair,Body Shop,Beecher,IL,60401,N
+1,V112796,Law Offices of Timothy Colling,Plaintiff Law Firm,Chicago,IL,60661,N
+5,V101865,Ferrer's Auto Body,Body Shop,Chicago,IL,60630,N
+8,V106385,Lansing Emergency & Trauma Center,Medical Provider,Lansing,IL,60438,N
+9,V110676,Law Offices of Willie Chapman,Plaintiff Law Firm,Skokie,IL,60076,N
+10,V112079,Mallard Injury Law,Plaintiff Law Firm,Chicago,IL,60654,N
+14,V113036,North Shore Federal Credit Union,Lienholder,Des Moines,IA,,N
+15,V104292,Heritage Towing Service,Towing Company,Elgin,IL,60124,N
+17,V109716,"Pesantez, Barks & Wescott LLP",Defense Law Firm,Glen Ellyn,IL,60137,N
+18,V105628,Suburban Orthopedics,Medical Provider,Calumet City,IL,60409,N
+21,V105476,Cicero Physical Therapy Associates,Medical Provider,Cicero,IL,60804,N
+25,V100608,Central Auto Rebuilders,Body Shop,Hoffman Estates,IL,60169,N
+26,V111671,Law Offices of Melody Pacheco,Plaintiff Law Firm,Joliet,IL,60433,N
+29,V110277,Law Offices of Donald Geiger,Plaintiff Law Firm,Chicago,IL,60605,N
+32,V111371,Potter Injury Law,Plaintiff Law Firm,Willowbrook,IL,60527,N
+40,V110971,Blanco Law Group,Plaintiff Law Firm,Chicago,IL,60611,N
+42,V106612,Douglas Chiropractic,Medical Provider,Chicago,IL,60619,N
+49,V108127,Summit Health Clinic of Lake Forest,Medical Provider,Lake Forest,IL,60045,N
+52,V104902,North Shore Health Clinic of South Holland,Medical Provider,South Holland,IL,60473,N
+56,V101940,Delosrios & Sons Collision,Body Shop,Westchester,IL,60154,N
+59,V102032,Allied Auto Rebuilders,Body Shop,Aurora,IL,60506,Y
+60,V108398,Orland Park Emergency & Trauma Center,Medical Provider,Orland Park,IL,60462,N
+62,V107529,Blackhawk Imaging Center,Medical Provider,Wood Dale,IL,60191,N
+66,V107370,Anchor Health Clinic of Saint Charles,Medical Provider,Saint Charles,IL,60174,N
+70,V112046,Flores Injury Law,Plaintiff Law Firm,Chicago,IL,60610,N
+79,V111475,Mayer Injury Law,Plaintiff Law Firm,Chicago,IL,60605,N
+83,V107656,Ramires Chiropractic,Medical Provider,Chicago,IL,60626,N
+84,V102153,Ramirez & Sons Collision,Body Shop,Chicago,IL,60625,N
+87,V103583,Riverside Towing Service,Towing Company,Berkeley,IL,60163,N
+89,V112257,Law Offices of Cathy Conrad,Plaintiff Law Firm,Chicago,IL,60606,N
+91,V101287,Sterling Auto Rebuilders,Body Shop,Chicago,IL,60639,N
+93,V113446,Heritage Bank & Trust,Lienholder,Chicago,IL,,N
+95,V107625,North Shore Orthopedics,Medical Provider,Bellwood,IL,60104,N
+105,V104635,Joliet Emergency & Trauma Center,Medical Provider,Joliet,IL,60433,N
+106,V102782,Felix & Sons Collision,Body Shop,Chicago,IL,60626,N
+109,V106627,Riverside Orthopedics,Medical Provider,Oak Park,IL,60301,N
+110,V112000,Hamilton Injury Law,Plaintiff Law Firm,Chicago,IL,60605,N
+111,V103323,Windy City Rent-A-Car,Rental Company,Chicago,IL,,N
+112,V104944,Blackhawk Regional Medical Center,Medical Provider,Naperville,IL,60564,N
+117,V110217,Wood Injury Law,Plaintiff Law Firm,Chicago,IL,60606,N
+118,V113554,First Liberty Savings Bank,Lienholder,Springfield,IL,,N
+119,V104122,Preciado Towing,Towing Company,Grayslake,IL,60030,N
+121,V111563,Delgiudice Law Group,Plaintiff Law Firm,Elmhurst,IL,60126,N
+124,V112473,"Fulkerson & Patel, P.C.",Plaintiff Law Firm,Cicero,IL,60804,N
+126,V111833,Law Offices of Dennis Braxton,Plaintiff Law Firm,Chicago,IL,60618,N
+128,V110493,Alonzo Injury Law,Plaintiff Law Firm,Chicago,IL,60661,N
+132,V105438,Tri-State Imaging Center,Medical Provider,Chicago,IL,60653,N
+135,V100346,Pioneer Collision Repair,Body Shop,Mundelein,IL,60060,N
+136,V110910,"Smith & Shaffer, P.C.",Plaintiff Law Firm,Chicago,IL,60606,N
+138,V105258,Anchor Health Clinic of Elgin,Medical Provider,Elgin,IL,60120,N
+142,V100694,Summit Collision Repair,Body Shop,Ingleside,IL,60041,N
+147,V102678,Capitol Auto Rebuilders,Body Shop,Romeoville,IL,60446,N
+149,V110030,Law Offices of Jason Sohl,Plaintiff Law Firm,Morton Grove,IL,60053,N
+150,V106504,Dinges Chiropractic,Medical Provider,Lincolnshire,IL,60069,N
+152,V108725,Geneva Memorial Hospital,Medical Provider,Geneva,IL,60134,N
+163,V112751,Moore Injury Law,Plaintiff Law Firm,Chicago,IL,60659,N
+168,V113511,Premier Federal Credit Union,Lienholder,Chicago,IL,,N
+170,V108853,Riverside Regional Medical Center,Medical Provider,Chicago,IL,60659,N
+176,V113956,Cornerstone Mutual Insurance Company,Other Insurer,Springfield,IL,,N
+177,V112227,Law Offices of Jill Coronado,Plaintiff Law Firm,Chicago,IL,60601,N
+184,V100457,Hornsby's Auto Body,Body Shop,Chicago,IL,60656,N
+186,V113091,Midwest Auto Finance,Lienholder,Columbus,OH,,N
+194,V104059,Beacon Towing Service,Towing Company,Waukegan,IL,60085,N
+199,V112015,Chavez Injury Law,Plaintiff Law Firm,Chicago,IL,60610,N
+200,V106161,North Shore Imaging Center,Medical Provider,Glendale Heights,IL,60139,N
+213,V103055,Zamora's Auto Body,Body Shop,Waukegan,IL,60085,N
+216,V107934,Heartland Health Clinic of Chicago,Medical Provider,Chicago,IL,60616,N
+217,V100217,North Shore Collision Repair,Body Shop,Dolton,IL,60419,N
+221,V101646,Compass Auto Rebuilders,Body Shop,Maywood,IL,60153,Y
+224,V103265,Waukegan Windshield Repair,Glass Vendor,Waukegan,IL,60085,Y
+227,V109852,Law Offices of Jacqueline Lewis,Plaintiff Law Firm,Northbrook,IL,60062,N
+231,V105419,Garcia Chiropractic,Medical Provider,Cicero,IL,60804,N
+232,V107916,Lakeshore Orthopedics,Medical Provider,Wheaton,IL,60187,N
+234,V103633,Richard Towing,Towing Company,Northbrook,IL,60062,N
+236,V112141,Law Offices of Molly Williams,Plaintiff Law Firm,Chicago,IL,60610,N
+241,V109096,Huntley Community Medical Group,Medical Provider,Huntley,IL,60142,N
+252,V112128,"Clausen & Roberts, P.C.",Plaintiff Law Firm,Chicago,IL,60605,N
+256,V111913,Law Offices of Karen Blaustein,Plaintiff Law Firm,Schaumburg,IL,60193,N
+258,V107225,Cornerstone Orthopedics,Medical Provider,New Lenox,IL,60451,N
+261,V109573,Freeman Fillinger Attorneys at Law,Defense Law Firm,Chicago,IL,60611,N
+263,V110592,"Boyle & Tyler, P.C.",Plaintiff Law Firm,Chicago,IL,60657,N
+264,V109329,Anchor Appraisal Service,Independent Appraiser,Chicago,IL,60640,N
+265,V111136,Perkins Injury Law,Plaintiff Law Firm,Chicago,IL,60606,N
+267,V102344,Summit Auto Rebuilders,Body Shop,Romeoville,IL,60446,Y
+270,V110343,"Keller & Belanger, P.C.",Plaintiff Law Firm,Chicago,IL,60605,N
+274,V106860,Richton Park Community Medical Group,Medical Provider,Richton Park,IL,60471,N
+275,V113101,Windy City Auto Finance,Lienholder,St. Louis,MO,,N
+283,V104619,Chicago Community Medical Group,Medical Provider,Chicago,IL,60651,N
+284,V108809,Allied Imaging Center,Medical Provider,Chicago,IL,60624,N
+287,V103731,Nickerson Towing,Towing Company,Palos Park,IL,60464,N
+289,V112372,Law Offices of Jason Tedeschi,Plaintiff Law Firm,Woodridge,IL,60517,N
+292,V111580,Yu Injury Law,Plaintiff Law Firm,Chicago Heights,IL,60411,N
+299,V109630,Dillon Mathis Attorneys at Law,Defense Law Firm,Chicago,IL,60611,N
+302,V102875,Evanston Collision Center,Body Shop,Evanston,IL,60201,N
+304,V103099,Knuckles & Sons Collision,Body Shop,Elmwood Park,IL,60707,Y
+306,V106399,Weiser Chiropractic,Medical Provider,Chicago,IL,60659,N
+328,V102571,Great Lakes Collision Repair,Body Shop,Joliet,IL,60436,Y
+330,V102465,Blackhawk Auto Rebuilders,Body Shop,Lockport,IL,60441,N
+336,V106412,Central Health Clinic of Lake Villa,Medical Provider,Lake Villa,IL,60046,N
+338,V114029,Keystone Mutual Insurance Company,Other Insurer,Indianapolis,IN,,N
+344,V109738,Kaur Lopez Attorneys at Law,Defense Law Firm,Chicago,IL,60625,N
