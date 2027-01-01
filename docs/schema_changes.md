@@ -566,7 +566,7 @@ Integer keys kept their names but were renumbered in the order records were crea
 | Table | One row per |
 |---|---|
 | `billing_invoice` | Bill sent to a policyholder |
-| `billing_receipt` | Payment received, bank draft returned unpaid, or refund |
+| `billing_receipt` | Payment received, bank draft or check returned unpaid, or refund |
 | `employee` | Claims employee |
 | `vendor` | Organization paid on claims or collected from |
 | `producer` | Licensed agent at an agency |
@@ -710,3 +710,13 @@ No table or column was added, renamed or removed. Three columns have new values 
 | `insured_vehicle` | `license_plate` | Electric vehicles now carry Illinois `EL` plates (`12345 EL` / `A1234 EL`), non-EV pickups carry Class B truck plates (`1234567B`), and letters `I`/`O` (plus `M`/`U`/`W` in the older passenger series) and all-zero passenger numbers are excluded |
 | `claim_feature` | `diagnosis_code` | Two soft-tissue ICD-10-CM contusion codes (`S80.11XA`/`S80.12XA` lower leg and `S70.01XA`/`S70.02XA` hip) are added for pedestrian/cyclist (`AF_PED`) and impact contusions |
 
+## Added after the realism audit of 9ba45c4
+
+One column is new, on `claim_feature`, after `owner_retained_salvage`. No table or column was renamed or removed. Three
+columns take values where they never did before:
+
+| Table | Column | Change |
+|---|---|---|
+| `claim_feature` | `third_party_total_loss` | New. `Y` on a property damage liability feature when the other driver's car was a total loss, once the company has paid for it; `N` otherwise. `total_loss` still means the insured's own car |
+| `claim_payment` | `payment_type`, `transaction_type` | `Salvage Recovery` and `Tax and Fees` can now be on a `PD` feature (the other driver's car). A query that finds the insured's total losses by these rows should add `coverage_code` in (`COLL`, `COMP`, `UMPD`) |
+| `billing_receipt` | `payment_method` | A `Returned Payment` can now be a `Check`; all were `EFT` |

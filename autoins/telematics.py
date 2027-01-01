@@ -39,6 +39,7 @@ DROPOUT_RATE = 0.16                    # a year, at a middling score; poor score
 BEHAVIOUR_FACTOR = 0.93                # at-fault crash frequency while a car is monitored
 METRIC_NOISE = 0.35
 BASE_RATES = {"hard_brakes": 1.2, "rapid_accels": 0.7}     # an average driver's events per 100 miles
+SCORE_KNEE = 80                        # ASSUMED: above this a score approaches 100 ever more slowly (score)
 CREDIBILITY_MILES = 100                # a score blends a window's event rates with the average over this many miles
 # Trips (ANCHORED level, ASSUMED shape): an average vehicle trip is 10.5 miles, and drivers drive 28.5 miles a day
 # (FHWA, Summary of Travel Trends: 2017 NHTS, table 3b: 2.7 vehicle trips a day per driver). A car driven further a
@@ -177,7 +178,12 @@ def score(mt: dict, days) -> np.ndarray:
                  + 0.10 * np.log(np.maximum(mt["night_pct"], 0.05) / 2.5))
     behaviour = np.where(seen, behaviour + 0.20 * np.nan_to_num(phone), behaviour / 0.80)
     idx = behaviour + 0.20 * np.log(np.maximum(annual, 500) / 10_000)
-    return np.clip(np.round(60 - 30 * idx), 1, 100).astype(int)
+    raw = 60 - 30 * idx
+    # the best drivers' scores thin out toward 100 rather than pile up on it: above SCORE_KNEE each further point is
+    # harder to earn than the last, and 100 is reached where the index alone would give 200 - SCORE_KNEE
+    left = np.maximum(200 - SCORE_KNEE - np.maximum(raw, SCORE_KNEE), 0)
+    raw = np.where(raw > SCORE_KNEE, 100 - left ** 2 / (4 * (100 - SCORE_KNEE)), raw)
+    return np.clip(np.round(raw), 1, 100).astype(int)
 
 
 def earned_discount(s) -> np.ndarray:

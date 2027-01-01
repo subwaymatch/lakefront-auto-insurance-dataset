@@ -67,6 +67,7 @@ SIU_PARTIAL_DENIAL_P = 0.30
 SIU_CLEARED, SIU_PARTIAL = "No Fraud Found", "Partial Denial"
 SIU_UNPAID_ONLY = ["Claim Denied", "Claim Withdrawn", "Referred to Prosecution"]     # only where no feature paid a loss
 SIU_CLOSE_AFTER_CLAIM_DAYS = (0, 10)   # ASSUMED: a file is closed this long after the claim stands closed
+SIU_RELEASE_BUSINESS_DAYS = (1, 7)     # ASSUMED: business days from clearing a file until a payment it held is issued
 SIU_MAX_DAYS = 180                     # ASSUMED: no investigation runs longer; one that has found nothing by then is cleared
 SIU_MAX_HANDOVERS = 4                  # the most times an open file changes hands (draws kept for each referral)
 
@@ -484,17 +485,18 @@ def siu_files(cfg: C.Config, cal, emp: pd.DataFrame, claims: pd.DataFrame, f: pd
 
     claims: the reported claims in claim_id order (siu_day, peril, day, report_day); f: their features (claim_id,
     cvg, open_day, close_day: the first close, reopen_day and final_close_day (NO_DAY or later when there is none),
-    paid_day: the first day it paid a loss, NO_DAY... or later when it has not); claim_open, claim_close: kept for
+    paid_day: the first day it paid a loss, NO_DAY... or later when it has not; held_day: its first loss payment's day
+    from the referral on, whether or not it has gone out yet: paid_day when absent); claim_open, claim_close: kept for
     the callers (the files read the features' own dates).
 
     Reason: one of the signals present on the claim at the referral (SIU_SIGNALS), or none of them (SIU_OTHER).
-    When the file closes, each decided on what has happened by then (nothing after the valuation date is known): the
-    first of
+    When the file closes, each decided on what has happened by then (nothing after the valuation date is known, but for
+    the day a payment already waiting on the file is to go out): the first of
     - the claim standing closed, paid or not: the file closes a few days later (SIU_CLOSE_AFTER_CLAIM_DAYS), if the
       claim still stands closed then;
     - the end of the investigation (SIU_DAYS), if a loss has been paid by then;
-    - otherwise, the day of the claim's first loss payment: the payment was held while the claim was investigated,
-      and is made the day the file is cleared (never before it);
+    - otherwise, SIU_RELEASE_BUSINESS_DAYS before the claim's first loss payment: the payment was held while the claim
+      was investigated, and is issued once the file has been cleared;
     - SIU_MAX_DAYS after the referral, the longest an investigation runs: one that has found nothing by then is
       cleared, while the claim goes on being adjusted.
     Always on a business day after the referral, and only by the valuation date (otherwise the file is open and has
@@ -518,6 +520,8 @@ def siu_files(cfg: C.Config, cal, emp: pd.DataFrame, claims: pd.DataFrame, f: pd
     u_reason, u_outcome, u_partial, u_who, u_day = U[:, 0], U[:, 1], U[:, 2], U[:, 3], U[:, 4]
     z = np.sqrt(-2 * np.log(1 - U[:, 5])) * np.cos(2 * np.pi * U[:, 6])           # a standard normal draw
     length = SIU_DAYS["min"] + np.floor(SIU_DAYS["median"] * np.exp(SIU_DAYS["sigma"] * z)).astype(np.int64)
+    lo, hi = SIU_RELEASE_BUSINESS_DAYS
+    release = lo + np.floor(stream(cfg.seed, "special investigations: release").random(n) * (hi - lo + 1)).astype(np.int64)
     lo, hi = SIU_CLOSE_AFTER_CLAIM_DAYS
     after = lo + np.floor(U[:, 7] * (hi - lo + 1)).astype(np.int64)
 
@@ -546,7 +550,9 @@ def siu_files(cfg: C.Config, cal, emp: pd.DataFrame, claims: pd.DataFrame, f: pd
     never = np.iinfo(np.int64).max // 4
     seen = lambda col: np.where((np.asarray(col) > NO_DAY) & (np.asarray(col) <= V), np.asarray(col), never).astype(np.int64)
     od, c1, ro, c2, pd_ = (seen(f[c].to_numpy()) for c in ("open_day", "close_day", "reopen_day", "final_close_day", "paid_day"))
-    post_pd = seen(f["post_siu_paid_day"].to_numpy()) if "post_siu_paid_day" in f else np.where(pd_ >= claims.siu_day.to_numpy()[ci], pd_, never)
+    # (a payment held has its day before it goes out, after the valuation date or not: claims.develop's held_day)
+    due = f["held_day" if "held_day" in f else "paid_day"].to_numpy().astype(np.int64)
+    due = np.where((due > NO_DAY) & (due >= claims.siu_day.to_numpy()[ci]), due, never)
     order = np.argsort(ci, kind="stable")
     bounds = np.searchsorted(ci[order], np.r_[at, at + 1].reshape(2, -1))
 
@@ -564,21 +570,21 @@ def siu_files(cfg: C.Config, cal, emp: pd.DataFrame, claims: pd.DataFrame, f: pd
         return bool(opened.any() and shut[opened].all())
 
     # ---- when the file closes: never after a post-referral loss payment (indemnity is held while SIU investigates
-    # and released only on or after the day the file is cleared).
+    # and goes out a few business days after the file is cleared: -1 is a business day itself, -2 the one before it).
     inv_end = cal.spread_business(r + length, u_day)
     longest = cal.spread_business(r + SIU_MAX_DAYS, u_day)
     plan = np.full(n, never, dtype=np.int64)
     for i in range(n):
         rows = order[bounds[0, i]:bounds[1, i]]
-        first_post = int(post_pd[rows].min()) if len(rows) else never
+        first_post = int(due[rows].min()) if len(rows) else never
         first_any = int(pd_[rows].min()) if len(rows) else never
         if first_any < r[i]:
             e2 = min(int(inv_end[i]), int(longest[i]))
             if first_post < never:
-                clear_cap = max(int(cal.prev_business(first_post)), int(cal.next_business(r[i] + 1)))
+                clear_cap = max(int(cal._offset(first_post, -release[i] - 1)), int(cal.next_business(r[i] + 1)))
                 e2 = min(e2, clear_cap)
         elif first_post < never:
-            clear_cap = max(int(cal.prev_business(first_post)), int(cal.next_business(r[i] + 1)))
+            clear_cap = max(int(cal._offset(first_post, -release[i] - 1)), int(cal.next_business(r[i] + 1)))
             e2 = min(clear_cap, int(longest[i]))
         else:
             e2 = int(longest[i])

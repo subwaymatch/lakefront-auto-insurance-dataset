@@ -400,7 +400,7 @@ class AuditValidator(unittest.TestCase):
         # Mid-SIU payment + zero Fire/Early SIU
         t = self.tables("siu_referral", "claim_payment")
         siu = t["siu_referral"]
-        siu["closed_date"] = np.nan
+        siu["closed_date"] = pd.Series(np.nan, index=siu.index, dtype=siu["closed_date"].dtype)   # (still a text column)
         # Drop SIU rows for FIRE claims so FIRE rate = 0
         fire_cids = set(self.t["claim"].loc[self.t["claim"]["cause_of_loss"] == "FIRE", "claim_id"])
         t["siu_referral"] = siu[~siu["claim_id"].isin(fire_cids)]
@@ -421,6 +421,27 @@ class AuditValidator(unittest.TestCase):
         if (f["claim_id"].isin(ped_cids) & (f["coverage_code"] == "BI")).any():
             checks += ["pedestrian/cyclist (AF_PED) BI claims carry zero", "pedestrian/cyclist (AF_PED) BI injuries are predominantly"]
         self.fails(t, *checks)
+
+    def test_counsel_is_matched_to_the_first_close_of_a_medical_file(self) -> None:
+        """One person's medical payments and uninsured motorist files: counsel retained by the day the medical file first
+        closed is on both; counsel retained later is not, even when the medical file reopens for one more bill."""
+        label = "where the same listed driver has both MED and represented UM"
+        for days, reopened, broken in ((-1, False, True), (-1, True, True), (5, False, False), (5, True, False)):
+            t = self.tables("claim_feature", "claim_status_history")
+            f, h = t["claim_feature"], t["claim_status_history"]
+            med = f[(f["coverage_code"] == "MED") & f["injured_driver_id"].notna() & (f["feature_status"] == "Closed")
+                    & f["reopen_date"].isna()].iloc[0]
+            um = f.index[f["coverage_code"] == "UM"][0]
+            first = pd.Timestamp(med["close_date"])
+            f.loc[um, ["claim_id", "injured_driver_id"]] = [med["claim_id"], med["injured_driver_id"]]
+            f.loc[um, "attorney_date"] = f"{first + pd.Timedelta(days=days):%Y-%m-%d}"
+            f.loc[med.name, "attorney_date"] = None
+            if reopened:
+                again = h[(h["claim_feature_id"] == med["claim_feature_id"]) & (h["status"] == "Closed")].copy()
+                again["status_date"] = f.loc[med.name, "close_date"] = f"{first + pd.Timedelta(days=60):%Y-%m-%d}"
+                t["claim_status_history"] = pd.concat([h, again], ignore_index=True)
+            with self.subTest(days=days, reopened=reopened):
+                self.assertEqual(any(line.startswith(label) for line in self.run_checks(t)), broken)
 
     def test_negative_controls_tax_billing_plates_and_population(self) -> None:
         # Tax and Fees mismatch

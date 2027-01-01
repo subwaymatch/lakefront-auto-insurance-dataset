@@ -14,7 +14,8 @@ billing system sends and the cash it receives:
   paid-in-full plan) an additional premium is billed on its own and a return premium is refunded.
 * Customers pay by automatic bank draft (the EFT plan), card, online bank payment, cheque or through their
   agent. Most pay on time. Some pay late, more often the less settled households (the hidden stability of
-  population.py), and pay a late fee; a few bank drafts are returned unpaid and collected again with a fee.
+  population.py), and pay a late fee; a few bank drafts, and fewer cheques, are returned unpaid and collected again
+  with a fee.
 * A household cancelled for non-payment that is reinstated (config.REINSTATEMENT) pays, on the day of the
   reinstatement, the instalment it missed and every bill that fell due since, with a late fee and a reinstatement
   fee; no bill is issued and no notice sent while the policy stands cancelled.
@@ -55,6 +56,7 @@ REINSTATEMENT_FEE = int(round(C.REINSTATEMENT["fee"] * 100))   # cents, on the m
 LATE_FEE_AFTER_DAYS = 5
 LATE_P = dict(base=0.13, stability=-0.60, low=0.02, high=0.60)          # a billed instalment paid after its due date
 RETURNED_P = dict(base=0.012, stability=-0.70, low=0.002, high=0.08)    # a bank draft returned unpaid
+RETURNED_CHECK_P = dict(base=0.006, stability=-0.70, low=0.001, high=0.04)      # ASSUMED: a check, paid on time, returned
 MAX_DAYS_LATE = 16                         # a customer who is going to pay does so before cover would end
 LATE_MEAN_DAYS = 5.0                       # ASSUMED: a late payment's days late beyond the first, exponential (mean)
 METHODS = ["Credit Card", "Online Bank Payment", "Check", "Agency"]
@@ -306,6 +308,10 @@ def build(cfg: C.Config, cal, pol: pd.DataFrame, terms: pd.DataFrame, tx: pd.Dat
     eft = method == "EFT"
     paid = np.where(eft, cal.next_business(idue), np.where(np.isin(method, BANKED), cal.next_business(paid), paid))
     returned = eft & (key("returned", *bill_id) < np.clip(rp["base"] * np.exp(rp["stability"] * stab[it]), rp["low"], rp["high"]))
+    # now and then a check comes back too (one paid on time: the household writes another within the grace period)
+    rc = RETURNED_CHECK_P
+    returned |= (method == "Check") & ~late & (key("returned", *bill_id)
+                                               < np.clip(rc["base"] * np.exp(rc["stability"] * stab[it]), rc["low"], rc["high"]))
     bounce = cal._offset(paid, 2 + np.floor(3 * key("bounce", *bill_id)).astype(np.int64))      # the bank returns the draft
     redraft = cal.next_business(bounce + 3 + np.floor(5 * key("redraft", *bill_id)).astype(np.int64))
     fee2 = np.where(returned, RETURNED_PAYMENT_FEE, np.where(late & (paid - idue > LATE_FEE_AFTER_DAYS), LATE_FEE, 0))
@@ -423,10 +429,11 @@ def build(cfg: C.Config, cal, pol: pd.DataFrame, terms: pd.DataFrame, tx: pd.Dat
     yy = (cal.date(inv.issue.to_numpy()).astype("M8[Y]").astype(int) + 1970) % 100
     inv["number"] = [f"INV-{y:02d}-{x:09d}" for y, x in zip(yy, number)]
     ok, rt = inv[inv.status == "Paid"], inv[inv.try_day != NO_DAY]
+    rt_method = np.where(rt.draft.astype(bool), "EFT", "Check")                    # (only these two come back)
     rec = pd.concat([
         pd.DataFrame(dict(term=ok.term, invoice=ok.invoice, day=ok.paid_day, kind="Payment", method=ok.method, cents=ok.total)),
-        pd.DataFrame(dict(term=rt.term, invoice=rt.invoice, day=rt.try_day, kind="Payment", method="EFT", cents=rt.prem + rt.fee)),
-        pd.DataFrame(dict(term=rt.term, invoice=rt.invoice, day=rt.bounce_day, kind="Returned Payment", method="EFT", cents=-(rt.prem + rt.fee))),
+        pd.DataFrame(dict(term=rt.term, invoice=rt.invoice, day=rt.try_day, kind="Payment", method=rt_method, cents=rt.prem + rt.fee)),
+        pd.DataFrame(dict(term=rt.term, invoice=rt.invoice, day=rt.bounce_day, kind="Returned Payment", method=rt_method, cents=-(rt.prem + rt.fee))),
         pd.DataFrame(dict(term=ref.term, invoice=-1, day=ref.day, kind="Refund", method=refund_method[ref.term.to_numpy()], cents=-ref.cents))], ignore_index=True)
     rec = rec[rec.day <= V].sort_values(["day", "term", "invoice", "kind"], kind="stable").reset_index(drop=True)
     rec["receipt"] = np.arange(len(rec))

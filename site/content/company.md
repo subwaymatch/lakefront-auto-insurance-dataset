@@ -87,13 +87,13 @@ The rating plan multiplies a base rate by factors for the driver, the car, where
 
 ### Paying for it
 
-Customers pay in full or by monthly installments, either by automatic bank draft (EFT) or by bill. Installments after the first carry a $2 fee by draft or $5 by bill; a payment more than five days late costs $10, and a returned draft $25. A new policy’s first bill is due on the day it starts; a renewal’s goes out on the renewal date and is due ten days later. An unpaid installment leads to a past-due notice, then a notice of cancellation, and cover ends three to four weeks after the missed due date. See `billing_invoice` and `billing_receipt`.
+Customers pay in full or by monthly installments, either by automatic bank draft (EFT) or by bill. Installments after the first carry a $2 fee by draft or $5 by bill; a payment more than five days late costs $10, and a returned draft or check $25. A new policy’s first bill is due on the day it starts; a renewal’s goes out on the renewal date and is due ten days later. An unpaid installment leads to a past-due notice, then a notice of cancellation, and cover ends three to four weeks after the missed due date. See `billing_invoice` and `billing_receipt`.
 
 ## Lakefront DriveCheck
 
 DriveCheck is Lakefront’s usage-based (telematics) program, of the kind most US insurers now run. It is offered when a policy is written and at every renewal. Members install a phone app, a plug-in device or a windshield beacon, and each car is scored from 1 to 100 on its miles, trips, hard braking, rapid acceleration, speeding, phone handling and late-night driving. Joining earns 5% off; at each renewal the score earns a discount from none (45 or below) to 30% (95 and above). A score never raises the premium.
 
-About a fifth of new customers joined in 2022, rising to 30% by 2025, and enrolled cars grew from 14% of car-years in 2022 to 26% in 2026. See `telematics_enrollment` and `telematics_score`.
+About a fifth of new customers joined in 2022, rising to 30% by 2025, and enrolled cars grew from 13% of car-years in 2022 to a quarter in 2026. See `telematics_enrollment` and `telematics_score`.
 
 ## How it handles claims
 
@@ -128,10 +128,10 @@ Each increase made Lakefront dearer than its competitors until they caught up, s
 
 | Year end | 2022 | 2023 | 2024 | 2025 | 2026 |
 |---|---:|---:|---:|---:|---:|
-| Policies in force | 20,708 | 19,541 | 20,130 | 21,518 | 22,802 |
-| Loss ratio, by accident year | 80.2% | 78.5% | 66.6% | 63.8% | 69.6% |
+| Policies in force | 20,904 | 19,686 | 20,230 | 21,616 | 22,915 |
+| Loss ratio, by accident year | 79.6% | 78.7% | 67.5% | 61.0% | 67.4% |
 
-The loss ratio is losses incurred on that year’s accidents, without adjustment expenses, as a share of earned premium, valued at the end of 2026; the 2026 figure is still immature. Over the same years the US industry ran 80.2%, 75.4%, 66.1% and 61.5% (2022 to 2025). Ten catastrophes, all real storms from NOAA’s Storm Events Database (hailstorms, two derechos and flash floods, from 2023 on), add between 0.9 and 6.3 points a year from 2023 (`catastrophe`); the storms are real, the claims on them simulated.
+The loss ratio is losses incurred on that year’s accidents, without adjustment expenses, as a share of earned premium, valued at the end of 2026; the 2026 figure is still immature. Over the same years the US industry ran 80.2%, 75.4%, 66.1% and 61.5% (2022 to 2025). Ten catastrophes, all real storms from NOAA’s Storm Events Database (hailstorms, two derechos and flash floods, from 2023 on), add between 0.8 and 5.3 points a year from 2023 (`catastrophe`); the storms are real, the claims on them simulated.
 
 ## What the books leave out
 

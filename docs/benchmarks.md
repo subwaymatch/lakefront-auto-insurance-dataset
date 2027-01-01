@@ -34,7 +34,7 @@ area, so even a checked figure only says the data is in a plausible range.
 | Crashes on Thursdays and Fridays against Sundays and Mondays | City of Chicago Traffic Crashes (about 1.16) | Chicago | Crash claims by weekday | 1.05 to 1.28 | Tuned (loss days are drawn from the real crash days) |
 | Quotes in February to April against October to December; conversion after a rate increase; company share of non-renewals; renewal of exclusive-agent customers above direct; agency spread of expected loss ratio; whole-dollar injury settlements; first month's exposure | none | - | See validate.py | See section 2 | Assumed |
 | Claims closed without payment | Wall Street Journal analysis of insurer filings with the NAIC, 2025 | US | Share of closed claims: about 45% of liability and medical, just under 25% of collision and comprehensive | none | Tuned, then diagnostic (section 3) |
-| Total-loss share; value and age of total losses | CCC Intelligent Solutions, Crash Course 2025 and 2026 | US | Paid first-party COLL+COMP (excl. glass) vs CCC all appraisals (22.1% in 2024, 22.8% in 2025; 45.3% on age 13+; 72% of TLs on age 7+; avg ACV $13,400–$13,700) | 2024–25 paid COLL+COMP (excl. glass) 19%–28%; age 13+ 34%–52%; monotonic rise by age band | Tuned (`REPAIR_AGE_*`, `REPAIR_VALUE_*`, `TOTAL_LOSS_THRESHOLD_*`) |
+| Total-loss share; value and age of total losses | CCC Intelligent Solutions, Crash Course 2025 and 2026 | US | Paid first-party COLL+COMP (excl. glass) vs CCC all appraisals (22.1% in 2024, 22.8% in 2025; 45.3% on age 13+; 72% of TLs on age 7+; avg ACV $13,400–$13,700) | 2024–25 paid COLL+COMP (excl. glass) 19%–28%; age 13+ 34%–52%; monotonic rise by age band; other drivers' cars paid for on property damage claims 18%–27% | Tuned (`REPAIR_AGE_*`, `REPAIR_VALUE_*`, `TOTAL_LOSS_THRESHOLD_*`; `THIRD_PARTY_TOTAL_LOSS`) |
 | Average age of cars | S&P Global Mobility: 12.6 years (2024), 12.8 (2025) | US light vehicles in operation | Registered vehicles, not insured ones | none | Held out (section 3); the fleet is tuned to Chicago crash records instead |
 | Vehicle ages in force | City of Chicago Traffic Crashes - Vehicles, 2021-2025 | Chicago | Personal vehicles in crashes: mean age 8.9 to 9.8 years, 41% to 48% ten or more years old | none | Tuned (`FLEET_AGE`) |
 | Roadside calls in the cold | AAA Mid-Atlantic (about 3,200 calls on a frigid Monday against 1,325, 55% for batteries against about 25%); AAA Michigan (+157% in a deep freeze); AAA Northeast, Connecticut (+50% in a cold week, 37% batteries) | US Mid-Atlantic, Michigan, Connecticut | Calls a day relative to a mild day; battery share of dispatched calls | December to February at least 1.15 times June to August a day; jump-starts at least 35% of calls on days with a low of 10F or less, at most 25% on days of 40F or more | Anchored (`ROADSIDE_COLD`: 2.4 times the calls, 55% batteries, at -10F) |
@@ -90,85 +90,87 @@ area, so even a checked figure only says the data is in a plausible range.
 | share of quotes declined by underwriting | 4.5% | 4.4% to 4.7% | 2.5% to 6.0% | 5 of 5 |
 | licensed before 17 | 31.6% | 31.5% to 31.8% | 22.0% to 45.0% | 5 of 5 |
 | licensed at 21 or later | 19.7% | 19.5% to 19.9% | 8.0% to 30.0% | 5 of 5 |
-| mean true annual mileage | 9,828 | 9,771 to 9,866 | 9,000 to 11,500 | 5 of 5 |
-| non-payment cancellations of renewals switched from paid in full to a monthly plan, against that plan's rate on terms already on it (those who paid in full are steadier payers, so below 1) | 0.42 | 0.21 to 0.52 | 0.10 to 2.00 | 5 of 5 |
-| conversion of quotes offered to prospects with no prior insurance and a low score, against the rest's (underwriting declines do not empty its quotes not taken) | 0.92 | 0.88 to 0.96 | 0.40 to 1.40 | 5 of 5 |
-| lae_ratio_2022 | 11.6% | 11.4% to 11.8% | 8.0% to 16.0% | 5 of 5 |
-| lae_ratio_2023 | 11.2% | 10.6% to 11.6% | 8.0% to 16.0% | 5 of 5 |
-| lae_ratio_2024 | 10.3% | 10.0% to 10.7% | 8.0% to 16.0% | 5 of 5 |
-| lae_ratio_2025 | 9.7% | 9.0% to 10.5% | 8.0% to 16.0% | 5 of 5 |
-| lae_ratio_2026 | 9.4% | 9.1% to 9.9% | 8.0% to 16.0% | 5 of 5 |
-| share of the cars bought while insured here during the extract that were bought new | 26.6% | 26.3% to 27.0% | 20.0% to 35.0% | 5 of 5 |
-| lowest share of the two latest full model years | 5.5% | 5.3% to 5.6% | 4.0% to 7.0% | 5 of 5 |
-| highest share of car-years in a year of one of its two latest full model years | 5.9% | 5.9% to 6.0% | 4.0% to 7.0% | 5 of 5 |
-| lowest mean age of the cars in force | 9.29 | 9.26 to 9.32 | 8.90 to 9.80 | 5 of 5 |
-| highest mean age of the cars in force in a year (year less model year) | 9.46 | 9.44 to 9.48 | 8.90 to 9.80 | 5 of 5 |
-| lowest share of car-years ten or more model years old in a year | 43.5% | 43.2% to 43.7% | 41.0% to 48.0% | 5 of 5 |
+| mean true annual mileage | 9,827 | 9,763 to 9,863 | 9,000 to 11,500 | 5 of 5 |
+| non-payment cancellations of renewals switched from paid in full to a monthly plan, against that plan's rate on terms already on it (those who paid in full are steadier payers, so below 1) | 0.39 | 0.24 to 0.57 | 0.10 to 2.00 | 5 of 5 |
+| conversion of quotes offered to prospects with no prior insurance and a low score, against the rest's (underwriting declines do not empty its quotes not taken) | 0.94 | 0.88 to 0.99 | 0.40 to 1.40 | 5 of 5 |
+| lae_ratio_2022 | 11.2% | 10.8% to 11.4% | 8.0% to 16.0% | 5 of 5 |
+| lae_ratio_2023 | 10.8% | 10.4% to 11.3% | 8.0% to 16.0% | 5 of 5 |
+| lae_ratio_2024 | 9.8% | 9.5% to 10.4% | 8.0% to 16.0% | 5 of 5 |
+| lae_ratio_2025 | 9.3% | 9.0% to 9.7% | 8.0% to 16.0% | 5 of 5 |
+| lae_ratio_2026 | 8.9% | 8.6% to 9.5% | 8.0% to 16.0% | 5 of 5 |
+| share of the cars bought while insured here during the extract that were bought new | 26.5% | 26.3% to 26.9% | 20.0% to 35.0% | 5 of 5 |
+| lowest share of the two latest full model years | 5.6% | 5.4% to 5.7% | 4.0% to 7.0% | 5 of 5 |
+| highest share of car-years in a year of one of its two latest full model years | 5.9% | 5.8% to 6.0% | 4.0% to 7.0% | 5 of 5 |
+| lowest mean age of the cars in force | 9.30 | 9.26 to 9.32 | 8.90 to 9.80 | 5 of 5 |
+| highest mean age of the cars in force in a year (year less model year) | 9.48 | 9.45 to 9.49 | 8.90 to 9.80 | 5 of 5 |
+| lowest share of car-years ten or more model years old in a year | 43.5% | 43.4% to 43.6% | 41.0% to 48.0% | 5 of 5 |
 | highest share of car-years ten or more model years old in a year | 44.5% | 44.4% to 44.6% | 41.0% to 48.0% | 5 of 5 |
-| change in the share of car-years on a lease | -0.06 | -0.19 to 0.04 | -0.50 to 0.30 | 5 of 5 |
-| share of the cars replacing a leased car bought new | 84.1% | 83.6% to 85.1% | 80.0% to 100.0% | 5 of 5 |
-| share of the cars replacing a leased car that were leased | 45.9% | 45.0% to 47.3% | 40.0% to 70.0% | 5 of 5 |
-| correlation of log trip length with log annual miles | 0.85 | 0.85 to 0.86 | 0.40 to 1.00 | 5 of 5 |
-| 99th percentile of trips a day in a scored period | 5.09 | 5.02 to 5.12 | 2.00 to 8.00 | 5 of 5 |
+| change in the share of car-years on a lease | -0.03 | -0.17 to 0.15 | -0.50 to 0.30 | 5 of 5 |
+| share of the cars replacing a leased car bought new | 84.3% | 83.4% to 85.3% | 80.0% to 100.0% | 5 of 5 |
+| share of the cars replacing a leased car that were leased | 46.0% | 45.4% to 46.4% | 40.0% to 70.0% | 5 of 5 |
+| correlation of log trip length with log annual miles | 0.86 | 0.85 to 0.86 | 0.40 to 1.00 | 5 of 5 |
+| 99th percentile of trips a day in a scored period | 5.06 | 5.01 to 5.11 | 2.00 to 8.00 | 5 of 5 |
 | share of new policies' cars bought new | 3.4% | 3.3% to 3.5% | 1.0% to 8.0% | 5 of 5 |
-| ev_in_force_2025 | 1.7% | 1.6% to 1.8% | 1.0% to 2.6% | 5 of 5 |
-| ev_model_year_2026 | 5.8% | 5.4% to 6.1% | 2.0% to 8.0% | 5 of 5 |
-| reinstated share of non-payment cancellations | 21.4% | 21.0% to 21.9% | 12.0% to 35.0% | 5 of 5 |
-| coverage changes per 100 policy-years | 4.15 | 4.08 to 4.21 | 3.00 to 6.50 | 5 of 5 |
+| ev_in_force_2025 | 1.6% | 1.6% to 1.8% | 1.0% to 2.6% | 5 of 5 |
+| ev_model_year_2026 | 5.5% | 5.1% to 5.9% | 2.0% to 8.0% | 5 of 5 |
+| reinstated share of non-payment cancellations | 22.2% | 21.7% to 22.7% | 12.0% to 35.0% | 5 of 5 |
+| coverage changes per 100 policy-years | 4.12 | 4.07 to 4.16 | 3.00 to 6.50 | 5 of 5 |
 | median age at retirement | 64.00 | 64.00 to 64.00 | 58.00 to 69.00 | 5 of 5 |
-| payment plan changes at renewal | 2.4% | 2.3% to 2.4% | 1.0% to 4.5% | 5 of 5 |
+| payment plan changes at renewal | 2.4% | 2.3% to 2.5% | 1.0% to 4.5% | 5 of 5 |
 | company changes at renewal | 3.0% | 2.9% to 3.1% | 1.0% to 5.0% | 5 of 5 |
-| score reordered at renewal | 28.2% | 28.1% to 28.4% | 15.0% to 45.0% | 5 of 5 |
-| roadside assistance claims a year per 100 cars with towing and labor cover (assumed: about 8) | 7.89 | 7.78 to 8.02 | 6.50 to 9.50 | 5 of 5 |
-| share of car-years without collision that carry uninsured motorist property damage (assumed: 35%) | 34.4% | 33.6% to 35.2% | 25.0% to 45.0% | 5 of 5 |
+| score reordered at renewal | 28.2% | 28.0% to 28.4% | 15.0% to 45.0% | 5 of 5 |
+| roadside assistance claims a year per 100 cars with towing and labor cover (assumed: about 8) | 7.88 | 7.83 to 7.94 | 6.50 to 9.50 | 5 of 5 |
+| share of car-years without collision that carry uninsured motorist property damage (assumed: 35%) | 34.7% | 33.8% to 35.5% | 25.0% to 45.0% | 5 of 5 |
 | share of policies that list an excluded driver (assumed: 2%) | 2.0% | 2.0% to 2.1% | 1.2% to 3.0% | 5 of 5 |
 | share of policies mailed to another ZIP code than the garaging one | 2.9% | 2.8% to 3.0% | 1.5% to 4.5% | 5 of 5 |
-| odometer miles per year of age | 8,081 | 8,069 to 8,099 | 6,000 to 11,000 | 5 of 5 |
-| daily new-quote volume in the final 15 days vs the preceding 15 days (no extract-cutoff cliff) | 1.07 | 0.98 to 1.15 | 0.70 to 1.35 | 5 of 5 |
-| 2024-2025 paid COLL/COMP (excl. glass) total-loss rate (CCC 2025 benchmark ~23% all appraisals) | 24.6% | 23.8% to 25.5% | 19.0% to 28.0% | 5 of 5 |
-| 2024-2025 paid COLL/COMP (excl. glass) total-loss rate on vehicles aged 13+ (CCC 2025: 45.3%) | 43.3% | 41.9% to 45.1% | 34.0% to 52.0% | 5 of 5 |
-| BI frequency per 100 car-years (tuning band) | 0.78 | 0.73 to 0.81 | 0.70 to 1.15 | 5 of 5 |
-| BI average paid loss (tuning band) | 25,744 | 24,914 to 26,630 | 20,000 to 30,000 | 5 of 5 |
-| PD frequency per 100 car-years (tuning band) | 2.90 | 2.83 to 2.95 | 2.40 to 3.40 | 5 of 5 |
-| PD average paid loss (tuning band) | 6,628 | 6,468 to 6,782 | 5,800 to 7,400 | 5 of 5 |
-| COLL frequency per 100 car-years (tuning band) | 5.36 | 5.24 to 5.51 | 4.00 to 6.20 | 5 of 5 |
-| COLL average paid loss (tuning band) | 7,045 | 6,872 to 7,137 | 5,400 to 7,400 | 5 of 5 |
-| COMP frequency per 100 car-years (tuning band) | 6.16 | 6.03 to 6.22 | 4.60 to 6.80 | 5 of 5 |
-| COMP average paid loss (tuning band) | 2,994 | 2,941 to 3,063 | 2,200 to 3,400 | 5 of 5 |
-| non-catastrophe incurred vs answer-key expected (all coverages) | 0.98 | 0.97 to 0.98 | 0.93 to 1.07 | 5 of 5 |
-| BI frequency relative to national, like for like | 1.11 | 1.04 to 1.17 | 0.85 to 1.45 | 5 of 5 |
-| BI severity relative to national, like for like | 0.97 | 0.92 to 0.99 | 0.85 to 1.15 | 5 of 5 |
-| PD frequency relative to national, like for like | 1.18 | 1.15 to 1.21 | 0.85 to 1.45 | 5 of 5 |
-| PD severity relative to national, like for like | 1.01 | 0.98 to 1.02 | 0.85 to 1.15 | 5 of 5 |
-| COLL frequency relative to national, like for like | 1.31 | 1.27 to 1.38 | 0.85 to 1.45 | 5 of 5 |
-| COLL severity relative to national, like for like | 0.98 | 0.95 to 1.01 | 0.85 to 1.15 | 5 of 5 |
-| COMP frequency relative to national, like for like | 1.25 | 1.18 to 1.29 | 0.85 to 1.45 | 5 of 5 |
-| COMP severity relative to national, like for like | 1.06 | 1.02 to 1.09 | 0.85 to 1.15 | 5 of 5 |
-| liability premium per insured car-year relative to Illinois, 2022-2024 | 1.11 | 1.09 to 1.14 | 0.90 to 1.30 | 5 of 5 |
-| collision premium per insured car-year relative to Illinois, 2022-2024 | 0.94 | 0.90 to 0.96 | 0.80 to 1.20 | 5 of 5 |
-| comprehensive premium per insured car-year relative to Illinois, 2022-2024 | 0.97 | 0.95 to 0.99 | 0.75 to 1.20 | 5 of 5 |
-| 2022 loss ratio excluding catastrophes relative to its expected | 1.00 | 0.97 to 1.02 | 0.85 to 1.15 | 5 of 5 |
-| 2023 loss ratio excluding catastrophes relative to its expected | 0.97 | 0.95 to 1.01 | 0.85 to 1.15 | 5 of 5 |
-| 2024 loss ratio excluding catastrophes relative to its expected | 1.02 | 0.98 to 1.09 | 0.85 to 1.15 | 5 of 5 |
-| 2025 loss ratio excluding catastrophes relative to its expected | 0.98 | 0.94 to 1.03 | 0.85 to 1.15 | 5 of 5 |
-| 2022 expected loss ratio (answer key) plus catastrophes vs industry | 80.5% | 80.3% to 80.9% | 74.0% to 85.0% | 5 of 5 |
-| 2023 expected loss ratio (answer key) plus catastrophes vs industry | 77.5% | 77.0% to 77.9% | 68.0% to 80.0% | 5 of 5 |
-| 2024 expected loss ratio (answer key) plus catastrophes vs industry | 67.1% | 66.8% to 67.4% | 59.0% to 70.0% | 5 of 5 |
-| 2025 expected loss ratio (answer key) plus catastrophes vs industry | 63.8% | 63.4% to 64.3% | 55.0% to 67.0% | 5 of 5 |
-| overall loss ratio | 69.2% | 68.6% to 70.2% | 62.0% to 76.0% | 5 of 5 |
-| first month's exposure relative to the first year's average | 0.97 | 0.97 to 0.97 | 0.85 to 1.15 | 5 of 5 |
+| odometer miles per year of age | 8,086 | 8,066 to 8,114 | 6,000 to 11,000 | 5 of 5 |
+| daily new-quote volume in the final 15 days vs the preceding 15 days (no extract-cutoff cliff) | 1.07 | 0.98 to 1.11 | 0.70 to 1.35 | 5 of 5 |
+| 2024-2025 paid COLL/COMP (excl. glass) total-loss rate (CCC 2025 benchmark ~23% all appraisals) | 24.5% | 23.2% to 25.0% | 19.0% to 28.0% | 5 of 5 |
+| 2024-2025 paid COLL/COMP (excl. glass) total-loss rate on vehicles aged 13+ (CCC 2025: 45.3%) | 42.8% | 41.6% to 43.6% | 34.0% to 52.0% | 5 of 5 |
+| third-party total-loss share | 22.6% | 21.8% to 23.6% | 18.0% to 27.0% | 5 of 5 |
+| returned check share | 0.6% | 0.6% to 0.7% | 0.2% to 1.5% | 5 of 5 |
+| BI frequency per 100 car-years (tuning band) | 0.80 | 0.78 to 0.82 | 0.70 to 1.15 | 5 of 5 |
+| BI average paid loss (tuning band) | 26,476 | 25,805 to 27,642 | 20,000 to 30,000 | 5 of 5 |
+| PD frequency per 100 car-years (tuning band) | 2.92 | 2.85 to 2.98 | 2.40 to 3.40 | 5 of 5 |
+| PD average paid loss (tuning band) | 6,803 | 6,684 to 6,949 | 5,800 to 7,400 | 5 of 5 |
+| COLL frequency per 100 car-years (tuning band) | 5.39 | 5.29 to 5.45 | 4.00 to 6.20 | 5 of 5 |
+| COLL average paid loss (tuning band) | 7,078 | 7,002 to 7,165 | 5,400 to 7,400 | 5 of 5 |
+| COMP frequency per 100 car-years (tuning band) | 6.16 | 6.06 to 6.22 | 4.60 to 6.80 | 5 of 5 |
+| COMP average paid loss (tuning band) | 3,036 | 2,985 to 3,112 | 2,200 to 3,400 | 5 of 5 |
+| non-catastrophe incurred vs answer-key expected (all coverages) | 1.00 | 0.98 to 1.03 | 0.93 to 1.07 | 5 of 5 |
+| BI frequency relative to national, like for like | 1.15 | 1.11 to 1.21 | 0.85 to 1.45 | 5 of 5 |
+| BI severity relative to national, like for like | 0.96 | 0.92 to 0.98 | 0.85 to 1.15 | 5 of 5 |
+| PD frequency relative to national, like for like | 1.19 | 1.15 to 1.20 | 0.85 to 1.45 | 5 of 5 |
+| PD severity relative to national, like for like | 1.02 | 1.00 to 1.04 | 0.85 to 1.15 | 5 of 5 |
+| COLL frequency relative to national, like for like | 1.33 | 1.30 to 1.36 | 0.85 to 1.45 | 5 of 5 |
+| COLL severity relative to national, like for like | 0.98 | 0.96 to 1.01 | 0.85 to 1.15 | 5 of 5 |
+| COMP frequency relative to national, like for like | 1.25 | 1.21 to 1.28 | 0.85 to 1.45 | 5 of 5 |
+| COMP severity relative to national, like for like | 1.11 | 1.09 to 1.13 | 0.85 to 1.15 | 5 of 5 |
+| liability premium per insured car-year relative to Illinois, 2022-2024 | 1.08 | 1.05 to 1.12 | 0.90 to 1.30 | 5 of 5 |
+| collision premium per insured car-year relative to Illinois, 2022-2024 | 0.96 | 0.95 to 0.97 | 0.80 to 1.20 | 5 of 5 |
+| comprehensive premium per insured car-year relative to Illinois, 2022-2024 | 0.97 | 0.94 to 1.01 | 0.75 to 1.20 | 5 of 5 |
+| 2022 loss ratio excluding catastrophes relative to its expected | 1.01 | 0.94 to 1.07 | 0.85 to 1.15 | 5 of 5 |
+| 2023 loss ratio excluding catastrophes relative to its expected | 1.01 | 0.99 to 1.04 | 0.85 to 1.15 | 5 of 5 |
+| 2024 loss ratio excluding catastrophes relative to its expected | 1.01 | 0.92 to 1.07 | 0.85 to 1.15 | 5 of 5 |
+| 2025 loss ratio excluding catastrophes relative to its expected | 1.00 | 0.96 to 1.07 | 0.85 to 1.15 | 5 of 5 |
+| 2022 expected loss ratio (answer key) plus catastrophes vs industry | 80.4% | 80.0% to 81.2% | 74.0% to 85.0% | 5 of 5 |
+| 2023 expected loss ratio (answer key) plus catastrophes vs industry | 77.7% | 76.6% to 78.5% | 68.0% to 80.0% | 5 of 5 |
+| 2024 expected loss ratio (answer key) plus catastrophes vs industry | 67.0% | 66.1% to 68.0% | 59.0% to 70.0% | 5 of 5 |
+| 2025 expected loss ratio (answer key) plus catastrophes vs industry | 63.7% | 63.1% to 64.4% | 55.0% to 67.0% | 5 of 5 |
+| overall loss ratio | 70.7% | 69.8% to 73.6% | 62.0% to 76.0% | 5 of 5 |
+| first month's exposure relative to the first year's average | 0.96 | 0.96 to 0.97 | 0.85 to 1.15 | 5 of 5 |
 | share of drivers with no violation in 3 years | 87.8% | 87.6% to 88.0% | 78.0% to 90.0% | 5 of 5 |
 | share of drivers with no at-fault accident in 3 years | 93.0% | 92.9% to 93.3% | 86.0% to 95.0% | 5 of 5 |
-| annualized policy retention | 81.7% | 81.5% to 82.0% | 78.0% to 90.0% | 5 of 5 |
-| new business expected loss ratio above renewals (points) | 8.13 | 7.64 to 8.50 | 5.00 to 16.00 | 5 of 5 |
-| spread of expected loss ratio across agencies with 500+ car-years (90th less 10th percentile, points) | 14.85 | 13.51 to 16.41 | 6.00 to 25.00 | 5 of 5 |
-| quotes in February to April relative to October to December | 1.18 | 1.17 to 1.19 | 1.08 to 1.40 | 5 of 5 |
-| conversion after a rate increase relative to before it | 0.80 | 0.78 to 0.84 | 0.60 to 0.92 | 5 of 5 |
-| terms with a claim end the policy more often than terms without (ratio) | 1.59 | 1.56 to 1.61 | 1.20 to 1.70 | 5 of 5 |
-| share of non-renewals that are the company's decision | 4.7% | 4.5% to 5.1% | 3.0% to 15.0% | 5 of 5 |
-| renewal rate of exclusive-agent customers above direct customers (points) | 4.24 | 3.76 to 4.93 | 1.00 to 8.00 | 5 of 5 |
-| share of paid bodily injury settlements that are whole-dollar amounts | 87.7% | 86.7% to 88.6% | 75.0% to 95.0% | 5 of 5 |
-| crashes on Thursdays and Fridays relative to Sundays and Mondays | 1.13 | 1.08 to 1.17 | 1.05 to 1.28 | 5 of 5 |
+| annualized policy retention | 81.9% | 81.6% to 82.3% | 78.0% to 90.0% | 5 of 5 |
+| new business expected loss ratio above renewals (points) | 8.28 | 6.98 to 8.99 | 5.00 to 16.00 | 5 of 5 |
+| spread of expected loss ratio across agencies with 500+ car-years (90th less 10th percentile, points) | 15.09 | 14.18 to 16.77 | 6.00 to 25.00 | 5 of 5 |
+| quotes in February to April relative to October to December | 1.19 | 1.18 to 1.20 | 1.08 to 1.40 | 5 of 5 |
+| conversion after a rate increase relative to before it | 0.81 | 0.78 to 0.84 | 0.60 to 0.92 | 5 of 5 |
+| terms with a claim end the policy more often than terms without (ratio) | 1.59 | 1.56 to 1.62 | 1.20 to 1.70 | 5 of 5 |
+| share of non-renewals that are the company's decision | 4.6% | 4.4% to 4.8% | 3.0% to 15.0% | 5 of 5 |
+| renewal rate of exclusive-agent customers above direct customers (points) | 4.45 | 4.00 to 5.12 | 1.00 to 8.00 | 5 of 5 |
+| share of paid bodily injury settlements that are whole-dollar amounts | 87.3% | 85.9% to 89.1% | 75.0% to 95.0% | 5 of 5 |
+| crashes on Thursdays and Fridays relative to Sundays and Mondays | 1.15 | 1.14 to 1.16 | 1.05 to 1.28 | 5 of 5 |
 
 Every integrity check passes on every seed, and every calibration band holds on all five. Comprehensive severity, which
 went past the top of its band on one seed before the audit of `d79ee54`, runs from 1.02 to 1.09 times national here. It
@@ -183,37 +185,41 @@ difference a case study finds between segments of one build.
 
 | figure | mean | range | published | source |
 |---|--:|--:|--:|--:|
-| total-loss share, paid collision and comprehensive claims (glass apart) | 22.5% | 22.0% to 23.0% | 22.1% (2024), 22.8% (2025) | CCC Crash Course, US: all appraised vehicle claims |
-| total-loss share, paid collision claims | 26.7% | 26.2% to 27.9% | - | no US figure for collision alone |
-| total losses on cars 7+ model years old | 72.2% | 70.7% to 74.7% | 72% | CCC Crash Course, US, 2025 |
-| average value of cars paid as total losses ($) | 12,815 | 12,409 to 13,101 | 13,400 to 13,700 | CCC Crash Course, US, 2024-25 (used in setting values) |
-| closed liability and medical payments claims without payment | 42.5% | 41.9% to 43.1% | about 45% | WSJ analysis of NAIC filings, 2025 (tuned) |
-| closed collision and comprehensive claims without payment | 15.9% | 15.7% to 16.4% | just under 25% | WSJ analysis of NAIC filings, 2025 (tuned) |
-| closed collision claims without payment | 23.2% | 22.6% to 23.4% | - | (collision alone) |
+| total-loss share, paid collision and comprehensive claims (glass apart) | 22.7% | 22.2% to 23.4% | 22.1% (2024), 22.8% (2025) | CCC Crash Course, US: all appraised vehicle claims |
+| total-loss share, the same with other drivers' cars | 22.7% | 22.3% to 23.0% | 22.1% (2024), 22.8% (2025) | CCC Crash Course, US: all appraised vehicle claims (tuned) |
+| total-loss share, paid collision claims | 27.2% | 26.6% to 27.8% | - | no US figure for collision alone |
+| total losses on cars 7+ model years old | 71.3% | 70.2% to 72.1% | 72% | CCC Crash Course, US, 2025 |
+| average value of cars paid as total losses ($) | 12,945 | 12,810 to 13,176 | 13,400 to 13,700 | CCC Crash Course, US, 2024-25 (used in setting values) |
+| closed liability and medical payments claims without payment | 42.0% | 41.2% to 42.8% | about 45% | WSJ analysis of NAIC filings, 2025 (tuned) |
+| closed collision and comprehensive claims without payment | 16.0% | 15.8% to 16.1% | just under 25% | WSJ analysis of NAIC filings, 2025 (tuned) |
+| closed collision claims without payment | 23.3% | 22.8% to 23.8% | - | (collision alone) |
 | average age of insured cars in force, last full year (years) | 10.30 | 10.27 to 10.32 | 12.6 (2024), 12.8 (2025) | S&P Global Mobility, US light vehicles in operation |
-| share of claim cost in the costliest 1% of risk rows with a claim | 18.9% | 17.9% to 20.2% | - | no US figure on these terms |
-| coefficient of variation of claim cost per risk row with a claim | 2.50 | 2.37 to 2.66 | - | no US figure on these terms |
-| bodily injury claimants paid the full per-person limit | 20.9% | 18.8% to 23.0% | - | no public US figure |
-| bodily injury paid per claimant, median ($) | 17,325 | 16,500 to 17,875 | - | no public US figure |
-| bodily injury paid per claimant, 90th percentile ($) | 51,711 | 50,000 to 55,950 | - | no public US figure |
-| bodily injury paid per claimant, 99th percentile ($) | 122,475 | 100,000 to 158,650 | - | no public US figure |
+| share of claim cost in the costliest 1% of risk rows with a claim | 19.3% | 18.9% to 20.0% | - | no US figure on these terms |
+| coefficient of variation of claim cost per risk row with a claim | 2.54 | 2.51 to 2.62 | - | no US figure on these terms |
+| bodily injury claimants paid the full per-person limit | 21.5% | 20.1% to 23.0% | - | no public US figure |
+| bodily injury paid per claimant, median ($) | 17,961 | 17,500 to 19,000 | - | no public US figure |
+| bodily injury paid per claimant, 90th percentile ($) | 54,646 | 51,452 to 63,727 | - | no public US figure |
+| bodily injury paid per claimant, 99th percentile ($) | 130,905 | 116,725 to 155,700 | - | no public US figure |
 
 What they show:
 
 - **Total-loss decisions now track vehicle age and value closely.** After refining repair costs by vehicle age,
   actual cash value, and peril repair elasticity with a value-dependent total-loss threshold (audit of `f737a00`),
-  paid collision and comprehensive claims (glass apart) in 2024–2025 are 24.5% total losses on the default build
-  (24.1% on seed 101; 22.2%–22.3% across all years), versus 22.1%–22.8% of CCC's appraisals (which also include
-  third-party property damage and unpaid appraisals, which are more often repairable). Cars seven or more model
-  years old make up 68.7% of 2024–2025 total losses on default (71.2% on seed 101; 71.3%–71.8% all years) against
-  CCC's 72%, cars 13+ years old total at 41.9% / 43.6% against CCC's 45.3%, and the average car written off is
-  worth about $12,800 (CCC: $13,400 to $13,700).
+  paid collision and comprehensive claims (glass apart) in 2024–2025 are 24.7% total losses on the default build
+  (24.5% on seed 101; 22.9% and 22.8% across all years), versus 22.1%–22.8% of CCC's appraisals (which also include
+  third-party property damage and unpaid appraisals). Cars seven or more model
+  years old make up 71.9% of 2024–2025 total losses on default (69.6% on seed 101; 71.8% all years on both) against
+  CCC's 72%, cars 13+ years old total at 42.5% / 42.4% against CCC's 45.3%, and the average car written off is
+  worth about $12,900 (CCC: $13,400 to $13,700).
+- **Other drivers' cars are written off as often.** Until the audit of `9ba45c4` none were, and the share of all cars paid
+  for, which is what CCC counts, was 16% on the default build. It is now 22.6%. CCC publishes no split for liability
+  claims, so the other drivers' share is tuned to its figure for all claims.
 - **The insured fleet is younger than all registered cars** (10.3 years against 12.6 to 12.8): the fleet is
   tuned to the cars in Chicago crashes, which are younger than the national stock, and insured cars are
   younger than registered ones, which include cars off the road.
 - **Physical damage claims close without payment less often than the industry's** (about 16% of collision
   and comprehensive, against just under 25%; about 23% of collision alone). Comprehensive claims here are mostly glass,
-  theft and hail, which are rarely denied. Liability and medical claims match (43% against about 45%).
+  theft and hail, which are rarely denied. Liability and medical claims match (42% against about 45%).
 - **The tail is thinner than a real book's.** The costliest 1% of risk rows with a claim carry about 19% of
   claim cost, and the coefficient of variation of cost per row is about 2.5. The Spanish portfolio in
   docs/real_data_comparison.md gives 24% and 4.4, but its limits and products differ, so it is not a target.
@@ -229,41 +235,39 @@ between half and double their reserve. Ranges are across the five seeds.
 
 | coverage | age | features | later paid / reserve | 10th pct | median | 90th pct | within 2x |
 |---|---|--:|--:|--:|--:|--:|--:|
-| BI | 0-3 months | 942 | 1.36 (1.19-1.46) | 0.00 (0.00-0.00) | 0.00 (0.00-0.00) | 4.10 (3.14-4.69) | 14% (10%-18%) |
-| BI | 3-12 months | 994 | 1.15 (1.11-1.18) | 0.00 (0.00-0.00) | 0.87 (0.81-0.92) | 1.89 (1.84-1.93) | 48% (47%-50%) |
-| BI | 1-2 years | 265 | 1.14 (1.08-1.16) | 0.09 (0.00-0.46) | 1.11 (1.06-1.14) | 1.69 (1.63-1.75) | 83% (80%-87%) |
-| BI | over 2 years | 45 | 1.12 (1.07-1.18) | 0.64 (0.00-0.89) | 1.09 (1.05-1.16) | 1.49 (1.37-1.60) | 92% (81%-98%) |
-| BI | all ages | 2,245 | 1.19 (1.17-1.22) | 0.00 (0.00-0.00) | 0.54 (0.25-0.74) | 2.28 (2.18-2.32) | 39% (37%-40%) |
-| PD | 0-3 months | 461 | 1.14 (1.11-1.23) | 0.00 (0.00-0.00) | 0.88 (0.85-0.91) | 2.36 (2.04-2.58) | 53% (51%-56%) |
-| PD | 3-12 months | 11 | 0.99 (0.95-1.05) | 0.60 (0.44-0.83) | 0.98 (0.96-1.01) | 1.16 (1.04-1.26) | 90% (78%-100%) |
-| PD | 1-2 years | 1 | 0.72 (0.72-0.72) | 0.72 (0.72-0.72) | 0.72 (0.72-0.72) | 0.72 (0.72-0.72) | 100% (100%-100%) |
-| PD | all ages | 472 | 1.14 (1.10-1.23) | 0.00 (0.00-0.00) | 0.89 (0.86-0.92) | 2.32 (2.03-2.55) | 54% (52%-57%) |
-| UM | 0-3 months | 59 | 1.62 (1.00-2.14) | 0.02 (0.00-0.06) | 0.95 (0.75-1.45) | 4.88 (2.96-5.96) | 38% (33%-44%) |
-| UM | 3-12 months | 73 | 1.18 (1.13-1.23) | 0.58 (0.41-0.77) | 1.19 (1.08-1.27) | 2.20 (1.98-2.56) | 78% (71%-84%) |
-| UM | 1-2 years | 26 | 1.10 (0.94-1.24) | 0.84 (0.71-0.96) | 1.11 (1.00-1.24) | 1.69 (1.50-1.90) | 95% (91%-100%) |
-| UM | over 2 years | 7 | 1.27 (0.97-1.46) | 0.99 (0.92-1.02) | 1.25 (1.15-1.46) | 1.62 (1.23-2.04) | 94% (82%-100%) |
-| UM | all ages | 165 | 1.26 (1.08-1.37) | 0.18 (0.11-0.26) | 1.12 (1.05-1.21) | 2.81 (2.19-3.49) | 67% (63%-71%) |
-| MED | 0-3 months | 88 | 1.21 (1.14-1.28) | 0.34 (0.28-0.38) | 1.01 (1.00-1.03) | 2.91 (2.61-3.08) | 68% (60%-76%) |
-| MED | 3-12 months | 23 | 1.04 (0.94-1.13) | 0.59 (0.46-0.75) | 1.01 (0.99-1.04) | 1.42 (1.24-1.65) | 87% (79%-96%) |
-| MED | all ages | 111 | 1.18 (1.09-1.25) | 0.39 (0.33-0.50) | 1.00 (1.00-1.01) | 2.44 (2.14-2.74) | 72% (66%-79%) |
-| COLL | 0-3 months | 554 | 0.99 (0.95-1.02) | 0.00 (0.00-0.00) | 1.00 (1.00-1.00) | 2.14 (1.88-2.44) | 57% (55%-59%) |
-| COLL | 3-12 months | 16 | 1.05 (1.02-1.08) | 0.50 (0.34-0.78) | 0.97 (0.83-1.09) | 1.44 (1.12-2.32) | 80% (62%-90%) |
-| COLL | all ages | 571 | 0.99 (0.95-1.02) | 0.00 (0.00-0.00) | 1.00 (1.00-1.00) | 2.13 (1.87-2.42) | 57% (55%-60%) |
-| COMP | 0-3 months | 273 | 1.20 (1.14-1.26) | 0.00 (0.00-0.00) | 0.87 (0.82-0.95) | 2.57 (2.39-2.66) | 52% (50%-54%) |
-| COMP | 3-12 months | 6 | 0.86 (0.64-1.23) | 0.35 (0.21-0.66) | 0.77 (0.52-1.01) | 1.07 (0.98-1.26) | 74% (57%-100%) |
-| COMP | 1-2 years | 1 | 0.82 (0.82-0.82) | 0.82 (0.82-0.82) | 0.82 (0.82-0.82) | 0.82 (0.82-0.82) | 100% (100%-100%) |
-| COMP | all ages | 279 | 1.20 (1.14-1.26) | 0.00 (0.00-0.00) | 0.86 (0.83-0.90) | 2.53 (2.39-2.66) | 52% (51%-54%) |
-| RENT | 0-3 months | 319 | 0.88 (0.86-0.93) | 0.41 (0.38-0.44) | 0.93 (0.91-0.95) | 1.45 (1.38-1.60) | 82% (81%-83%) |
-| RENT | 3-12 months | 5 | 1.01 (0.98-1.08) | 0.95 (0.82-1.00) | 1.01 (0.98-1.05) | 1.07 (1.00-1.23) | 100% (100%-100%) |
-| RENT | all ages | 324 | 0.88 (0.86-0.93) | 0.41 (0.38-0.44) | 0.94 (0.92-0.96) | 1.45 (1.36-1.60) | 82% (82%-83%) |
-| TOW | 0-3 months | 185 | 0.84 (0.82-0.87) | 0.58 (0.53-0.63) | 0.97 (0.92-1.00) | 1.00 (1.00-1.00) | 96% (94%-98%) |
-| TOW | all ages | 185 | 0.84 (0.82-0.87) | 0.58 (0.53-0.63) | 0.97 (0.92-1.00) | 1.00 (1.00-1.00) | 96% (94%-98%) |
-| UMPD | 0-3 months | 2 | 1.32 (0.12-2.91) | 0.72 (0.12-1.14) | 1.19 (0.12-2.27) | 1.65 (0.12-3.94) | 60% (0%-100%) |
-| UMPD | all ages | 2 | 1.32 (0.12-2.91) | 0.72 (0.12-1.14) | 1.19 (0.12-2.27) | 1.65 (0.12-3.94) | 60% (0%-100%) |
+| BI | 0-3 months | 945 | 1.33 (1.25-1.39) | 0.00 (0.00-0.00) | 0.00 (0.00-0.00) | 4.16 (3.88-4.69) | 14% (13%-15%) |
+| BI | 3-12 months | 1,028 | 1.16 (1.14-1.19) | 0.00 (0.00-0.00) | 0.92 (0.87-0.97) | 1.92 (1.87-2.02) | 50% (49%-52%) |
+| BI | 1-2 years | 273 | 1.16 (1.12-1.19) | 0.33 (0.00-0.62) | 1.12 (1.09-1.14) | 1.67 (1.62-1.72) | 86% (83%-87%) |
+| BI | over 2 years | 44 | 1.15 (1.10-1.28) | 0.88 (0.83-0.91) | 1.10 (1.07-1.14) | 1.57 (1.41-1.71) | 95% (89%-100%) |
+| BI | all ages | 2,290 | 1.19 (1.17-1.22) | 0.00 (0.00-0.00) | 0.71 (0.59-0.79) | 2.28 (2.15-2.35) | 40% (39%-41%) |
+| PD | 0-3 months | 462 | 1.15 (1.11-1.20) | 0.00 (0.00-0.00) | 0.90 (0.88-0.92) | 2.33 (2.15-2.56) | 55% (52%-57%) |
+| PD | 3-12 months | 7 | 0.98 (0.95-1.01) | 0.63 (0.21-0.80) | 0.94 (0.78-1.01) | 1.08 (1.01-1.16) | 88% (67%-100%) |
+| PD | all ages | 468 | 1.15 (1.11-1.20) | 0.00 (0.00-0.00) | 0.91 (0.88-0.92) | 2.31 (2.12-2.54) | 55% (53%-58%) |
+| UM | 0-3 months | 55 | 1.62 (1.16-2.08) | 0.03 (0.00-0.08) | 0.92 (0.69-1.25) | 4.53 (3.42-6.77) | 33% (24%-51%) |
+| UM | 3-12 months | 72 | 1.23 (1.16-1.31) | 0.55 (0.28-0.68) | 1.15 (1.10-1.24) | 2.13 (1.78-2.39) | 78% (73%-87%) |
+| UM | 1-2 years | 23 | 1.17 (1.01-1.25) | 0.86 (0.78-0.99) | 1.17 (1.13-1.23) | 1.70 (1.63-1.78) | 92% (86%-96%) |
+| UM | over 2 years | 3 | 0.96 (0.69-1.08) | 0.85 (0.60-1.03) | 0.91 (0.69-1.08) | 1.23 (0.82-1.95) | 95% (75%-100%) |
+| UM | all ages | 153 | 1.29 (1.24-1.38) | 0.11 (0.00-0.29) | 1.13 (1.09-1.22) | 2.56 (2.31-2.80) | 65% (59%-73%) |
+| MED | 0-3 months | 91 | 1.19 (1.04-1.32) | 0.36 (0.25-0.55) | 1.00 (1.00-1.01) | 2.80 (2.09-3.99) | 68% (61%-72%) |
+| MED | 3-12 months | 29 | 1.05 (0.97-1.14) | 0.65 (0.30-0.89) | 1.01 (1.00-1.03) | 1.44 (1.36-1.51) | 91% (85%-100%) |
+| MED | all ages | 120 | 1.16 (1.04-1.23) | 0.38 (0.30-0.49) | 1.00 (1.00-1.00) | 2.41 (1.87-3.24) | 73% (69%-75%) |
+| COLL | 0-3 months | 589 | 1.00 (0.95-1.04) | 0.00 (0.00-0.00) | 1.00 (0.99-1.00) | 2.19 (2.02-2.53) | 56% (53%-59%) |
+| COLL | 3-12 months | 16 | 1.08 (1.01-1.14) | 0.54 (0.26-0.87) | 1.04 (1.00-1.10) | 1.54 (1.20-2.18) | 80% (70%-95%) |
+| COLL | all ages | 606 | 1.00 (0.95-1.04) | 0.00 (0.00-0.00) | 1.00 (0.99-1.00) | 2.16 (2.01-2.44) | 57% (53%-60%) |
+| COMP | 0-3 months | 286 | 1.21 (1.15-1.33) | 0.00 (0.00-0.01) | 0.85 (0.78-0.92) | 2.76 (2.46-3.02) | 49% (45%-54%) |
+| COMP | 3-12 months | 7 | 0.83 (0.66-1.00) | 0.23 (0.12-0.37) | 0.57 (0.37-0.95) | 0.92 (0.74-1.22) | 61% (43%-80%) |
+| COMP | all ages | 293 | 1.21 (1.15-1.33) | 0.00 (0.00-0.02) | 0.83 (0.76-0.92) | 2.75 (2.44-2.99) | 50% (46%-54%) |
+| RENT | 0-3 months | 327 | 0.88 (0.85-0.90) | 0.42 (0.39-0.47) | 0.93 (0.89-0.95) | 1.47 (1.42-1.53) | 81% (79%-86%) |
+| RENT | 3-12 months | 8 | 1.00 (0.91-1.07) | 0.87 (0.73-0.95) | 1.00 (0.96-1.05) | 1.11 (1.00-1.20) | 100% (100%-100%) |
+| RENT | all ages | 335 | 0.88 (0.85-0.90) | 0.42 (0.40-0.47) | 0.93 (0.89-0.95) | 1.46 (1.41-1.52) | 82% (80%-86%) |
+| TOW | 0-3 months | 192 | 0.84 (0.82-0.85) | 0.58 (0.56-0.62) | 0.98 (0.94-1.00) | 1.00 (1.00-1.00) | 95% (93%-97%) |
+| TOW | all ages | 192 | 0.84 (0.82-0.85) | 0.58 (0.56-0.62) | 0.98 (0.94-1.00) | 1.00 (1.00-1.00) | 95% (93%-97%) |
+| UMPD | 0-3 months | 2 | 1.21 (1.03-1.64) | 0.78 (0.06-1.14) | 0.96 (0.68-1.14) | 1.65 (1.03-3.31) | 81% (25%-100%) |
+| UMPD | all ages | 2 | 1.21 (1.03-1.64) | 0.78 (0.06-1.14) | 0.96 (0.68-1.14) | 1.65 (1.03-3.31) | 81% (25%-100%) |
 
 Reserve reviews raise the reserve about as often as they lower it, at every age. Property claims open at a
-year-end later paid about what was reserved for them in aggregate (collision 0.99, comprehensive 1.20, property
-damage 1.14): a total loss is reserved at its rated value until it is valued; rental reserves are a little
+year-end later paid about what was reserved for them in aggregate (collision 1.00, comprehensive 1.21, property
+damage 1.15): a total loss is reserved at its rated value until it is valued; rental reserves are a little
 redundant. Young injury reserves are short, by design: early injury
 estimates average about 86% of ultimate and many injury claimants present or grow later, so bodily injury
 incurred develops upward as in industry triangles. Individual features scatter widely (most claims either
@@ -276,26 +280,25 @@ fewer than 20 reviews is noise).
 
 | coverage | age | reviews | up | down |
 |---|---|--:|--:|--:|
-| BI | 0-3 months | 3,417 | 45% (43%-46%) | 55% (54%-57%) |
-| BI | 3-12 months | 4,512 | 57% (56%-58%) | 43% (42%-44%) |
-| BI | 1-2 years | 1,145 | 59% (58%-62%) | 41% (38%-42%) |
-| BI | over 2 years | 222 | 59% (56%-61%) | 41% (39%-44%) |
-| PD | 0-3 months | 2,841 | 46% (45%-48%) | 54% (52%-55%) |
-| PD | 3-12 months | 70 | 47% (39%-57%) | 53% (43%-61%) |
-| UM | 0-3 months | 111 | 54% (50%-59%) | 46% (41%-50%) |
-| UM | 3-12 months | 336 | 55% (52%-59%) | 45% (41%-48%) |
-| UM | 1-2 years | 115 | 59% (54%-62%) | 41% (38%-46%) |
-| UM | over 2 years | 31 | 66% (55%-79%) | 34% (21%-45%) |
-| MED | 0-3 months | 257 | 43% (39%-48%) | 57% (52%-61%) |
-| MED | 3-12 months | 95 | 60% (56%-62%) | 40% (38%-44%) |
-| MED | 1-2 years | 1 | 0% (0%-0%) | 100% (100%-100%) |
-| COLL | 0-3 months | 3,856 | 67% (66%-68%) | 33% (32%-34%) |
-| COLL | 3-12 months | 23 | 76% (71%-83%) | 24% (17%-29%) |
-| COMP | 0-3 months | 1,704 | 70% (68%-73%) | 30% (27%-32%) |
-| COMP | 3-12 months | 9 | 53% (14%-78%) | 47% (22%-86%) |
-| RENT | 0-3 months | 2,207 | 37% (36%-38%) | 63% (62%-64%) |
-| RENT | 3-12 months | 48 | 52% (47%-56%) | 48% (44%-53%) |
-| UMPD | 0-3 months | 14 | 74% (50%-87%) | 26% (13%-50%) |
+| BI | 0-3 months | 3,462 | 46% (45%-47%) | 54% (53%-55%) |
+| BI | 3-12 months | 4,639 | 58% (58%-58%) | 42% (42%-42%) |
+| BI | 1-2 years | 1,193 | 59% (57%-60%) | 41% (40%-43%) |
+| BI | over 2 years | 198 | 60% (54%-66%) | 40% (34%-46%) |
+| PD | 0-3 months | 2,892 | 47% (45%-49%) | 53% (51%-55%) |
+| PD | 3-12 months | 62 | 53% (46%-61%) | 47% (39%-54%) |
+| UM | 0-3 months | 108 | 51% (47%-54%) | 49% (46%-53%) |
+| UM | 3-12 months | 318 | 54% (52%-56%) | 46% (44%-48%) |
+| UM | 1-2 years | 99 | 58% (52%-63%) | 42% (37%-48%) |
+| UM | over 2 years | 23 | 56% (46%-65%) | 44% (35%-54%) |
+| MED | 0-3 months | 265 | 41% (37%-47%) | 59% (53%-63%) |
+| MED | 3-12 months | 97 | 59% (58%-62%) | 41% (38%-42%) |
+| COLL | 0-3 months | 3,965 | 67% (66%-68%) | 33% (32%-34%) |
+| COLL | 3-12 months | 21 | 80% (70%-92%) | 20% (8%-30%) |
+| COMP | 0-3 months | 1,711 | 69% (66%-71%) | 31% (29%-34%) |
+| COMP | 3-12 months | 8 | 43% (14%-67%) | 57% (33%-86%) |
+| RENT | 0-3 months | 2,225 | 37% (36%-38%) | 63% (62%-64%) |
+| RENT | 3-12 months | 46 | 51% (46%-55%) | 49% (45%-54%) |
+| UMPD | 0-3 months | 15 | 73% (64%-85%) | 27% (15%-36%) |
 
 ## 5. What is not benchmarked
 

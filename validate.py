@@ -919,11 +919,14 @@ def integrity_vehicles(rep, vmy, veh, risk, clm, vtruth=None, pol=None) -> None:
               veh["vehicle_model_year_id"].isin(known.index).all() and clm["vehicle_model_year_id"].isin(known.index).all()
               and (veh.set_index("insured_vehicle_id")["vehicle_model_year_id"].reindex(clm["insured_vehicle_id"]).to_numpy()
                    == clm["vehicle_model_year_id"].to_numpy()).all())
-    years = risk.groupby("model_year")["earned_exposure"].sum()
+    # (counted in cars, a handful each year: no more of the first year's than chance, at three standard deviations, puts
+    # above the next three years' mean. Cars drawn older and set to that year, not drawn again, would make 15 to 20 of
+    # them in the default size. Car-years would count one household's long stay several times over)
+    years = known["model_year"].reindex(veh["vehicle_model_year_id"]).value_counts()
     first = int(vmy["model_year"].min())
-    at, after = years.get(first, 0.0), years.reindex(range(first + 1, first + 4)).fillna(0).mean()
-    rep.check("no pile-up of older cars at the catalog's first model year", at <= 1.5 * after + 10,
-              f"{first}: {at:,.0f} car-years, the next three years {after:,.0f} each on average", statistical=True)
+    at, after = int(years.get(first, 0)), float(years.reindex(range(first + 1, first + 4)).fillna(0).mean())
+    rep.check("no pile-up of older cars at the catalog's first model year", at <= after + 3 * np.sqrt(after * 4 / 3) + 1,
+              f"{first}: {at:,} cars, the next three years {after:,.1f} each on average", statistical=True)
     x = veh.merge(vmy, on="vehicle_model_year_id")
     cohort = x["make"].isin(["Kia", "Hyundai"]) & (x["fuel_type"] != "Electric") & x["model_year"].between(2011, 2021)
     has = x["anti_theft_device"] == "Y"
@@ -1269,7 +1272,8 @@ def integrity_limits(rep, f) -> None:
               (car[code == "COLL"] <= (value - f["collision_deductible"]).clip(lower=0)[code == "COLL"] + cent).all()
               and (car[code == "COMP"] <= (value - comp_ded).clip(lower=0)[code == "COMP"] + cent).all()
               and (car[code == "UMPD"] <= umpd_cap[code == "UMPD"] + cent).all())
-    taxed = tax > 0
+    # (the other driver's, on a property damage claim, within the limit: integrity_audit_9ba45c4)
+    taxed = (tax > 0) & (code != "PD")
     rep.check("tax and fees are reimbursed only on a total loss whose owner did not keep the wreck, for no more than "
               "the sales tax on the car's value and the title fees",
               (code[taxed].isin(["COLL", "COMP", "UMPD"]) & (f.loc[taxed, "total_loss"] == "Y")
@@ -1277,7 +1281,7 @@ def integrity_limits(rep, f) -> None:
               and (tax[taxed] <= value[taxed] * MAX_SALES_TAX_RATE + TITLE_FEES + cent).all()
               and (tax[taxed] >= TITLE_FEES - cent).all(),
               f"{int(taxed.sum()):,} of {int(((f['total_loss'] == 'Y') & (f['owner_retained_salvage'] == 'N') & (paid > 0)).sum()):,} "
-              f"paid total losses; ${tax.sum():,.0f}")
+              f"paid total losses; ${tax[taxed].sum():,.0f}")
     rent = code == "RENT"
     rep.check("rental and towing payments stay within the per-claim maximum",
               (paid[rent] <= f.loc[rent, "rental_reimbursement"].str.split("/").str[1].astype(float) + cent).all()
@@ -1286,7 +1290,8 @@ def integrity_limits(rep, f) -> None:
     rep.check("gap cover pays no more than a quarter of the vehicle's value",
               (paid[gap] <= GAP_MAX_SHARE * value[gap] + cent).all(), f"{int((gap & (paid > 0)).sum()):,} paid gap features")
     # case reserves too: an adjuster reserves within the limits, so paid plus case reserve obeys every limit above
-    inc = f["paid_loss"] + f["case_reserve"] - tax - passed_on
+    # (a property damage limit covers the other driver's tax and fees too)
+    inc = f["paid_loss"] + f["case_reserve"] - tax.where(code != "PD", 0.0) - passed_on
     lim = pd.Series(np.inf, index=f.index)
     lim[bi] = split("bi_limit", 0)[bi]
     lim[um] = split("um_limit", 0)[um] - offset[um]
@@ -1387,7 +1392,7 @@ def integrity_records(rep, risk, veh, pay, stmt, quotes, inv, rec, vend, feat, r
     # (a total loss is settled by the payment for the car too; it reserves again, for the tax and fees, only once the
     # insured shows a replacement was bought: integrity_audit_v1115 checks those)
     fin = pay[pay["transaction_type"] == "Final Payment"].groupby("claim_feature_id")["payment_date"].max()
-    total = set(feat.loc[feat["total_loss"] == "Y", "claim_feature_id"])
+    total = set(feat.loc[(feat["total_loss"] == "Y") | (third_party_total(feat) == "Y"), "claim_feature_id"])
     settled = claims_open[claims_open["claim_feature_id"].isin(fin.index) & claims_open["reopen_date"].isna()
                           & ~claims_open["claim_feature_id"].isin(total)]
     rev = reserves[(reserves["transaction_type"] == "Reserve Review") & (reserves["reserve_type"] == "Loss")]
@@ -2517,7 +2522,8 @@ def integrity_audit_v1115(rep, t: dict, valuation, vehicle_truth=None) -> None:
     r = r.merge(tl[["claim_feature_id", "settled", "bought", "feature_status", "owner_retained_salvage"]], on="claim_feature_id")
     supplemented = set(pay.loc[pay["transaction_type"] == "Supplemental Payment", "claim_feature_id"])
     later = r[(r["transaction_date"] > r["settled"]) & (r["change_amount"] > 0) & ~r["claim_feature_id"].isin(supplemented)]
-    taxed = pay.loc[pay["transaction_type"] == "Tax and Fees", "claim_feature_id"]
+    # (the insured's car: the other driver's, on a property damage claim, is not on the policy)
+    taxed = pay.loc[(pay["transaction_type"] == "Tax and Fees") & pay["claim_feature_id"].isin(tl["claim_feature_id"]), "claim_feature_id"]
     # an open total loss reopened for a supplement whose payment falls past the valuation date has no Supplemental
     # Payment yet, and may have had its car replaced past the 30-day tax window (215 ILCS 5/154.9) or kept the wreck
     in_window = later["bought"].notna() & (dt(later["bought"]) <= dt(later["settled"]) + pd.Timedelta(days=30)) \
@@ -2713,7 +2719,9 @@ def integrity_audit_v1114(rep, t: dict, valuation, truth=None) -> None:
 
     # ---- 3. tax and fees on a total loss: paid after the settlement, to the insured, when a replacement came in time
     loss = pay[pay["payment_type"] == "Loss"]
-    tax = loss[loss["transaction_type"] == "Tax and Fees"]
+    # (the insured's car: the other driver is reimbursed on a property damage claim, integrity_audit_9ba45c4)
+    third = feat.loc[feat["coverage_code"] == "PD", "claim_feature_id"]
+    tax = loss[(loss["transaction_type"] == "Tax and Fees") & ~loss["claim_feature_id"].isin(third)]
     settle = loss[loss["transaction_type"] == "Final Payment"].groupby("claim_feature_id")["payment_date"].max()
     tl = feat[(feat["total_loss"] == "Y") & (feat["owner_retained_salvage"] == "N")].merge(
         clm[["claim_id", "insured_vehicle_id"]], on="claim_id")
@@ -3835,7 +3843,8 @@ def integrity_audit_v1119_billing(rep, t: dict, valuation) -> None:
     # ---- 1. every bank draft the bank returns, on a bill of a term in force and not standing canceled, is followed
     # the same day by a notice of cancellation (as well as the returned-payment notice): on that day nobody knows
     # whether the draft taken again will clear, so the notice does not tell which households will be canceled
-    rp = rec.loc[(rec["receipt_type"] == "Returned Payment") & (rec["receipt_date"] >= first) & (rec["receipt_date"] <= V),
+    # (a check that comes back is a bill unpaid like any other: its notices follow the calendar of a late bill)
+    rp = rec.loc[(rec["receipt_type"] == "Returned Payment") & (rec["payment_method"] == "EFT") & (rec["receipt_date"] >= first) & (rec["receipt_date"] <= V),
                  ["invoice_id", "policy_id", "policy_term_id", "receipt_date"]].reset_index(drop=True)
     rp = rp.merge(term[["policy_term_id", "expiration_date", "cancel_date"]], on="policy_term_id", how="left")
     back = ledger.loc[ledger["transaction_type"] == "Reinstatement", ["policy_term_id", "effective_date", "processed_date"]]
@@ -6941,14 +6950,20 @@ def integrity_audit_030dd84(rep, t: dict, valuation, start="2022-01-01", exposur
     um_rep = feat[(feat["coverage_code"] == "UM") & feat["injured_driver_id"].notna() & feat["attorney_date"].notna()][
         ["claim_id", "injured_driver_id", "attorney_date"]].rename(columns={"attorney_date": "um_att"})
     med_um = feat[(feat["coverage_code"] == "MED") & feat["injured_driver_id"].notna()][
-        ["claim_id", "injured_driver_id", "attorney_date", "close_date"]].merge(um_rep, on=["claim_id", "injured_driver_id"])
-    med_eligible = med_um[med_um["close_date"].isna() | (med_um["um_att"] <= med_um["close_date"])]
+        ["claim_id", "injured_driver_id", "attorney_date", "claim_feature_id"]].merge(um_rep, on=["claim_id", "injured_driver_id"])
+    # (by its first close: a file settled before counsel was retained and reopened later for one more bill keeps none)
+    hist = t["claim_status_history"]
+    first_close = hist[hist["status"] == "Closed"].groupby("claim_feature_id")["status_date"].min()
+    med_um["closed"] = med_um["claim_feature_id"].map(first_close)
+    med_eligible = med_um[med_um["closed"].isna() | (med_um["um_att"] <= med_um["closed"])]
     med_miss = int(med_eligible["attorney_date"].isna().sum())
     rep.check("where the same listed driver has both MED and represented UM on a crash and retained counsel by MED close, MED also records representation",
               med_miss == 0, f"{med_miss:,} of {len(med_eligible):,} eligible MED+UM pairs missing MED attorney_date")
 
     # ---- 6. Total-loss Tax & Fees reconciliation + THEFT_TOTAL lifecycle
-    tax_p = (pay[pay["transaction_type"] == "Tax and Fees"]
+    # (the insured's car and its replacement: the other driver's replacement is not in the data)
+    tax_p = (pay[(pay["transaction_type"] == "Tax and Fees")
+                 & ~pay["claim_feature_id"].isin(feat.loc[feat["coverage_code"] == "PD", "claim_feature_id"])]
              .merge(clm[["claim_id", "insured_vehicle_id", "exposure_id"]], on="claim_id")
              .merge(risk[["exposure_id", "vehicle_value", "location_id"]], on="exposure_id")
              .merge(loc[["location_id", "region"]], on="location_id"))
@@ -7003,7 +7018,9 @@ def integrity_audit_030dd84(rep, t: dict, valuation, start="2022-01-01", exposur
     rep.check("Open past-due (>5d) non-EFT invoices and Open NSF-bounced invoices carry their accrued late/NSF fees as of the valuation date",
               miss_late == 0 and miss_nsf == 0,
               f"{miss_late:,}/{int(past_grace.sum()):,} past-due missing $10 fee; {miss_nsf:,}/{int(has_nsf.sum()):,} NSF missing $25 fee")
-    dec_pt = term[term["cancel_reason"] == "Insured Deceased"][["policy_term_id", "cancel_date"]]
+    # (a cancellation not yet booked at the valuation date: the bank draft fell due before the company had acted on the death)
+    acted = set(ledger.loc[ledger["transaction_type"] == "Cancellation", "policy_term_id"])
+    dec_pt = term[(term["cancel_reason"] == "Insured Deceased") & term["policy_term_id"].isin(acted)][["policy_term_id", "cancel_date"]]
     dec_post = rec[rec["receipt_type"] == "Payment"].merge(dec_pt, on="policy_term_id")
     dec_post = dec_post[dec_post["receipt_date"] > dec_post["cancel_date"]]
     dec_nonchk = int((dec_post["payment_method"] != "Check").sum())
@@ -7188,6 +7205,144 @@ def calendar_year_loss_ratios(rep, t: dict, start, valuation) -> None:
 HARDENING_POINTS = 4.0                  # the least fall in the calendar-year loss ratio from 2023 to 2025
 MIN_POLICIES_FOR_CALIBRATION = 20_000   # smaller books have too few claims for the calibration bands
 MIN_AGENCY_CAR_YEARS = 500              # agencies compared with each other on their expected loss ratio
+
+
+def third_party_total(feat: pd.DataFrame) -> pd.Series:
+    """claim_feature.third_party_total_loss (added by the audit of 9ba45c4); N throughout on an earlier build."""
+    return feat["third_party_total_loss"] if "third_party_total_loss" in feat else pd.Series("N", index=feat.index)
+
+
+NONPAY_OPENING_MOST = 1.45             # the extract's first quarter's non-payment cancellations, against the next four's mean
+THIRD_PARTY_TOTAL_SHARE = (0.18, 0.27)  # of other cars paid for (TUNED: config.THIRD_PARTY_TOTAL_LOSS; CCC: 22% of all claims)
+THIRD_PARTY_REPAIR_MOST = 40_000       # no body shop is paid more for the other car (config: $30,000 at 2024's costs)
+THIRD_PARTY_TAX_FROM = "2022-07-01"    # 215 ILCS 5/154.9: policies issued or renewed from this day on
+NEVER_PAID_REVIEW_MOST = 0.35          # share of injury features closed unpaid that carry a paid medical review
+SIU_SAME_DAY_MOST = 0.10               # share of payments held for a fraud review issued on the day it closes
+FOUNDED = "2000-01-01"                 # config.FOUNDED
+
+
+def integrity_audit_9ba45c4(rep, t: dict, start="2022-01-01") -> None:
+    """Checks added for the audit of 9ba45c4 (docs/realism-audit-9ba45c4.md):
+    1. non-payment cancellations run at an even rate from the extract's first quarter on; 2. the other driver's car can
+    be a total loss: about as often as CCC's claims are, paid to its owner or their insurer at once and never to a body
+    shop, its wreck sold and its tax and fees reimbursed; 3. medical reviews are billed before the settlement they
+    inform; 4. few injury claims no one pursued carry one; 5. no employee was hired before the company was founded;
+    6. a payment held for a fraud review goes out some days after it closes; 7. another insurer's demand is paid at once;
+    8. nothing is paid on an injury claim after its release; 9. telematics scores thin out toward 100; 10. checks come
+    back unpaid now and then, as bank drafts do; 11. no cancellation is confirmed to the customer before it is booked."""
+    dt = pd.to_datetime
+    feat, clm, pay, vend, ledger = t["claim_feature"], t["claim"], t["claim_payment"], t["vendor"], t["premium_transaction"]
+    emp, siu, rec, term = t["employee"], t["siu_referral"], t["billing_receipt"], t["policy_term"]
+    kind = vend.set_index("vendor_id")["vendor_type"]
+    pay = pay.assign(vendor_type=kind.reindex(pay["vendor_id"]).to_numpy())
+    loss = pay[pay["payment_type"] == "Loss"]
+
+    # ---- 1. non-payment cancellations as the extract opens
+    x = ledger[(ledger["transaction_type"] == "Cancellation") & (ledger["change_reason"] == "Non-Payment")]
+    q = (dt(x["effective_date"]).dt.to_period("Q") - pd.Timestamp(start).to_period("Q")).map(lambda d: d.n)
+    n = q.value_counts().reindex(range(5)).fillna(0)
+    rep.check("the extract opens on an ordinary quarter of non-payment cancellations (a term already running can only "
+              "miss the installments it has left)", n[0] <= NONPAY_OPENING_MOST * n[1:].mean(),
+              f"{int(n[0]):,} in the first quarter, {n[1:].mean():,.0f} a quarter over the next year", statistical=True)
+
+    # ---- 2. the other driver's car written off
+    f = feat.assign(third=third_party_total(feat)).merge(
+        clm[["claim_id", "cause_of_loss", "policy_term_id", "insured_fault_pct"]], on="claim_id").merge(
+        term[["policy_term_id", "effective_date"]], on="policy_term_id")
+    gone = f[f["third"] == "Y"]
+    cars = f[(f["coverage_code"] == "PD") & (f["cause_of_loss"] == "AF_MV") & (f["paid_loss"] > 0)]
+    rep.band("share of other drivers' cars paid for that are total losses (CCC: 22.1% of all claims in 2024, 22.8% in 2025)",
+             float((cars["third"] == "Y").mean()), THIRD_PARTY_TOTAL_SHARE, "{:.1%}", key="third-party total-loss share")
+    on = loss[loss["claim_feature_id"].isin(gone["claim_feature_id"])]
+    shop = loss[loss["claim_feature_id"].isin(f.loc[f["coverage_code"] == "PD", "claim_feature_id"]) & (loss["vendor_type"] == "Body Shop")]
+    per_shop = shop.groupby("claim_feature_id")["amount"].sum()
+    rep.check("only another driver's car, on a property damage claim, is a third-party total loss, and no body shop is paid "
+              "for one, nor for a repair no car is worth (and it is known to be one only once it is paid for)",
+              bool((gone["coverage_code"] == "PD").all() and (gone["cause_of_loss"] == "AF_MV").all() and (gone["paid_loss"] > 0).all())
+              and not (on["vendor_type"] == "Body Shop").any() and bool((per_shop <= THIRD_PARTY_REPAIR_MOST).all()),
+              f"{len(gone):,} written off; {len(per_shop):,} repairs paid to a shop, the largest "
+              f"${per_shop.max() if len(per_shop) else 0:,.0f}")
+    pd_ids = f.loc[f["coverage_code"] == "PD", "claim_feature_id"]
+    salv = pay[(pay["payment_type"] == "Salvage Recovery") & pay["claim_feature_id"].isin(pd_ids)].merge(
+        f[["claim_feature_id", "third", "paid_loss", "insured_fault_pct"]], on="claim_feature_id")
+    insurer = set(loss.loc[loss["payee_type"] == "Other Insurer", "claim_feature_id"])
+    rep.check("the company sells another driver's wreck only when it has paid the owner for the whole car (the insured "
+              "wholly at fault), for no more than it paid",
+              bool((salv["third"] == "Y").all() and (salv["insured_fault_pct"] == 100).all()
+                   and (-salv["amount"] <= salv["paid_loss"]).all()) and not salv["claim_feature_id"].isin(insurer).any(),
+              f"{len(salv):,} wrecks sold for ${-salv['amount'].sum():,.0f}")
+    tax = loss[(loss["transaction_type"] == "Tax and Fees") & loss["claim_feature_id"].isin(pd_ids)].merge(
+        f[["claim_feature_id", "third", "effective_date"]], on="claim_feature_id")
+    settled = loss[loss["transaction_type"] == "Final Payment"].groupby("claim_feature_id")["payment_date"].max()
+    rep.check("the other driver is reimbursed the sales tax and title fees of a replacement on a total loss, after the "
+              "settlement, under a policy issued or renewed since July 1, 2022 (215 ILCS 5/154.9)",
+              bool((tax["third"] == "Y").all() and (tax["effective_date"] >= THIRD_PARTY_TAX_FROM).all()
+                   and tax["payee_type"].isin(["Claimant", "State Treasurer"]).all()
+                   and (tax["payment_date"].to_numpy() > settled.reindex(tax["claim_feature_id"]).to_numpy()).all()),
+              f"{len(tax):,} reimbursed, ${tax['amount'].sum():,.0f}")
+
+    # ---- 3 and 4. medical reviews
+    bill = pay[pay["vendor_type"] == "Medical Review Service"].merge(
+        feat[["claim_feature_id", "coverage_code", "close_date"]], on="claim_feature_id")
+    fin = settled.reindex(bill["claim_feature_id"]).to_numpy()
+    has = pd.notna(fin)
+    late = has & (bill["payment_date"].to_numpy() > np.where(has, fin, ""))
+    same = has & (bill["payment_date"].to_numpy() == np.where(has, fin, ""))
+    rep.check("a medical review is billed before the settlement it informs, not with it or after it",
+              late.sum() == 0 and same.sum() <= 0.02 * max(has.sum(), 1),
+              f"{int(has.sum()):,} bills on settled features, {int(same.sum()):,} on the settlement day, {int(late.sum()):,} after; "
+              f"{int((bill['payment_date'] == bill['close_date']).sum()):,} of {len(bill):,} on the day the feature closed")
+    shut = feat[feat["coverage_code"].isin(["BI", "UM"]) & (feat["feature_status"] == "Closed")]
+    unpaid = shut[shut["paid_loss"] == 0]
+    share = float(unpaid["claim_feature_id"].isin(bill["claim_feature_id"]).mean()) if len(unpaid) else 0.0
+    rep.check("few injury claims closed without payment carry a medical review: most were never pursued, with no bills to review",
+              share <= NEVER_PAID_REVIEW_MOST, f"{share:.1%} of {len(unpaid):,}", statistical=True)
+
+    # ---- 5. staff
+    rep.check("no employee was hired before the company was founded", bool((emp["hire_date"] >= FOUNDED).all()),
+              f"{len(emp):,} employees, the first hired on {emp['hire_date'].min()}")
+
+    # ---- 6. payments held for a fraud review
+    s = siu[siu["closed_date"].notna()][["claim_id", "referral_date", "closed_date"]]
+    made = loss[(loss["amount"] > 0) & ~loss["transaction_type"].isin(["Void", "Reissue"])]
+    held = made.merge(s, on="claim_id")
+    held = held[held["payment_date"] >= held["closed_date"]].groupby("claim_id").agg(
+        paid=("payment_date", "min"), closed=("closed_date", "first"))
+    now = float((held["paid"] == held["closed"]).mean()) if len(held) else 0.0
+    rep.check("a payment held for a fraud review goes out in the days after the review closes, seldom on the day itself",
+              now <= SIU_SAME_DAY_MOST, f"{now:.1%} of {len(held):,} on the day", statistical=True)
+
+    # ---- 7 and 8. payments in parts, and after a release
+    other = made[made["claim_feature_id"].isin(pd_ids) & (made["payee_type"] == "Other Insurer")]
+    parts = other.groupby("claim_feature_id").size()
+    rep.check("another insurer's property damage demand is paid at once, not in installments", bool((parts == 1).all()),
+              f"{len(parts):,} demands, {int((parts > 1).sum()):,} paid in parts")
+    inj = made[made["claim_feature_id"].isin(feat.loc[feat["coverage_code"].isin(["BI", "UM"]), "claim_feature_id"])]
+    after = inj["payment_date"].to_numpy() > settled.reindex(inj["claim_feature_id"]).fillna("9999-12-31").to_numpy()
+    rep.check("nothing more is paid on an injury claim once it is settled: the claimant has signed a release",
+              not after.any(), f"{inj['claim_feature_id'].nunique():,} paid injury features, {int(after.sum()):,} payments after the settlement")
+
+    # ---- 9. telematics scores
+    sc = t["telematics_score"]["driving_score"].dropna()
+    top, near = int((sc == 100).sum()), float(((sc >= 95) & (sc <= 99)).sum()) / 5
+    rep.check("telematics scores thin out toward 100 rather than pile up on it", top <= 1.5 * near,
+              f"{top:,} scores of 100, {near:,.0f} at each score from 95 to 99", statistical=True)
+
+    # ---- 10. checks returned unpaid
+    chk = rec[rec["payment_method"] == "Check"]
+    back = float((chk["receipt_type"] == "Returned Payment").sum() / max((chk["receipt_type"] == "Payment").sum(), 1))
+    rep.band("share of customers' checks returned unpaid (assumed: about 0.6%)", back, (0.002, 0.015), "{:.2%}",
+             key="returned check share")
+
+    # ---- 11. confirmations of cancellations
+    booked = set(ledger.loc[ledger["transaction_type"] == "Cancellation", "policy_term_id"])
+    wait = term[term["cancel_date"].notna() & ~term["policy_term_id"].isin(booked)]
+    con = t["customer_contact"]
+    con = con.loc[con["purpose"] == "Cancellation Confirmation", ["policy_id", "contact_date"]].merge(
+        wait[["policy_id", "cancel_date"]], on="policy_id")
+    early = int((con["contact_date"] >= con["cancel_date"]).sum())
+    rep.check("no cancellation is confirmed to the customer before the company has booked it", early == 0,
+              f"{len(wait):,} cancellations not yet booked on the valuation date, {early:,} of them confirmed")
 
 
 class Report:
@@ -7406,6 +7561,7 @@ def main() -> None:
     integrity_audit_d79ee54(rep, t, valuation, pd.read_csv(vt) if vt.exists() else None)
     integrity_audit_d5fdc35(rep, t, valuation, start)
     integrity_audit_030dd84(rep, t, valuation, start, truth)
+    integrity_audit_9ba45c4(rep, t, start)
     filed = plan["filed_discounts"]
     rep.check("the rating plan charges the filed discounts and surcharges, on the coverages they are filed for",
               all(list(plan["relativities"][cov][k].values()) == (list(d["factors"].values()) if cov in d["coverages"]

@@ -196,7 +196,7 @@ Those synthetic figures are plausible but unverified.
   79 days ahead (assumed: a two-week batch from 65 days, so that a letter mailed that day reaches the insured 60
   days ahead, as 215 ILCS 5/143.11b requires for a move between a group's companies). Its date is recorded only
   through the `Notice of Transfer` of a policy it moves; a review that moves nothing leaves no row. Reviews for
-  renewals early in 2022 fell in late 2021, before the extract: 109 renewals written in another company in the
+  renewals early in 2022 fell in late 2021, before the extract: 134 renewals written in another company in the
   default run, effective from January to mid-March 2022, have no notice of transfer in the data, as their offers
   have no contact either. A policy standing canceled for non-payment on its review day (reinstated later) is not
   reviewed and renews in its company.
@@ -231,8 +231,8 @@ Those synthetic figures are plausible but unverified.
 - Claims before the start date go back one warm-up year only: the part of each opening term before 1 January 2022
   is simulated, so the extract opens with the claims then open, and earlier terms' claims survive only as
   incidents on the drivers' records (see section 2). Opening case reserves are therefore low (older injury claims
-  still open on 1 January 2022 are missing; what was later paid on the 2021 accidents ran 12% above the opening
-  case reserves in the default run and 14% above on seed 101), and 2022's calendar-year paid losses and cash flow
+  still open on 1 January 2022 are missing; what was later paid on the 2021 accidents ran 21% above the opening
+  case reserves in the default run and 9% above on seed 101), and 2022's calendar-year paid losses and cash flow
   are flattered. A crash in the warm-up that wrote off the car is dropped with its liability claims, since the car
   is in the opening book.
 - A crash can kill the insured at the wheel and the household's other listed drivers riding along (assumed rates
@@ -353,6 +353,8 @@ Those synthetic figures are plausible but unverified.
   tickets from stops with no crash are assumed to follow the same pattern. DUIs follow national arrests of 2019 by
   age and sex and the weekdays of the city's impaired crash drivers; other offenses fall
   evenly over the week.
+- Telematics scores are compressed above 80 (`SCORE_KNEE`, assumed) so that they thin out toward 100. No program publishes
+  the distribution of its scores.
 - Phone use in the telematics data falls with age as NHTSA's roadside observations do, and late-night driving as
   late-night crashes do, which also reflect how risky those hours are. Speeding and rapid acceleration likewise
   decline monotonically past age 65 (with higher speeding among men aged 30 to 64, assumed), and owner-retained
@@ -366,7 +368,8 @@ Those synthetic figures are plausible but unverified.
   are the reasons, or any letter after the first.
 - A refund goes to the card a household pays with, or to the account its plan drafts, and otherwise by check. That a bank's
   online payments and failed drafts are refunded by check is assumed, as is that no card has expired.
-- Billing is stylized: two monthly plans and paid in full, fixed fees, late payment and returned drafts at
+- Billing is stylized: two monthly plans and paid in full, fixed fees, late payment, returned drafts and returned
+  checks (`RETURNED_CHECK_P`, about 0.6% of them, and only checks paid on time) at
   assumed rates that depend on household stability, balances after cancellation collected or written off at
   assumed rates. Mailed paper checks on billed invoices require at least three days from issue, reinstated bills
   falling due during the lapse carry no extra late fee, open past-due invoices accrue their $10 late fee or $25
@@ -405,7 +408,7 @@ Those synthetic figures are plausible but unverified.
 - The claims department is sized to the book's claims at assumed caseloads, but every one of the six claim offices
   keeps a supervisor and at least two adjusters, with two investigators and a manager besides, whatever the book's
   size. Six offices are more than a $35 to $55 million book needs, so adjustment expenses run 1 to 2 points of
-  earned premium above the industry's (11.4% in 2022 falling to 9.1% in 2026 in the default run, against 8.7% to
+  earned premium above the industry's (11.2% in 2022 falling to 9.1% in 2026 in the default run, against 8.7% to
   10.2% in 2022 to 2024). A small book (`--policies` well under the default) still staffs all six offices, so its
   adjustment expenses and the capital its companies need are not representative; `validate.py` warns on them.
 - Claim payment detail is stylized: who is paid (shop, person, lienholder, other insurer), by check or
@@ -427,6 +430,15 @@ Those synthetic figures are plausible but unverified.
   auctions are in the seven counties (most law firms downtown, an assumed share) and are used more by nearby
   claims; lenders, other insurers and the rental and medical review companies have a head-office city only. None of this changes an amount or a date.
 - Injury settlements are rounded to negotiated-looking figures by an assumed rule.
+- The other driver's car is a total loss by rule, not by its value, which the data does not hold
+  (`THIRD_PARTY_TOTAL_LOSS`): the chance rises with the amount owed and is tuned so that about 22% of the other cars paid
+  for are written off, CCC's share of all claims; CCC publishes no split for liability claims. Such a claim has no
+  valuation day and no transfer to the Total Loss and Theft Unit, its payment names no lender, and any rental or loss of
+  use is inside the amount paid. Tax is at the insured's area's rate, on the amount owed for the car. An owner paid only
+  part of the car's value (a shared fault, or the limit reached) keeps the wreck, and another insurer's demand is taken
+  as already net of the wreck it sold, so neither leaves a salvage recovery.
+- No injury claim is reopened or paid again after its settlement. Real files reopen now and then for a lien or a
+  release never signed. Medical reviews are one bill each, at assumed shares (`INJURY_REVIEW_P`).
 
 **Policies and households**
 
@@ -556,24 +568,23 @@ Those synthetic figures are plausible but unverified.
   subrogation come off collision and comprehensive payments. They are taken off here, because insurers report
   recoveries as negative paid losses and because Verisk's own report on the same data shows collision severity
   before recoveries about a quarter higher, with recoveries of that size (see the README). On that reading
-  collision severity is 0.96 times national in the default run (0.99 on seed 101), frequency 1.38 times, and
-  premiums per insured car 5% below Illinois' for collision, 4% below for comprehensive and 14% above for
+  collision severity is 0.98 times national in the default run (0.99 on seed 101), frequency 1.33 times, and
+  premiums per insured car 3% below Illinois' for collision, 4% below for comprehensive and 12% above for
   liability. If the table is in fact before recoveries, physical damage payments here are about a quarter too high
   against it, and Illinois' premiums could not then be matched at industry loss ratios. The sources do not settle
   it.
 - **Collision claims are frequent; total losses now follow vehicle age and value closely.** Collision frequency
-  runs 38% above national on the like-for-like comparison in the default run (an urban book), in the upper half of
+  runs 33% above national on the like-for-like comparison in the default run (an urban book), in the upper half of
   the band `validate.py` allows. With repair costs scaled by vehicle age, actual cash value, and peril repair
-  elasticity and a value-dependent total-loss threshold, 26% of paid collision claims and 24.5% of 2024–2025 paid
-  collision and comprehensive claims with glass left out are total losses (24.1% on seed 101; 22.2%–22.3% across
-  all years), against 22% to 23% of all appraisals nationally (CCC, which also counts third-party and unpaid
-  appraisals); 68.7% of 2024–2025 total losses are on cars seven or more model years old (71.2% on seed 101;
-  CCC: 72%), and the average car written off is worth about $13,000 (CCC: $13,400 to $13,700; see [benchmarks.md](benchmarks.md)).
+  elasticity and a value-dependent total-loss threshold, 28% of paid collision claims and 22.9% of paid
+  collision and comprehensive claims with glass left out are total losses (27% and 22.8% on seed 101). Counting the
+  other drivers' cars the company pays for, the share is 22.6% (22.5% on seed 101), against 22% to 23% of all
+  appraisals nationally (CCC, which counts both, and unpaid appraisals too); 71.8% of total losses are on cars
+  seven or more model years old (71.8% on seed 101; CCC: 72%), and the average car written off is worth about $13,000 (CCC: $13,400 to $13,700; see [benchmarks.md](benchmarks.md)).
 - **Claim luck is real.** A year of this book has about 200 to 300 paid bodily injury claims, and one
-  standard deviation of their total is 1.1 to 2.4 loss-ratio points (the default seed and seed 101). In the
-  default run each full year comes within 9% of its expected loss ratio, without catastrophes (2024: 70.8%
-  against 65.0%); on seed 101 a year's actual runs 0.94 to 1.04 times its
-  expected. Other seeds and
+  standard deviation of their total is 1.3 to 2.5 loss-ratio points (the default seed and seed 101). In the
+  default run each full year comes within 5% of its expected loss ratio, without catastrophes; on seed 101 a year's
+  actual runs 1.00 to 1.04 times its expected. Other seeds and
   sizes give other years their luck; `validate.py` holds each year's actual, without catastrophes, to 0.85
   to 1.15 times its expected.
 - **The last year is immature.** 2026 is the least developed year: young injury claims are reserved low,
@@ -583,13 +594,13 @@ Those synthetic figures are plausible but unverified.
 - **Segment differences are expected values.** New business against renewals, channels, payment plans and
   agencies differ in their expected loss ratios (from the answer key). Actual loss ratios of small segments
   move far more with claim luck than with book quality, and most agencies are small: half of the 120
-  independent agencies have 48 or fewer policies in force, and only 61 agencies (and the two direct units)
+  independent agencies have 51 or fewer policies in force, and only 63 agencies (and the two direct units)
   have 500 car-years in the whole extract.
 - **A claim predicts the next one weakly overall.** Vehicles with a claim one year have about 1.2 times the
   claim frequency the next (1.15 to 1.23 over six builds), because many claims are comprehensive and because
   customers with claims, at-fault ones most of all, are the likeliest to leave. A car with a paid at-fault claim
   one calendar year has about 1.6 times the at-fault claim frequency of other cars the next. About 90 such cars
-  claim again in a build, so the figure moves with the seed: 1.5 by default, 2.0 on seed 101, as low as 1.3 on another.
+  claim again in a build, so the figure moves with the seed: 1.7 by default and on seed 101, as low as 1.3 on another build.
 - **Smaller builds are noisier.** A 10,000-policy build passes every integrity check and its ledger ties,
   but has about 5,400 claims: loss ratios, small segments and single-year figures move more, some agencies
   have no customers, and `validate.py` reports calibration misses as warnings below 20,000 policies. Its
