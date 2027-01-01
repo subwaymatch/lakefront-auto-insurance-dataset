@@ -350,21 +350,31 @@ class InvestigationTest(unittest.TestCase):
         self.assertTrue((before.closed[before.emp == 0] < 160).all())
         self.assertTrue((before.closed[before.emp == 1] >= 159).all() and (before.emp == 1).any())
 
-    def test_a_file_open_at_a_cutoff_never_closes_before_it(self) -> None:
+    def test_a_file_reads_the_same_at_a_cutoff_and_after_it(self) -> None:
         # the audit's fixture A: a claim referred well before V1, unpaid and open at V1, whose first loss payment comes
-        # on the next business day after V1. Seen at V1 the file is open; seen later it closes on or after the payment
+        # after V1. The file is cleared one to seven business days before that payment goes out. Cleared by V1, it shows
+        # so at V1, on the day any later extract gives; not cleared by V1, it is open then and closes after V1
         emp, _ = staff([(0, 3, "SIU Investigator", -900, -1), (2, 0, "Claims Manager", -900, -1)])
-        v1 = 1460
-        pay = int(calendar(v1 + 400).next_business(v1 + 1))
+        v1, seen_closed, seen_open = 1460, 0, 0
         claims = pd.DataFrame(dict(claim_id=[1], siu_day=[v1 - 60], peril="AF_MV", day=[v1 - 71], report_day=[v1 - 70]))
-        f = pd.DataFrame(dict(claim_id=[1], cvg="BI", open_day=[v1 - 70], close_day=[pay + 5], reopen_day=NO_DAY,
-                              final_close_day=[pay + 5], paid_day=[pay]))
-        at = lambda v: claim_files.siu_files(replace(C.Config(), seed=1), calendar(v), emp, claims, f, np.array([True]),
-                                             np.array([pay + 5]))
-        first, later = at(v1), at(v1 + 400)
-        self.assertEqual((first.closed.iloc[0], first.outcome.iloc[0]), (NO_DAY, ""))
-        self.assertGreaterEqual(later.closed.iloc[0], pay)
-        self.assertEqual(later.outcome.iloc[0], "No Fraud Found")
+        for wait in (1, 4, 7, 20):
+            pay = int(calendar(v1 + 400).next_business(v1 + wait))
+            f = pd.DataFrame(dict(claim_id=[1], cvg="BI", open_day=[v1 - 70], close_day=[pay + 5], reopen_day=NO_DAY,
+                                  final_close_day=[pay + 5], paid_day=[pay]))
+            for seed in range(1, 9):
+                at = lambda v: claim_files.siu_files(replace(C.Config(), seed=seed), calendar(v), emp, claims, f, np.array([True]),
+                                                     np.array([pay + 5])).iloc[0]
+                first, later = at(v1), at(v1 + 400)
+                self.assertEqual(later.outcome, "No Fraud Found")
+                gap = np.busday_count(calendar(v1).date(later.closed).astype("M8[D]"), calendar(v1).date(pay).astype("M8[D]"))
+                self.assertTrue(claim_files.SIU_RELEASE_BUSINESS_DAYS[0] <= gap <= claim_files.SIU_RELEASE_BUSINESS_DAYS[1] + 2, gap)
+                if later.closed <= v1:
+                    self.assertEqual((first.closed, first.outcome), (later.closed, "No Fraud Found"))
+                    seen_closed += 1
+                else:
+                    self.assertEqual((first.closed, first.outcome), (NO_DAY, ""))
+                    seen_open += 1
+        self.assertGreater(min(seen_closed, seen_open), 0)
 
     def test_a_file_closes_with_its_claim(self) -> None:
         # a claim paid and closed before the investigation's end: the file follows within days, not at the end

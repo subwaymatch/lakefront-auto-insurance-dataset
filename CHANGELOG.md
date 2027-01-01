@@ -192,6 +192,12 @@ v1.1.0. Figures for stages 1 to 4 are for the default run at the time (seed 2025
     Illinois plates follow EV (`EL`) and pickup (`B`) classes without `I`/`O`, VIN WMIs are unique per make, GL line
     IDs are contiguous, vehicle acquisition/demographics/leasing/EV parking match public patterns, and cash yields
     follow monthly `TB3MS`.
+36. **Unreleased, An audit of 9ba45c4: who is paid for a claim, and when.**
+    Other drivers' cars can now be total losses, at CCC's share of all claims, with one payment to the owner or their
+    insurer, a wreck to sell and the sales tax Illinois requires; non-payment cancellations no longer spike in the
+    first quarter; medical reviews come before the settlement and seldom on claims no one pursued; a payment held for
+    a fraud review goes out days after the file is cleared; released injury claims are not paid again; telematics
+    scores no longer pile up at 100; some checks are returned; and a cancellation is confirmed once it is booked.
 
 ### Releases
 
@@ -224,6 +230,44 @@ published files; it is given where the changelog recorded it.
 
 Every release is seed 20250101 from 1 January 2022, and the same seed and options always produce
 byte-identical files with the pinned library versions (`requirements.txt`).
+
+## Unreleased: An audit of 9ba45c4
+
+An audit of `main` at `9ba45c4` ([docs/realism-audit-9ba45c4.md](docs/realism-audit-9ba45c4.md)) followed single claims,
+payments, bills and letters across tables. Eleven findings are fixed. One column is new,
+`claim_feature.third_party_total_loss`, so code that reads `claim_feature.csv` by position needs a look. No table was
+added or removed.
+
+Figures are for the default run after these changes (content hash `dc1f35a1ce362d70`): 30,631 claims, an overall
+accident-year loss ratio of 69.8% (non-catastrophe losses against expected 0.988) and 530 validation checks. The default
+and seeds 101, 7, 11, 23 and 42 pass all of them with no warnings, and a repeat default build is byte-identical.
+`docs/review_response.md` gives each finding's figures before and after.
+
+- **Other drivers' total losses.** 21.8% of other drivers' cars paid for on a property damage claim are written off (none
+  were). Each is paid for once, to the owner or to the insurer that paid them, never to a body shop: 12 shop payments
+  reach $20,000, down from 57, and the largest is $28,758, down from $100,000. The company sells 454 wrecks and
+  reimburses sales tax and fees on 309 replacements (215 ILCS 5/154.9). Counting own and other drivers' cars, as CCC
+  does, 22.6% of paid vehicles are total losses (16.2% before; CCC: 22.1% to 22.8%).
+- **Opening quarter.** A term already running on January 1, 2022 carries only the cancellation risk it has left: 274
+  non-payment cancellations in the first quarter, down from 581, against about 263 in each of the next four.
+- **Medical reviews.** They are billed while a claim is being settled, not on the day it closes (99.0% of bodily injury
+  reviews before, 0.1% now), and on 14.4% of bodily injury features closed without payment, down from 69.3%. Adjustment
+  expenses fall by about 0.2 points of premium.
+- **Payments.** One held for a fraud review goes out 1 to 7 business days after the file is cleared (85.6% went out the
+  same day). Another insurer's demand is paid at once (464 were paid in parts). Injury features no longer reopen for a
+  supplement after the release (66 did).
+- **Telematics scores.** Points above 80 are harder to earn: 467 windows score 100, down from 3,899.
+- **Returned checks.** 468 checks, 0.7% of them, come back unpaid; only bank drafts did before.
+- **Letters and staff.** A cancellation is confirmed once it is booked, and nobody is hired before the company's
+  founding on January 1, 2000.
+- **Validator.** 14 new checks (530 in all). "No pile-up of older cars at the catalog's first model year" now counts
+  cars instead of car-years: two long-staying households could fail it on a sound book. The check that receipts after a
+  death are settled by estate check skips a cancellation not yet booked.
+- **Latent faults.** Rebuilding seed 23 turned up a $15.92 property damage payment, under the $25 minimum, and a check
+  that took a reopened medical claim's second close for its first. Both are fixed.
+- **Tests.** `tests/test_audit_9ba45c4.py` has 14 tests with negative controls. One test in `test_audit_030dd84.py`
+  failed wherever `pyarrow` is installed, as it is in the release workflow, and is fixed.
+- **Seed spread.** `scripts/seed_spread.py` also reports the total-loss share with other drivers' cars counted in.
 
 ## Unreleased: An audit of 030dd84
 

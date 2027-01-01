@@ -360,6 +360,19 @@ def pd_paid(z, limit, factor, trend):
     return np.minimum(C.PD_SEV["median"] * factor * trend * np.exp(C.PD_SEV["sigma"] * z), limit)
 
 
+def third_party_total_loss_p(damage) -> np.ndarray:
+    """The chance that the other driver's car was a total loss, by what its owner is owed at 2024's costs
+    (config.THIRD_PARTY_TOTAL_LOSS)."""
+    t = C.THIRD_PARTY_TOTAL_LOSS
+    d = np.maximum(np.asarray(damage, dtype=float), 1.0)
+    return np.where(d >= t["most"], 1.0, 1.0 / (1.0 + (t["mid"] / d) ** t["slope"]))
+
+
+def third_party_tax_from(cal) -> int:
+    """The first day number on which a policy issued or renewed reimburses a third party's sales tax."""
+    return int((np.datetime64(C.THIRD_PARTY_TAX_FROM, "D") - cal.start.astype("M8[D]")).astype(int))
+
+
 def injury_paid(z, limit, factor, trend, sev):
     return np.minimum(sev["median"] * factor * trend * np.exp(sev["sigma"] * z), limit)
 
@@ -835,7 +848,23 @@ def expected(c: dict, cal: Calendar) -> dict:
     pd_at = lambda f: pd_paid(ZG, col(c["pd_lim"]), col(c["pd_factor"]) * f, t["PD"]).mean(1)
     e_pd = pd_at(1.0)
     # (a second other car's owner now and then; the limit the two share binds too seldom to matter here)
-    third = lambda f: pd_at(f) + C.THIRD_CAR_P * pd_at(f * C.THIRD_CAR_DAMAGE)
+    # net of the wreck sold when the owner has been paid for the whole car, and with the tax and fees of a replacement
+    # where the limit leaves room for them (claims._third_parties)
+    lim, tax = col(c["pd_lim"]), C.TOTAL_LOSS_TAX
+    taxable = col(c["third_tax"] if "third_tax" in c else np.asarray(c["cost"]) >= third_party_tax_from(cal))
+    to_owner = C.PD_PAYEE["Claimant"] + C.PD_PAYEE["Vendor"]
+    price = 1 - tax["p_costs_less"] * (1 - sum(tax["costs_less"]) / 2)
+
+    def other_car(f, damage=1.0):
+        d = pd_paid(ZG, np.inf, col(c["pd_factor"]) * damage, 1.0)
+        owed = d * t["PD"]
+        paid = np.minimum(owed * f, lim)
+        gone = third_party_total_loss_p(d) * to_owner
+        fits = paid + f * (owed * col(c["tax_rate"]) + tax["fees"]) <= lim
+        fees = gone * fits * taxable * tax["takeup"] * f * (owed * col(c["tax_rate"]) * price + tax["fees"])
+        salvage = gone * (owed <= lim) * (f >= 1) * owed * MEAN_SALVAGE
+        return (paid + fees - salvage).mean(1)
+    third = lambda f: other_car(f) + C.THIRD_CAR_P * other_car(f, C.THIRD_CAR_DAMAGE)
     E["PD"] = (n["AF_MV"] * C.P_PD_GIVEN_AF_MV * shared(third, third(1.0)) + n["AF_SV"] * C.P_PD_GIVEN_AF_SV * e_pd) * (1 - C.CWP["PD"])
     # a bicycle damaged with its rider
     bike_at = lambda f: pd_paid(ZG, col(c["pd_lim"]), C.PEDESTRIAN["bicycle_cost"] * f, t["PD"]).mean(1)
@@ -1386,6 +1415,10 @@ def simulate(c: dict, st: Static, cal: Calendar, rng: np.random.Generator, occ_o
         hit = (day >= c["s"][vi]) & (day < c["x"][vi]) & (rng.random(len(vi)) < p)
         return vi[hit], day[hit]
 
+    def damage(z, factor, trend):
+        """What another party's damaged property costs: no one claims for less than config.MIN_CLAIM_PAYMENT."""
+        return np.maximum(pd_paid(z, np.inf, factor, trend), C.MIN_CLAIM_PAYMENT)
+
     # --- driving perils ---
     vi, day = draw("AF_MV")
     who = _pick_driver(c, "key_af", vi, rng)
@@ -1396,16 +1429,15 @@ def simulate(c: dict, st: Static, cal: Calendar, rng: np.random.Generator, occ_o
     ids = new_occurrences("AF_MV", vi, day, who, at_fault=True, fault=fault)
     dies, pas = fatal(ids, vi, "AF_MV", who, day)
     m = rng.random(len(vi)) < C.P_PD_GIVEN_AF_MV
-    g = pd_paid(sev(ids[m], "PD"), np.inf, c["pd_factor"][vi[m]], _trend(cal, "PD", day[m]))
-    # (the share never takes a settlement under the least a claim pays, config.MIN_CLAIM_PAYMENT, unless the damage is)
-    settled = np.maximum(g * owed[m], np.minimum(g, C.MIN_CLAIM_PAYMENT))
+    g = damage(sev(ids[m], "PD"), c["pd_factor"][vi[m]], _trend(cal, "PD", day[m]))
+    settled = np.maximum(g * owed[m], C.MIN_CLAIM_PAYMENT)       # (nor does the share take a settlement under the least)
     lim, shut = c["pd_lim"][vi[m]], rng.random(m.sum()) < C.CWP["PD"]
     first = np.where(shut, 0.0, np.minimum(settled, lim))
     two = rng.random(m.sum()) < C.THIRD_CAR_P                 # a second other car, under the same limit for the accident
     room = np.where(two, lim, np.inf)
     add("PD", ids[m], g, first, shut, cap=lim, room=room)
-    g = pd_paid(sev(ids[m][two], "PD"), np.inf, c["pd_factor"][vi[m][two]] * C.THIRD_CAR_DAMAGE, _trend(cal, "PD", day[m][two]))
-    settled = np.maximum(g * owed[m][two], np.minimum(g, C.MIN_CLAIM_PAYMENT))
+    g = damage(sev(ids[m][two], "PD"), c["pd_factor"][vi[m][two]] * C.THIRD_CAR_DAMAGE, _trend(cal, "PD", day[m][two]))
+    settled = np.maximum(g * owed[m][two], C.MIN_CLAIM_PAYMENT)
     left = np.minimum(settled, (lim - first)[two])
     shut = (rng.random(two.sum()) < C.CWP["PD"]) | (left < C.MIN_CLAIM_PAYMENT)       # (nothing worth paying left of it)
     add("PD", ids[m][two], g, left, shut, claimant=2, cap=lim[two], room=lim[two])
@@ -1421,7 +1453,7 @@ def simulate(c: dict, st: Static, cal: Calendar, rng: np.random.Generator, occ_o
     ids = new_occurrences("AF_SV", vi, day, who, at_fault=True, fault=fault_share("AF_SV", len(vi), rng_fault))
     dies, pas = fatal(ids, vi, "AF_SV", who, day)
     m = rng.random(len(vi)) < C.P_PD_GIVEN_AF_SV
-    g = pd_paid(sev(ids[m], "PD"), np.inf, c["pd_factor"][vi[m]], _trend(cal, "PD", day[m]))
+    g = damage(sev(ids[m], "PD"), c["pd_factor"][vi[m]], _trend(cal, "PD", day[m]))
     add("PD", ids[m], g, np.minimum(g, c["pd_lim"][vi[m]]), rng.random(m.sum()) < C.CWP["PD"], cap=c["pd_lim"][vi[m]])
     m = happens(ids, "INJURY", C.P_BI_GIVEN_AF_SV)
     injury_features("BI", ids[m], vi[m], day[m], C.BI_SEV, c["bi_pp"][vi[m]], c["bi_pa"][vi[m]], c["bi_factor"][vi[m]],
@@ -1439,8 +1471,8 @@ def simulate(c: dict, st: Static, cal: Calendar, rng: np.random.Generator, occ_o
     owed = fault / 100
     ids = new_occurrences("AF_PED", vi, day, who, at_fault=True, fault=fault)
     m = rng.random(len(vi)) < P_BICYCLE_CLAIM
-    g = pd_paid(sev(ids[m], "PD"), np.inf, C.PEDESTRIAN["bicycle_cost"], _trend(cal, "PD", day[m]))
-    add("PD", ids[m], g, np.minimum(np.maximum(g * owed[m], np.minimum(g, C.MIN_CLAIM_PAYMENT)), c["pd_lim"][vi[m]]),
+    g = damage(sev(ids[m], "PD"), C.PEDESTRIAN["bicycle_cost"], _trend(cal, "PD", day[m]))
+    add("PD", ids[m], g, np.minimum(np.maximum(g * owed[m], C.MIN_CLAIM_PAYMENT), c["pd_lim"][vi[m]]),
         rng.random(m.sum()) < C.CWP["PD"], cap=c["pd_lim"][vi[m]])
     m = happens(ids, "INJURY", C.P_BI_GIVEN_AF_PED)
     injury_features("BI", ids[m], vi[m], day[m], C.BI_SEV, c["bi_pp"][vi[m]], c["bi_pa"][vi[m]],

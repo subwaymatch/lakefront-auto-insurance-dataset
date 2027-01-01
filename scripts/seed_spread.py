@@ -16,6 +16,8 @@ Diagnostics (computed here from the tables, the way an analyst would):
   alone. CCC Intelligent Solutions' Crash Course puts total loss frequency at 22.1% of the vehicle claims it
   appraised in 2024 and 22.8% in 2025 (all US; first-party and third-party property damage appraisals together,
   glass apart, paid or not);
+* total-loss share with other drivers' cars: the same, with the cars paid for on property damage claims from crashes
+  with another car (`claim_feature.third_party_total_loss`) counted in, which is how CCC counts;
 * total losses on cars seven or more model years old: 72% of total-loss valuations in CCC's 2025 report;
 * average value of the cars paid as total losses (paid plus deductible, owner-retained salvage apart): CCC puts the
   average total-loss vehicle value at $13,400 to $13,700 in 2024-25 (it informed the residual values, see config);
@@ -48,6 +50,7 @@ import validate  # noqa: E402
 SEEDS = [20250101, 7, 11, 23, 42]
 DIAGNOSTICS = {   # name -> (published figure, what it is)
     "total-loss share, paid collision and comprehensive claims (glass apart)": ("22.1% (2024), 22.8% (2025)", "CCC Crash Course, US: all appraised vehicle claims"),
+    "total-loss share, the same with other drivers' cars": ("22.1% (2024), 22.8% (2025)", "CCC Crash Course, US: all appraised vehicle claims (tuned)"),
     "total-loss share, paid collision claims": ("-", "no US figure for collision alone"),
     "total losses on cars 7+ model years old": ("72%", "CCC Crash Course, US, 2025"),
     "average value of cars paid as total losses ($)": ("13,400 to 13,700", "CCC Crash Course, US, 2024-25 (used in setting values)"),
@@ -90,6 +93,9 @@ def diagnostics(out: Path) -> dict:
     paid = feat[feat["coverage_code"].isin(["COLL", "COMP"]) & (feat["paid_loss"] > 0)].merge(clm[["claim_id", "cause_of_loss"]])
     paid = paid[paid["cause_of_loss"] != "GLASS"]
     d["total-loss share, paid collision and comprehensive claims (glass apart)"] = (paid["total_loss"] == "Y").mean()
+    other = feat[(feat["coverage_code"] == "PD") & (feat["paid_loss"] > 0)].merge(clm[["claim_id", "cause_of_loss"]])
+    other = other.loc[other["cause_of_loss"] == "AF_MV", "third_party_total_loss"]
+    d["total-loss share, the same with other drivers' cars"] = pd.concat([paid["total_loss"], other]).eq("Y").mean()
     d["total-loss share, paid collision claims"] = (paid.loc[paid["coverage_code"] == "COLL", "total_loss"] == "Y").mean()
     total = feat[feat["coverage_code"].isin(["COLL", "COMP"]) & (feat["total_loss"] == "Y") & (feat["paid_loss"] > 0)]
     c = total.merge(clm[["claim_id", "loss_date", "vehicle_model_year_id"]], on="claim_id").merge(vmy[["vehicle_model_year_id", "model_year"]])

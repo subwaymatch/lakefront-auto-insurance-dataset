@@ -150,7 +150,7 @@ Territory
 :   A group of places with similar risk, used as a rating factor. In the data: `location.liability_territory`, `location.comprehensive_territory`.
 
 Total loss
-:   A car that would cost more to repair than it is worth, or that was stolen and not recovered. The insurer pays its value and keeps the salvage. In the data: `claim_feature.total_loss`.
+:   A car that would cost more to repair than it is worth, or that was stolen and not recovered. The insurer pays its value and keeps the salvage. In the data: `claim_feature.total_loss` for the insured’s car, `claim_feature.third_party_total_loss` for the other driver’s.
 
 Underinsured motorist (UIM)
 :   Coverage for the insured’s injuries when the at-fault driver’s insurance is too small to pay them. In the data: `claim_feature.um_uim_type`.

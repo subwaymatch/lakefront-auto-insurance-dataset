@@ -9,14 +9,41 @@ and v1.1.17 on 2 December, one of v1.1.18 on 4 December, one of v1.1.19 on 5 Dec
 `a43648e` (after the fixes for that audit) the same day, one of `main` at `cdb508f` on 6 December, one of
 `main` at `f737a00` on 13 December, one of `main` at `4920d6b` on 18 December, with a case-study readiness
 review of the same release that day, one of `main` at `b189d01` on 22 December, one of `main` at
-`d79ee54` on 23 December, one of `main` at `d5fdc35` on 25 December, and one of `main` at `030dd84` on
-29 December. The newest is answered first, then
-the audits of `d5fdc35`, `d79ee54` and `b189d01`, the case-study review and the audit of `4920d6b`, then the earlier
+`d79ee54` on 23 December, one of `main` at `d5fdc35` on 25 December, one of `main` at `030dd84` on
+29 December, and one of `main` at `9ba45c4` on 1 January 2027. The newest is answered first, then
+the audits of `030dd84`, `d5fdc35`, `d79ee54` and `b189d01`, the case-study review and the audit of `4920d6b`, then the earlier
 ones in reverse order: the audits of `f737a00`, `cdb508f`, `a43648e`, v1.1.19, v1.1.18, v1.1.17, v1.1.16,
 v1.1.15, v1.1.14, v1.1.13, v1.1.12, v1.1.11, v1.1.10, v1.1.9, v1.1.8 and v1.1.7, the follow-up checks, the two audits, the 20 November audit at commit `03c2634` and the
 third review at `9fe6062`; the first two follow. Each finding is answered: **confirmed and fixed**,
 **already addressed**, **not adopted** (a suggestion outside this dataset's scope, now listed in
 [limitations.md](limitations.md)), or **agreed, already documented**.
+
+## Audit of 9ba45c4 (1 January 2027)
+
+An audit of `main` at `9ba45c4` (after PR #45; report in [realism-audit-9ba45c4.md](realism-audit-9ba45c4.md)) rebuilt
+the default run and seed 101, confirmed their hashes, and followed single claims, payments, bills and letters across
+tables. It reported eleven findings, all **confirmed and fixed**. Rebuilding seed 23 turned up a rare generator fault and
+a check that a sound book can fail (12 and 13), fixed too.
+
+"After" figures are from the default run after these changes (content hash `dc1f35a1ce362d70`) and seed 101
+(`68468054a757ae7c`). Both, and seeds 7, 11, 23 and 42, pass all 530 checks with no warnings, and a repeat default build
+is byte-identical. `tests/test_audit_9ba45c4.py` tests the fixes, with negative controls for the validator's new checks.
+
+| # | Finding | What it changes | Before (default; seed 101) | After (default; seed 101) |
+|---|---|---|---|---|
+| 1 | Non-payment cancellations spike as the extract opens | A term already running carries only the risk it has left | 581 in the first quarter of 2022, then 270 a quarter on average / 615, then 264 | 274, then 263 / 302, then 278 |
+| 2 | Other drivers' cars are never written off, and shops repair them for up to $100,000 | `third_party_total_loss`, one payment to the owner or their insurer, salvage, and the sales tax and fees Illinois requires | 0 of 5,109 / 0 of 5,091 cars paid for; 57 / 58 shop payments of $20,000 or more | 1,127 of 5,160 (21.8%) / 1,112 of 5,109 (21.8%); 12 / 4, the largest $28,758 / $20,000 |
+| 3 | Medical reviews are billed the day a claim closes | They are billed while it is being settled | Bodily injury 99.0% / 98.6% | 0.1% / 0.1% |
+| 4 | Injury claims no one pursued have a paid medical review | Few unpaid claims are reviewed | 69.3% / 70.1% of bodily injury features closed unpaid | 14.4% / 13.0% |
+| 5 | A manager was hired before the company existed (1 January 2000) | Nobody starts before the founding | 20 August 1997 / 14 July 1998 | 3 January 2000 on both |
+| 6 | A payment held for a fraud review goes out the day it closes | The file is cleared 1 to 7 business days before | 85.6% of 285 / 84.3% of 248 | 0 of 239 / 0 of 275 |
+| 7 | Another insurer's demand is paid in installments | One payment, never reopened | 464 / 492 demands | 0 / 0 |
+| 8 | Injury claims are paid again after a release | They no longer reopen for a supplement | 66 / 73 supplements | 0 / 0 |
+| 9 | Telematics scores pile up at 100 | Points above 80 get harder to earn | 3,899 / 3,857 scores of 100, against 479 / 543 of 99 | 467 / 440, against 570 / 554 |
+| 10 | No check is ever returned | About 0.7% are | 0 / 0 | 468 / 467 |
+| 11 | A cancellation is confirmed before the company books it | The letter waits for the booking | 9 of 9 / 6 of 6 waiting on the valuation date | 0 of 4 / 0 of 5 |
+| 12 | A claim is paid for less than the $25 minimum (latent) | No one claims another party's property damage of less | One payment of $15.92 on an interim seed 23 build | None on any of the six |
+| 13 | A check takes a medical claim's second close for its first (latent) | It asks whether counsel was retained by the first close | One claim of an interim seed 23 build | Passes on all six |
 
 ## Audit of 030dd84 (29 December 2026)
 

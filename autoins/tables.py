@@ -377,7 +377,9 @@ def build(cfg: C.Config, ref, pop, res, dev) -> tuple[dict, dict]:
         # the day the company found the car a total loss, valuing it (claims: value_day); blank until then
         "total_loss_date": np.where(f.total.astype(bool).to_numpy() & (f.value_day.to_numpy() <= V),
                                     claim_date(np.minimum(f.value_day.to_numpy(), V)), ""),
-        "owner_retained_salvage": YN[(f.retained.astype(bool).to_numpy() & appraised(f)).astype(int)]})
+        "owner_retained_salvage": YN[(f.retained.astype(bool).to_numpy() & appraised(f)).astype(int)],
+        # the other driver's car, on a property damage feature, once it has been paid for (claims._third_parties)
+        "third_party_total_loss": YN[(f.third_total.astype(bool).to_numpy() & (f.paid_loss.to_numpy() > 0)).astype(int)]})
     cg = f.groupby("claim_id").agg(paid=("paid_loss", "sum"), reserve=("case_reserve", "sum"), recovery=("recovery", "sum"),
                                    net=("net_incurred", "sum"), expense=("paid_expense", "sum"), n=("fid", "size"),
                                    exp_reserve=("expense_reserve", "sum"),
@@ -478,12 +480,8 @@ def build(cfg: C.Config, ref, pop, res, dev) -> tuple[dict, dict]:
     # cheque, not a loss): what the special investigations unit saw paid by the day it decided a file
     loss_paid = pays[(pays.kind.to_numpy() == "Loss") & (pays.amount.to_numpy() > 0)
                      & ~pays.txn.isin(["Void", "Reissue", payments.REMITTANCE]).to_numpy()]
-    siu_of = pd.Series(claims.siu_day.to_numpy(), index=claims.claim_id.to_numpy())
-    lp_siu = loss_paid.claim_id.map(siu_of).fillna(NO_DAY).to_numpy()
-    post_loss = loss_paid[(lp_siu > NO_DAY) & (loss_paid.day.to_numpy() >= lp_siu)]
     feats = feats.assign(
-        paid_day=loss_paid.groupby("feature_id").day.min().reindex(feats.feature_id).fillna(NO_DAY).to_numpy().astype(np.int64),
-        post_siu_paid_day=post_loss.groupby("feature_id").day.min().reindex(feats.feature_id).fillna(NO_DAY).to_numpy().astype(np.int64))
+        paid_day=loss_paid.groupby("feature_id").day.min().reindex(feats.feature_id).fillna(NO_DAY).to_numpy().astype(np.int64))
     T.update(claim_files.build(cfg, cal, ref, T["claim_feature"], feats, claims, cg.open.to_numpy(), cg.close_day.to_numpy(),
                                route["first"], zi_at_loss, emp, desks, vend, detail["files"]))
     # Driver age on each claim's loss day (primary driver of the vehicle when no involved driver is recorded, as on ROADSIDE)
@@ -1079,8 +1077,11 @@ def _communications(cfg, cal, pol, terms, rows, claims, cg, veh, offers, notices
         booked = ledger[(ledger.kind == "Cancellation") & ~ledger.lapse].groupby("term").processed.min()
         # (one letter a day for a policy: an expiring term and the renewal after it cancelled together, once a write-off
         # reported after the renewal date ended the policy, are confirmed once)
-        cc = pd.DataFrame({"pol": other.pol.to_numpy(),
-                           "day": np.maximum(other.cancel_day.to_numpy(), booked.reindex(other.term).fillna(-1).to_numpy().astype(np.int64))}).drop_duplicates()
+        # (and none is sent before then: a cancellation not yet booked on the valuation date is not yet confirmed)
+        on = booked.reindex(other.term).to_numpy(dtype=float)
+        done = ~np.isnan(on)
+        cc = pd.DataFrame({"pol": other.pol.to_numpy()[done],
+                           "day": np.maximum(other.cancel_day.to_numpy()[done], on[done].astype(np.int64))}).drop_duplicates()
         add(cc.pol, cc.day, "Cancellation Confirmation")
         en = ledger[ledger.kind == "Endorsement"][["term", "processed"]].drop_duplicates()
         changes = pd.DataFrame({"pol": term_pol.reindex(en.term).to_numpy(), "day": en.processed.to_numpy()}).drop_duplicates()

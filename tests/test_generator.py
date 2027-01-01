@@ -10,6 +10,7 @@ import sqlite3
 import sys
 import tempfile
 import unittest
+import unittest.mock
 import zipfile
 from dataclasses import replace
 from pathlib import Path
@@ -2356,6 +2357,15 @@ class ClaimEconomicsTest(unittest.TestCase):
         owed = truth.other_party_share(truth.fault_share("NAF", 400_000, np.random.default_rng(3))).mean()
         self.assertAlmostEqual(truth.MEAN_RECOVERED["NAF"], C.P_SUBROGATION["NAF"] * truth.MEAN_SUBRO * owed, delta=0.001)
         self.assertAlmostEqual(truth.MEAN_RECOVERED["PARKED"], C.P_SUBROGATION["PARKED"] * truth.MEAN_SUBRO, places=12)
+
+    def test_no_one_claims_for_a_few_dollars(self) -> None:
+        cheap = {**C.PEDESTRIAN, "bicycle_cost": 1e-6}
+        with unittest.mock.patch.object(C, "PEDESTRIAN", cheap):
+            years = [self.crashes(seed=s, boost=20.0) for s in range(11, 17)]
+        bikes = pd.concat([feat.merge(occ[["occ", "peril"]], on="occ") for _, occ, feat, _, _ in years])
+        bikes = bikes[(bikes.peril == "AF_PED") & (bikes.cvg == "PD")]
+        self.assertGreater(len(bikes), 5)
+        self.assertTrue((bikes.gross == C.MIN_CLAIM_PAYMENT).all() and bikes.paid.isin([0.0, C.MIN_CLAIM_PAYMENT]).all())
 
     def test_liability_pays_the_insureds_share_and_subrogation_recovers_the_other_partys(self) -> None:
         ctx, occ, feat, _, _ = self.crashes(seed=11, boost=6.0)

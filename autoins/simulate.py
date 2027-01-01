@@ -342,7 +342,7 @@ def run(cfg: C.Config, ref, pop) -> Result:
     sim = Sim(ref=ref, pop=pop, st=st, plan=plan, R=stream(cfg.seed, "simulate"),
               dev=claims.Development(cal, stream(cfg.seed, "claims"), stream(cfg.seed, "claim detail"),
                                      stream(cfg.seed, "total loss valuation"), stream(cfg.seed, "injury claims presented"),
-                                     stream(cfg.seed, "underinsured tender")),
+                                     stream(cfg.seed, "underinsured tender"), stream(cfg.seed, "third parties")),
               recs=recs,
               R_renew=stream(cfg.seed, "renewal"), R_conv=stream(cfg.seed, "convictions of drivers added"),
               R_fault=stream(cfg.seed, "fault share"), R_repair=stream(cfg.seed, "repair days"),
@@ -355,7 +355,8 @@ def run(cfg: C.Config, ref, pop) -> Result:
                         dev=claims.Development(wcal, stream(cfg.seed, "warm-up claims"), stream(cfg.seed, "warm-up claim detail"),
                                                stream(cfg.seed, "warm-up total loss valuation"),
                                                stream(cfg.seed, "warm-up injury claims presented"),
-                                               stream(cfg.seed, "warm-up underinsured tender")),
+                                               stream(cfg.seed, "warm-up underinsured tender"),
+                                               stream(cfg.seed, "warm-up third parties")),
                         R_fault=stream(cfg.seed, "warm-up fault share"), R_repair=stream(cfg.seed, "warm-up repair days"),
                         R_side=stream(cfg.seed, "warm-up roadside and excluded drivers"))
         sim.warm.dev.n_feat = 10 ** 9           # feature numbers apart from the extract's own
@@ -480,6 +481,8 @@ def run(cfg: C.Config, ref, pop) -> Result:
             * np.exp(C.STABILITY_CANCEL["nonpay"] * p["stab"][P]) * np.where(term_no[P] == 1, C.NONPAY_NEW_BUSINESS, 1.0)
         p_request = C.MIDTERM_INSURED_REQUEST_RATE * ty[P] * np.exp(C.STABILITY_CANCEL["request"] * p["stab"][P])
         p_uw = C.UW_CANCEL_NEW_BUSINESS_P * np.where(p["prior_insurance"][P], 1, 3) * ~p["is_initial"][P] * (k == 0)
+        # (a term already running when the extract opens has come through the instalments that fell due before then)
+        p_nonpay = _still_to_miss(p_nonpay, _installments_ahead(sim, P, p["first_month"][P] + k * tm[P], term_no[P] == 1))
         u, f = R.random(len(P)), R.random(len(P))
         reason = np.where(u < p_uw, 1, np.where(u < p_uw + p_nonpay, 2, np.where(u < p_uw + p_nonpay + p_request, 3, 0)))
         # underwriting reviews new business in its first 60 days; a policy found ineligible gets a notice of
@@ -1088,6 +1091,7 @@ def _simulate_rows(sim: Sim, T: Term, V, a, why, nb, out: list, fresh=None):
     gone = stop_day >= 0
     x = np.where(gone, stop_day + 1, b)
     truth.set_window(ctx, cal, a, x)
+    ctx["third_tax"] = T.s[vp] >= truth.third_party_tax_from(cal)
     exp_loss = truth.expected(ctx, cal)
     sim.assign.add(V, a, dr, v["zi"][V])           # who drives the car, and where it is kept, from day a
     out.append(pd.DataFrame(dict(
@@ -1148,6 +1152,8 @@ def _simulate_rows(sim: Sim, T: Term, V, a, why, nb, out: list, fresh=None):
         v["salvage_day"][kept_car] = occ.day[kept].to_numpy()
         v["salvage_until"][kept_car] = T.e[kp]   # on Illinois salvage certificate (not driven) until next renewal
         v["ownership"][kept_car] = "Owned"        # the settlement paid off any loan or lease on it
+        # (the other driver's replacement car: its tax is reimbursed under a policy issued or renewed since the law)
+        occ["third_tax"] = T.s[occ.pol.to_numpy()] >= truth.third_party_tax_from(sim.ref.cal)
         occ["term"] = T.term_of_pol[occ.pol.to_numpy()]
         occ["row"] = row_ids[occ.pop("vrow").to_numpy()]
         occ["early_inception"] = (occ.day.to_numpy() - p["inception_day"][occ.pol.to_numpy()]) <= 30
@@ -1479,17 +1485,41 @@ def _note_claims(sim: Sim, occ: pd.DataFrame) -> None:
             _add_incidents(sim, tickets, sim.R_ticket)
 
 
-def _missed_installment(sim: Sim, P: np.ndarray, month0: np.ndarray, new_business: np.ndarray, u: np.ndarray):
-    """For policies P on a monthly plan: which instalment (1 = the first after the down payment) would go unpaid
-    if the term were cancelled for non-payment, and the day it falls due. Instalments are due monthly on the
-    anniversary day; only those whose cancellation would fall inside the extract count. Returns (instalment or
-    -1, due day)."""
+def _installment_weights(sim: Sim, P: np.ndarray, month0: np.ndarray, new_business: np.ndarray):
+    """For policies P, each instalment after the down payment (columns 1 to 11): the day it falls due, the weight with
+    which it is the one missed (config.NONPAY_INSTALLMENT_DECAY; 0 past the term's last) and whether a cancellation for
+    it would fall inside the extract."""
     cal, p = sim.ref.cal, sim.st.p
     tm = p["term_months"][P]
     j = np.arange(1, 12)
     due = cal.day_of(month0[:, None] + j[None, :], p["dom"][P][:, None])
     decay = np.where(new_business, C.NONPAY_INSTALLMENT_DECAY["new"], C.NONPAY_INSTALLMENT_DECAY["renewal"])
-    w = decay[:, None] ** (j[None, :] - 1) * (j[None, :] < tm[:, None]) * (due + C.NONPAY_GRACE_DAYS[0] >= 0)
+    weight = decay[:, None] ** (j[None, :] - 1) * (j[None, :] < tm[:, None])
+    return due, weight, due + C.NONPAY_GRACE_DAYS[0] >= 0
+
+
+def _installments_ahead(sim: Sim, P: np.ndarray, month0: np.ndarray, new_business: np.ndarray) -> np.ndarray:
+    """The share of each term's risk of a missed instalment that is still ahead when the extract opens: 1 for a term
+    that begins inside it."""
+    _, weight, ahead = _installment_weights(sim, P, month0, new_business)
+    return (weight * ahead).sum(axis=1) / np.maximum(weight.sum(axis=1), 1e-12)
+
+
+def _still_to_miss(p_term: np.ndarray, ahead: np.ndarray) -> np.ndarray:
+    """The chance that a term is cancelled for non-payment from now on, given its chance over the whole term, the
+    share of that risk still ahead, and that it has not been cancelled yet."""
+    p_term = np.minimum(p_term, 1.0)
+    return p_term * ahead / np.maximum(1 - p_term * (1 - ahead), 1e-12)
+
+
+def _missed_installment(sim: Sim, P: np.ndarray, month0: np.ndarray, new_business: np.ndarray, u: np.ndarray):
+    """For policies P on a monthly plan: which instalment (1 = the first after the down payment) would go unpaid
+    if the term were cancelled for non-payment, and the day it falls due. Instalments are due monthly on the
+    anniversary day; only those whose cancellation would fall inside the extract count. Returns (instalment or
+    -1, due day)."""
+    p, j = sim.st.p, np.arange(1, 12)
+    due, weight, ahead = _installment_weights(sim, P, month0, new_business)
+    w = weight * ahead
     cum = np.cumsum(w, axis=1)
     pick = (u[:, None] * cum[:, -1:] > cum).sum(axis=1).clip(0, len(j) - 1)
     ok = (cum[:, -1] > 0) & (p["pay_plan"][P] > 0)

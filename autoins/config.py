@@ -943,6 +943,24 @@ TOTAL_LOSS_THRESHOLD = 0.75
 TOTAL_LOSS_THRESHOLD_ACV = [3_000.0, 8_000.0, 15_000.0, 25_000.0, 40_000.0]
 TOTAL_LOSS_THRESHOLD_BY_VALUE = [0.83, 0.79, 0.75, 0.74, 0.73]
 SALVAGE_RANGE = (0.12, 0.32)                        # share of actual cash value recovered on a total loss
+# The other driver's car can be a total loss too (truth.third_party_total_loss_p; claims._third_parties). What the policy
+# owes for it is drawn as one amount (PD_SEV), with no value of that car's own, so the chance that it was written off
+# rises with the amount, at 2024's costs: even at `mid`, by the power `slope`, and certain from `most` up, as no shop
+# repairs a car for that much. TUNED so that about 22% of the other cars paid for are total losses, the share CCC reports
+# of all claims, other people's cars included (22.1% in 2024, 22.8% in 2025), and the rest cost about $5,000 to repair
+# (CCC: $4,730 in 2024). The company sells the wreck when it has paid the owner for the whole car
+THIRD_PARTY_TOTAL_LOSS = dict(mid=13_000.0, slope=2.0, most=30_000.0)
+# The owner of the other car is reimbursed the sales tax and title fees of a replacement as an insured is, under a policy
+# issued or renewed from this day on (ANCHORED: 215 ILCS 5/154.9, third-party claimants; TOTAL_LOSS_TAX)
+THIRD_PARTY_TAX_FROM = "2022-07-01"
+# Who a property damage liability claim pays (ASSUMED shares): the other party, their body shop, or their insurer, which
+# has paid them and recovers from the company
+PD_PAYEE = {"Claimant": 0.45, "Vendor": 0.20, "Other Insurer": 0.35}
+# A single-vehicle crash damages property, not another car (a fence, a guardrail, a pole, a building): its owner is
+# paid, or the owner's property insurer, which has paid them, recovers from the company; no body shop (ASSUMED shares)
+PD_PAYEE_SINGLE_VEHICLE = {"Claimant": 0.65, "Other Insurer": 0.35}
+# A bicycle damaged with its rider is paid for to the rider, now and then to an insurer that has paid them (ASSUMED)
+PD_PAYEE_BICYCLE = {"Claimant": 0.95, "Other Insurer": 0.05}
 COMP_SEV = {                                        # lognormal (median, sigma) unless noted
     "GLASS": (800, 0.60), "THEFT_PARTIAL": (3_100, 0.90), "VANDALISM": (2_500, 0.90),
     "ANIMAL": (6_400, 0.70), "WEATHER": (3_000, 0.90), "OTHER_COMP": (2_150, 0.90),

@@ -1,101 +1,101 @@
 siu_referral_id,claim_id,referral_date,investigator_employee_id,referral_reason,closed_date,outcome
-2182,167042,2021-11-02,80,Other Indicators,2021-11-17,No Fraud Found
-2184,169096,2021-11-05,41,Injury Claim,2021-11-29,No Fraud Found
-2199,169406,2021-11-16,80,Early Inception,2022-05-19,No Fraud Found
-2217,169270,2021-12-02,41,Injury Claim,2021-12-17,No Fraud Found
-2232,171650,2021-12-20,41,Injury Claim,2022-01-07,No Fraud Found
-2243,171792,2022-01-07,80,Early Inception,2022-01-26,No Fraud Found
-2250,173332,2022-01-10,80,Injury Claim,2022-01-31,No Fraud Found
-2254,172547,2022-01-11,41,Other Indicators,2022-01-26,No Fraud Found
-2259,171667,2022-01-13,41,Injury Claim,2022-04-27,No Fraud Found
-2268,173939,2022-01-21,80,Injury Claim,2022-01-31,No Fraud Found
-2271,174092,2022-01-25,80,Injury Claim,2022-03-30,No Fraud Found
-2276,175153,2022-01-28,80,Injury Claim,2022-02-14,No Fraud Found
-2282,174490,2022-02-02,41,Other Indicators,2022-02-17,Claim Withdrawn
-2300,173685,2022-02-17,41,Other Indicators,2022-03-04,No Fraud Found
-2303,175866,2022-02-18,41,Other Indicators,2022-02-22,Partial Denial
-2308,176659,2022-02-23,80,Other Indicators,2022-03-09,No Fraud Found
-2315,178606,2022-03-07,80,Other Indicators,2022-03-25,No Fraud Found
-2324,176523,2022-03-16,80,Other Indicators,2022-04-22,No Fraud Found
-2325,176312,2022-03-17,80,Late Report,2022-04-04,No Fraud Found
-2336,180302,2022-04-06,41,Other Indicators,2022-04-28,No Fraud Found
-2345,180656,2022-04-13,41,Other Indicators,2022-05-12,No Fraud Found
-2359,181311,2022-04-28,41,Other Indicators,2022-05-19,No Fraud Found
-2363,181352,2022-05-03,41,Early Inception,2022-05-10,Claim Denied
-2365,180301,2022-05-04,80,Injury Claim,2022-05-20,No Fraud Found
-2367,181028,2022-05-11,41,Other Indicators,2022-06-07,No Fraud Found
-2370,180836,2022-05-13,41,Injury Claim,2022-05-20,No Fraud Found
-2377,182745,2022-05-20,41,Other Indicators,2022-06-01,No Fraud Found
-2380,182561,2022-05-23,80,Other Indicators,2022-06-22,No Fraud Found
-2381,182528,2022-05-24,41,Other Indicators,2022-06-02,No Fraud Found
-2393,184543,2022-06-13,41,Other Indicators,2022-07-08,No Fraud Found
-2397,183452,2022-06-14,80,Injury Claim,2022-06-29,No Fraud Found
-2408,185560,2022-06-29,80,Other Indicators,2022-07-27,No Fraud Found
-2410,186690,2022-07-01,80,Other Indicators,2022-07-18,No Fraud Found
-2425,186636,2022-07-20,80,Late Report,2022-08-08,No Fraud Found
-2426,188441,2022-07-20,41,Early Inception,2022-08-04,No Fraud Found
-2439,188868,2022-08-08,41,Other Indicators,2022-08-29,No Fraud Found
-2450,190249,2022-08-16,80,Injury Claim,2022-08-26,No Fraud Found
-2451,189491,2022-08-17,41,Other Indicators,2022-08-29,No Fraud Found
-2455,188911,2022-08-22,41,Injury Claim,2022-09-23,No Fraud Found
-2457,190234,2022-08-23,41,Other Indicators,2022-09-01,No Fraud Found
-2460,188692,2022-08-25,80,Early Inception,2022-09-12,No Fraud Found
-2462,189954,2022-08-25,41,Other Indicators,2022-09-29,No Fraud Found
-2469,190284,2022-09-01,80,Other Indicators,2022-09-16,No Fraud Found
-2475,190841,2022-09-09,80,Other Indicators,2022-09-16,No Fraud Found
-2479,190876,2022-09-15,41,Early Inception,2022-09-29,No Fraud Found
-2480,190999,2022-09-15,80,Injury Claim,2022-10-17,No Fraud Found
-2487,192615,2022-09-23,41,Other Indicators,2022-10-12,No Fraud Found
-2488,192239,2022-09-30,41,Injury Claim,2022-10-31,No Fraud Found
-2489,193569,2022-09-30,80,Other Indicators,2022-10-18,No Fraud Found
-2493,193693,2022-10-03,41,Early Inception,2022-10-24,No Fraud Found
-2494,194003,2022-10-05,80,Other Indicators,2022-10-24,No Fraud Found
-2495,192963,2022-10-07,80,Other Indicators,2022-10-27,No Fraud Found
-2505,195201,2022-10-20,80,Other Indicators,2022-11-03,No Fraud Found
-2508,193978,2022-10-21,41,Early Inception,2022-11-14,No Fraud Found
-2518,193990,2022-11-03,41,Other Indicators,2022-11-17,No Fraud Found
-2523,195707,2022-11-08,80,Other Indicators,2022-11-21,No Fraud Found
-2536,196924,2022-11-18,80,Injury Claim,2023-05-10,Claim Denied
-2544,196550,2022-11-23,80,Injury Claim,2022-12-28,No Fraud Found
-2550,197101,2022-11-29,80,Injury Claim,2022-12-16,Partial Denial
-2553,198395,2022-11-30,80,Other Indicators,2022-12-21,No Fraud Found
-2567,198317,2022-12-07,80,Other Indicators,2022-12-27,No Fraud Found
-2568,199029,2022-12-09,41,Vehicle Fire,2022-12-28,No Fraud Found
-2572,199639,2022-12-12,80,Vehicle Fire,2022-12-29,No Fraud Found
-2574,197889,2022-12-13,41,Injury Claim,2023-01-03,No Fraud Found
-2587,200277,2022-12-20,41,Other Indicators,2023-01-03,No Fraud Found
-2590,197799,2022-12-22,80,Other Indicators,2023-01-03,No Fraud Found
-2601,199882,2023-01-03,80,Other Indicators,2023-01-30,No Fraud Found
-2604,200385,2023-01-05,80,Injury Claim,2023-01-17,No Fraud Found
-2610,201919,2023-01-17,41,Other Indicators,2023-01-23,Claim Denied
-2616,201301,2023-01-30,41,Vehicle Theft,2023-02-15,No Fraud Found
-2617,203283,2023-01-30,80,Other Indicators,2023-02-17,No Fraud Found
-2623,201792,2023-02-03,41,Late Report,2023-02-24,No Fraud Found
-2625,203071,2023-02-09,41,Other Indicators,2023-02-21,No Fraud Found
-2627,204348,2023-02-09,41,Early Inception,2023-03-09,No Fraud Found
-2632,203951,2023-02-17,80,Vehicle Fire,2023-03-09,No Fraud Found
-2633,204544,2023-02-17,41,Injury Claim,2023-04-20,No Fraud Found
-2639,204940,2023-02-22,80,Injury Claim,2023-04-28,Claim Withdrawn
-2642,202770,2023-02-24,41,Vehicle Theft,2023-03-24,No Fraud Found
-2647,204083,2023-03-03,41,Vehicle Theft,2023-03-14,No Fraud Found
-2649,205289,2023-03-03,41,Early Inception,2023-03-24,No Fraud Found
-2652,203104,2023-03-06,41,Other Indicators,2023-05-01,No Fraud Found
-2653,206373,2023-03-06,80,Other Indicators,2023-03-24,No Fraud Found
-2654,203262,2023-03-07,80,Injury Claim,2023-03-24,No Fraud Found
-2667,206072,2023-03-13,41,Other Indicators,2023-04-03,No Fraud Found
-2668,203783,2023-03-14,80,Injury Claim,2023-04-11,No Fraud Found
-2669,206042,2023-03-14,80,Vehicle Fire,2023-03-27,No Fraud Found
-2670,206682,2023-03-16,80,Other Indicators,2023-04-04,No Fraud Found
-2677,207230,2023-03-22,80,Other Indicators,2023-04-10,No Fraud Found
-2678,207118,2023-03-23,41,Injury Claim,2023-04-03,No Fraud Found
-2682,205104,2023-03-30,80,Injury Claim,2023-04-17,No Fraud Found
-2689,208238,2023-04-05,41,Other Indicators,2023-04-21,No Fraud Found
-2695,208611,2023-04-10,80,Vehicle Theft,2023-05-02,No Fraud Found
-2698,208067,2023-04-13,80,Vehicle Theft,2023-04-28,No Fraud Found
-2701,209734,2023-04-17,80,Late Report,2023-05-01,No Fraud Found
-2709,207882,2023-04-26,80,Injury Claim,2023-05-30,No Fraud Found
-2712,209917,2023-04-27,80,Other Indicators,2023-05-15,No Fraud Found
-2720,210803,2023-05-08,41,Other Indicators,2023-05-23,No Fraud Found
-2721,209010,2023-05-09,41,Injury Claim,2023-10-30,Claim Withdrawn
-2722,210979,2023-05-09,41,Other Indicators,2023-05-30,No Fraud Found
-2727,209761,2023-05-19,41,Other Indicators,2023-06-20,No Fraud Found
+1752,160731,2021-06-02,93,Other Indicators,2021-06-17,No Fraud Found
+1850,168818,2021-10-27,38,Early Inception,2021-12-28,No Fraud Found
+1853,168384,2021-11-01,38,Injury Claim,2021-12-06,No Fraud Found
+1854,170563,2021-11-01,93,Injury Claim,2021-11-09,No Fraud Found
+1866,171022,2021-11-16,38,Injury Claim,2021-12-17,No Fraud Found
+1885,171644,2021-12-13,38,Early Inception,2021-12-30,No Fraud Found
+1894,173762,2021-12-21,93,Injury Claim,2022-02-03,No Fraud Found
+1898,172623,2021-12-28,93,Injury Claim,2022-02-03,No Fraud Found
+1904,174902,2022-01-06,93,Early Inception,2022-01-19,No Fraud Found
+1909,173693,2022-01-13,38,Injury Claim,2022-02-01,No Fraud Found
+1911,175788,2022-01-18,93,Injury Claim,2022-03-18,Claim Denied
+1916,174512,2022-01-20,38,Other Indicators,2022-02-04,No Fraud Found
+1936,176358,2022-02-07,38,Late Report,2022-02-15,No Fraud Found
+1943,178156,2022-02-14,93,Injury Claim,2022-03-02,No Fraud Found
+1947,177740,2022-02-23,93,Other Indicators,2022-03-15,No Fraud Found
+1950,179666,2022-02-28,38,Other Indicators,2022-03-11,No Fraud Found
+1953,178419,2022-03-01,93,Injury Claim,2022-03-07,No Fraud Found
+1956,178114,2022-03-02,38,Early Inception,2022-03-03,No Fraud Found
+1958,179143,2022-03-02,93,Other Indicators,2022-03-14,No Fraud Found
+1967,180206,2022-03-15,38,Injury Claim,2022-04-27,No Fraud Found
+1971,178846,2022-03-18,93,Early Inception,2022-03-21,No Fraud Found
+1978,179018,2022-03-25,93,Other Indicators,2022-04-07,Partial Denial
+1985,181581,2022-04-01,38,Early Inception,2022-04-11,Claim Denied
+1989,179276,2022-04-05,38,Other Indicators,2022-05-20,Partial Denial
+1993,182406,2022-04-11,93,Late Report,2022-04-22,No Fraud Found
+1995,182474,2022-04-12,38,Other Indicators,2022-04-18,No Fraud Found
+1996,181791,2022-04-14,38,Other Indicators,2022-05-05,No Fraud Found
+2000,182860,2022-04-19,93,Vehicle Theft,2022-05-13,No Fraud Found
+2003,181856,2022-04-25,38,Vehicle Theft,2022-05-12,No Fraud Found
+2004,183733,2022-04-27,93,Vehicle Fire,2022-05-05,No Fraud Found
+2010,181492,2022-05-03,38,Other Indicators,2022-05-31,No Fraud Found
+2013,183277,2022-05-09,38,Other Indicators,2022-06-03,No Fraud Found
+2018,185021,2022-05-11,38,Other Indicators,2022-05-13,No Fraud Found
+2023,184593,2022-05-16,93,Vehicle Theft,2022-07-29,No Fraud Found
+2027,183637,2022-05-20,93,Injury Claim,2022-05-23,No Fraud Found
+2032,184004,2022-05-25,38,Other Indicators,2022-06-07,No Fraud Found
+2035,185224,2022-05-26,38,Other Indicators,2022-06-03,No Fraud Found
+2039,183773,2022-05-31,93,Other Indicators,2022-06-15,No Fraud Found
+2046,185563,2022-06-09,38,Other Indicators,2022-06-30,No Fraud Found
+2050,186540,2022-06-16,38,Vehicle Theft,2022-07-19,No Fraud Found
+2052,186747,2022-06-16,93,Late Report,2022-06-23,No Fraud Found
+2060,185506,2022-06-23,38,Other Indicators,2022-08-10,No Fraud Found
+2069,189488,2022-07-05,93,Other Indicators,2022-07-08,No Fraud Found
+2073,189712,2022-07-14,38,Other Indicators,2022-07-26,No Fraud Found
+2080,188112,2022-07-21,93,Injury Claim,2022-09-07,Claim Withdrawn
+2084,188397,2022-07-25,93,Injury Claim,2022-08-04,No Fraud Found
+2089,189849,2022-08-02,93,Other Indicators,2023-02-02,No Fraud Found
+2091,190523,2022-08-03,93,Injury Claim,2022-08-23,No Fraud Found
+2095,191348,2022-08-04,38,Injury Claim,2022-08-18,No Fraud Found
+2099,189790,2022-08-09,38,Other Indicators,2022-09-26,Claim Withdrawn
+2103,189447,2022-08-15,38,Other Indicators,2022-09-01,No Fraud Found
+2105,191005,2022-08-16,38,Other Indicators,2022-09-02,No Fraud Found
+2106,191743,2022-08-16,38,Injury Claim,2022-09-01,No Fraud Found
+2111,192415,2022-08-24,93,Early Inception,2022-09-02,Partial Denial
+2112,192863,2022-08-24,93,Other Indicators,2022-09-07,No Fraud Found
+2116,192208,2022-08-26,93,Other Indicators,2022-09-14,No Fraud Found
+2128,193324,2022-09-13,93,Other Indicators,2022-09-23,No Fraud Found
+2130,193169,2022-09-14,93,Vehicle Theft,2022-10-05,No Fraud Found
+2141,196092,2022-09-30,93,Other Indicators,2022-10-17,Claim Withdrawn
+2146,195919,2022-10-06,38,Early Inception,2022-10-19,No Fraud Found
+2152,194631,2022-10-13,93,Other Indicators,2022-10-26,No Fraud Found
+2161,195396,2022-10-21,93,Other Indicators,2022-10-28,No Fraud Found
+2173,196308,2022-11-01,93,Other Indicators,2022-12-07,No Fraud Found
+2176,198894,2022-11-03,38,Other Indicators,2022-11-16,No Fraud Found
+2182,196564,2022-11-07,38,Other Indicators,2022-11-22,No Fraud Found
+2184,198241,2022-11-08,38,Other Indicators,2022-11-14,No Fraud Found
+2185,198488,2022-11-08,93,Vehicle Fire,2022-11-14,No Fraud Found
+2187,198759,2022-11-14,38,Other Indicators,2022-11-23,No Fraud Found
+2188,198878,2022-11-14,38,Other Indicators,2022-11-28,No Fraud Found
+2189,199094,2022-11-14,38,Other Indicators,2022-11-29,Claim Withdrawn
+2190,198085,2022-11-15,93,Early Inception,2022-11-22,No Fraud Found
+2193,199548,2022-11-22,38,Other Indicators,2022-12-21,Referred to Prosecution
+2198,197799,2022-11-23,93,Other Indicators,2022-12-06,No Fraud Found
+2199,200528,2022-11-23,93,Other Indicators,2022-12-02,Claim Withdrawn
+2208,199739,2022-12-05,38,Other Indicators,2022-12-19,No Fraud Found
+2213,201621,2022-12-13,38,Injury Claim,2023-06-12,No Fraud Found
+2219,202156,2022-12-21,38,Early Inception,2023-01-06,No Fraud Found
+2221,201348,2022-12-23,93,Other Indicators,2023-01-06,No Fraud Found
+2226,199902,2022-12-29,93,Other Indicators,2023-01-12,No Fraud Found
+2227,201466,2022-12-29,93,Other Indicators,2023-01-04,Claim Denied
+2229,201866,2022-12-30,93,Other Indicators,2023-01-25,No Fraud Found
+2236,201739,2023-01-05,38,Injury Claim,2023-04-28,Claim Denied
+2240,201619,2023-01-13,38,Injury Claim,2023-02-01,No Fraud Found
+2251,203323,2023-01-19,93,Early Inception,2023-01-27,No Fraud Found
+2252,203965,2023-01-19,38,Other Indicators,2023-03-17,No Fraud Found
+2254,202104,2023-01-23,93,Early Inception,2023-02-07,Claim Denied
+2257,205437,2023-01-24,93,Late Report,2023-02-01,Claim Withdrawn
+2266,205319,2023-02-01,93,Late Report,2023-02-13,No Fraud Found
+2267,205744,2023-02-02,93,Other Indicators,2023-02-06,No Fraud Found
+2268,205902,2023-02-02,38,Early Inception,2023-02-06,No Fraud Found
+2276,204803,2023-02-13,93,Injury Claim,2023-02-28,No Fraud Found
+2278,206697,2023-02-17,93,Vehicle Fire,2023-03-02,No Fraud Found
+2284,204704,2023-02-27,93,Injury Claim,2023-04-05,No Fraud Found
+2286,204880,2023-03-03,38,Other Indicators,2023-03-17,No Fraud Found
+2298,209036,2023-03-21,38,Injury Claim,2023-04-17,No Fraud Found
+2303,209814,2023-03-30,38,Vehicle Theft,2023-04-03,No Fraud Found
+2305,207289,2023-03-31,38,Injury Claim,2023-09-27,No Fraud Found
+2306,207491,2023-03-31,93,Late Report,2023-04-03,No Fraud Found
+2311,208249,2023-04-03,93,Early Inception,2023-04-27,Partial Denial
+2314,208267,2023-04-04,38,Other Indicators,2023-04-21,No Fraud Found

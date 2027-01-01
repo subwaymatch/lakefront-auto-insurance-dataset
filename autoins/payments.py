@@ -116,12 +116,6 @@ VENDOR_SHARE = {"COLL": 0.55, "COMP": 0.50, "GLASS": 0.85, "MED": 0.60, "RENT": 
 # Saturday or Sunday by Tuesday). A call first reported later was not dispatched by the company: the insured had a tow
 # of their own and claims it back, so it is reimbursed to the insured, whenever the receipt comes in
 ROADSIDE_DISPATCH_DAYS = 1
-PD_PAYEE = {"Claimant": 0.45, "Vendor": 0.20, "Other Insurer": 0.35}  # the other party, their body shop, their insurer
-# A single-vehicle crash damages property, not another car (a fence, a guardrail, a pole, a building): its owner is
-# paid, or the owner's property insurer, which has paid them, recovers from the company; no body shop (ASSUMED shares)
-PD_PAYEE_SINGLE_VEHICLE = {"Claimant": 0.65, "Other Insurer": 0.35}
-# A bicycle damaged with its rider is paid for to the rider, now and then to an insurer that has paid them (ASSUMED)
-PD_PAYEE_BICYCLE = {"Claimant": 0.95, "Other Insurer": 0.05}
 EFT_SHARE = {"Vendor": 0.80, "Lienholder": 0.70, "Other Insurer": 0.60, "Insured": (0.35, 0.60), "Claimant": 0.12,
              "Claimant and Attorney": 0.05}                         # insureds: rising from the first to the last year
 CLEARING_DAYS = {"EFT": (1, 2), "Vendor": (3, 8), "Lienholder": (3, 9), "Other Insurer": (4, 12), "Insured": (4, 20),
@@ -163,6 +157,7 @@ def employees(cfg: C.Config, cal, ref, claims_by_office: pd.Series) -> tuple[pd.
     """Returns (employee, desks). employee: one row per person, with the desk held and the days it was held
     (end -1: still there). desks: one row per desk (desk, office, title)."""
     R = stream(cfg.seed, "employees")
+    founded = int((np.datetime64(C.FOUNDED, "D") - cal.start.astype("M8[D]")).astype(int))
     years = max((cal.valuation_day + 1) / 365.25, 0.5)
     desks = []
     for office, _, _ in C.BRANCHES:
@@ -174,7 +169,8 @@ def employees(cfg: C.Config, cal, ref, claims_by_office: pd.Series) -> tuple[pd.
     desks = pd.DataFrame(desks, columns=["office", "title"]).assign(desk=lambda d: np.arange(len(d)))
     rows = []
     for desk, office, title in zip(desks.desk, desks.office, desks.title):
-        start, first = -int(R.integers(*OPENING_TENURE_DAYS[title])), True
+        # (nobody was hired before the company was founded)
+        start, first = max(-int(R.integers(*OPENING_TENURE_DAYS[title])), founded), True
         while True:
             stay = int(R.exponential(365.25 / TURNOVER[title]))
             end = (0 if first else start) + stay              # the first holder was already there on day 0
@@ -607,11 +603,9 @@ def details(cfg: C.Config, cal, ref, pays: pd.DataFrame, feats: pd.DataFrame, cl
                        VENDOR_SHARE["RENT"], VENDOR_SHARE["ROADSIDE"], VENDOR_SHARE["TOW"], VENDOR_SHARE["UMPD"]], default=0.0)
     total = f.total.to_numpy().astype(bool)
     kind = np.where((u < share) & ~total, "Vendor", "Insured").astype(object)
+    # (who a property damage claim pays shapes its payments, so it is settled with them: claims._third_parties)
     pd_ = cvg == "PD"
-    single, bicycle = pd_ & (peril == "AF_SV"), pd_ & (peril == "AF_PED")
-    for table, m in ((PD_PAYEE, pd_ & ~single & ~bicycle), (PD_PAYEE_SINGLE_VEHICLE, single), (PD_PAYEE_BICYCLE, bicycle)):
-        cuts = np.cumsum(list(table.values()))
-        kind[m] = np.array(list(table))[np.searchsorted(cuts, u[m], side="right").clip(0, len(cuts) - 1)]
+    kind[pd_] = f.pd_payee.to_numpy()[pd_]
     inj = np.isin(cvg, ["BI", "UM"])
     represented = f.attorney.to_numpy().astype(bool)
     # the policy's own injured people: its listed drivers claiming uninsured motorist cover or medical payments.

@@ -99,7 +99,7 @@ Keeping customers matters as much. **Retention** is the share of renewal offers 
 Customers pay in full or in **installments**. Each bill has a due date; a payment can be on time, late, returned by the bank, or never made. An unpaid installment leads to a past-due notice and then a **cancellation for non-payment**. When a policy ends, the account is settled: money paid in advance is refunded, and a balance still owed is billed and, if never paid, **written off**. Premium written but not yet collected is a **premium receivable**.
 
 <div class="in-the-data" markdown="1">
-`billing_invoice` has every bill with `billing_invoice.due_date`, `billing_invoice.amount_due`, `billing_invoice.invoice_status`, `billing_invoice.paid_date` and `billing_invoice.write_off_date`. `billing_receipt` has every payment, returned draft and refund.
+`billing_invoice` has every bill with `billing_invoice.due_date`, `billing_invoice.amount_due`, `billing_invoice.invoice_status`, `billing_invoice.paid_date` and `billing_invoice.write_off_date`. `billing_receipt` has every payment, returned draft or check, and refund.
 </div>
 
 ## Claims
